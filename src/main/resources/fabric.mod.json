@@ -3,7 +3,7 @@
 	"id": "outflow",
 	"version": "${version}",
 	"name": "Outflow",
-	"description": "A complete overhaul of Minecraft hydrology and terrain surfaces. Outflow unlocks lake generation at any altitude (breaking the hardcoded Y=63 limit) with smooth bathymetry, and includes a built-in fix for steep surface rules (MC-258859) to generate realistic stone cliffs instead of dirt stairs.",
+	"description": "Real hydrology for Minecraft. Flood-fills natural lakes at any altitude with 13 biome-adapted beds, drifting ice floes, structure protection, exposed rock cliffs, and Lithosphere scaling.",
 	"authors": [
 		"K8bus"
 	],
