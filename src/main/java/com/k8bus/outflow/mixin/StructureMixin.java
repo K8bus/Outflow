@@ -1,6 +1,7 @@
 package com.k8bus.outflow.mixin;
 
-import com.k8bus.outflow.worldgen.feature.LakeStructureGuard;
+import com.k8bus.outflow.worldgen.structure.LakeStructureGuard;
+import com.k8bus.outflow.worldgen.structure.StructureGuardContext;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import java.util.Optional;
@@ -62,7 +63,7 @@ public class StructureMixin {
 			);
 		}
 		// Otwarcie aktywnego kontekstu ochrony (wykorzystywanego również podczas układania elementów jigsaw)
-		LakeStructureGuard.ActiveContext prev = LakeStructureGuard.pushContext(
+		StructureGuardContext.ActiveContext prev = LakeStructureGuard.pushContext(
 				self, registryAccess, heightAccessor, chunkGenerator, randomState, seed, chunkPos.x(), chunkPos.z()
 		);
 		try {

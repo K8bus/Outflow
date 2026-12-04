@@ -1,0 +1,502 @@
+package com.k8bus.outflow.worldgen.glacier.sia;
+
+import com.k8bus.outflow.worldgen.glacier.hydrology.GlacialHydrologySystem;
+import com.k8bus.outflow.worldgen.region.RegionProfile;
+import com.k8bus.outflow.worldgen.util.ChunkColumnUtil;
+import com.k8bus.outflow.worldgen.util.WorldgenMath;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+
+/**
+ * Umieszcza rozwiązane pole lodowca SIA, jeziora zaporowe, moreny czołowe, strefę proglacjalną
+ * oraz trójwymiarową hydrologię glacjalną w pojedynczym chunku 16×16.
+ */
+final class SiaChunkPlacer {
+	private SiaChunkPlacer() {
+	}
+
+	static boolean placeInChunk(
+			SiaGlacierField field,
+			WorldGenLevel level,
+			ChunkAccess chunk,
+			LevelChunkSection[] sections,
+			Heightmap wsHeightmap,
+			int minY,
+			int maxY,
+			int minSectionY,
+			int chunkX,
+			int chunkZ,
+			BlockPos.MutableBlockPos mutablePos
+	) {
+		if (field.empty) return false;
+		int chunkMinX = chunkX << 4;
+		int chunkMinZ = chunkZ << 4;
+		if (chunkMinX + 15 < field.minBlockX || chunkMinX > field.maxBlockX
+				|| chunkMinZ + 15 < field.minBlockZ || chunkMinZ > field.maxBlockZ) {
+			return false;
+		}
+
+		// Szybkie sprawdzenie, czy którykolwiek wierzchołek SIA pokrywający ten chunk ma lód lub strefę proglacjalną
+		int gx0 = Math.max(0, (chunkMinX - field.minBlockX) >> SiaGlacierConfig.CELL_SHIFT);
+		int gx1 = Math.min(field.storeSide - 1, ((chunkMinX + 15 - field.minBlockX) >> SiaGlacierConfig.CELL_SHIFT) + 1);
+		int gz0 = Math.max(0, (chunkMinZ - field.minBlockZ) >> SiaGlacierConfig.CELL_SHIFT);
+		int gz1 = Math.min(field.storeSide - 1, ((chunkMinZ + 15 - field.minBlockZ) >> SiaGlacierConfig.CELL_SHIFT) + 1);
+		boolean chunkHasAny = false;
+		scan:
+		for (int sz = gz0; sz <= gz1; sz++) {
+			int row = sz * field.storeSide;
+			for (int sx = gx0; sx <= gx1; sx++) {
+				int oIdx = row + sx;
+				if (field.iceH[oIdx] > 0.0f || field.proglacialDist[oIdx] < SiaGlacierConfig.UNSET_PROGLACIAL
+						|| field.snoutMoraine[oIdx] > 0
+						|| (field.impoundedWaterY != null && field.impoundedWaterY[oIdx] != SiaGlacierConfig.UNSET_LAKE)) {
+					chunkHasAny = true;
+					break scan;
+				}
+			}
+		}
+		if (!chunkHasAny) {
+			boolean chunkHasHydro = false;
+			if (!field.hydrology.isEmpty()) {
+				for (int hi = 0; hi < field.hydrology.conduits.length; hi++) {
+					if (field.hydrology.conduits[hi].intersectsChunk(chunkMinX, chunkMinZ)) {
+						chunkHasHydro = true;
+						break;
+					}
+				}
+			}
+			if (!chunkHasHydro) {
+				return false;
+			}
+		}
+
+		// Zbierz obwiednie chronionych elementów struktur powierzchniowych w promieniu +/- 16 bloków od chunka
+		List<BoundingBox> structureBoxes = SiaStructureProtection.collectNearbyStructureBoxes(
+				level, chunkX, chunkZ, chunkMinX, chunkMinZ
+		);
+
+		Registry<Biome> biomeRegistry = level.registryAccess().lookupOrThrow(Registries.BIOME);
+		Holder.Reference<Biome> glacierBiome = biomeRegistry.getOrThrow(Biomes.FROZEN_PEAKS);
+		Holder.Reference<Biome> lagoonBiome = biomeRegistry.getOrThrow(Biomes.COLD_OCEAN);
+		long[] writtenBiomeQuarts = new long[sections.length];
+
+		SiaColumnSample sample = new SiaColumnSample();
+		boolean placedAny = false;
+		long worldSeed = field.worldSeed;
+
+		for (int lx = 0; lx < 16; lx++) {
+			int wx = chunkMinX + lx;
+			int bx = lx >> 2;
+			for (int lz = 0; lz < 16; lz++) {
+				int wz = chunkMinZ + lz;
+				SiaColumnEvaluator.evaluateColumn(field, wx, wz, sample);
+				if (!sample.hasIce && !sample.isImpoundedLake && !sample.isProglacialZone
+						&& !sample.isTerminalMoraine && !sample.isOutwashGravel) {
+					continue;
+				}
+
+				int topWS = wsHeightmap.getFirstAvailable(lx, lz);
+				int groundY = ChunkColumnUtil.findSolidGlacierSubstrateY(sections, minSectionY, minY, lx, lz, topWS);
+				int bz = lz >> 2;
+
+				// Zastosuj płynne wygaszanie grubości lodu wokół wiosek i struktur powierzchniowych (2..16 bloków)
+				float structMask = 1.0f;
+				if (structureBoxes != null && !structureBoxes.isEmpty()) {
+					float localThick = sample.hasIce ? sample.renderThickness : 4.0f;
+					structMask = SiaStructureProtection.computeStructureMask(
+							structureBoxes, wx, wz, Math.min(groundY, (int) sample.bedInterp), localThick
+					);
+					if (structMask < 0.05f) {
+						continue;
+					}
+				}
+
+				if (sample.hasIce && !sample.isIceberg && !sample.isGrowler && !sample.isSubmergedShelf) {
+					float hRender = sample.renderThickness * structMask;
+					if (hRender < 0.14f) {
+						continue;
+					}
+
+					// Tylko na zewnętrznej, wygaszanej krawędzi lądowego czoła (< 1,8 bloku) płynnie dopasuj się do groundY;
+					// wewnątrz trzonu lodowca trzymaj się gładkiej powierzchni SIA S, aby nierówności gruntu nie przebijały.
+					float topYFloat;
+					if (sample.isSnoutEdge && !sample.isSheerCliff && !sample.isOverLake
+							&& sample.lakeWaterY == SiaGlacierConfig.UNSET_LAKE && hRender < 1.8f) {
+						float blend = (float) WorldgenMath.smoothstep(0.0, 1.8, hRender);
+						float baseY = groundY + (sample.bedInterp - groundY) * blend;
+						topYFloat = baseY + hRender;
+					} else if (structMask < 0.999f) {
+						// Łagodne obniżanie krawędzi lodowca ku groundY w sąsiedztwie struktur i wiosek
+						float baseY = sample.isOverLake
+								? SiaGridHelpers.hydBedAt(sample.bedInterp, (short) sample.lakeWaterY)
+								: (groundY + (sample.bedInterp - groundY) * structMask);
+						topYFloat = baseY + hRender;
+					} else {
+						topYFloat = sample.topYFloat;
+					}
+
+					boolean suppressSnow = (sample.isThrustCliff && !sample.hasSnowSurface) || sample.isCrevasse || sample.isMoraineStreak
+							|| sample.isMeltChannel || sample.isIcefall;
+					boolean hasSnowLayer = !suppressSnow && sample.hasSnowLayer;
+					int topY;
+					int snowLayers;
+					if (hasSnowLayer) {
+						int totalEighths = Math.round(topYFloat * 8.0f);
+						topY = Math.min(maxY - 3, Math.floorDiv(totalEighths, 8));
+						snowLayers = totalEighths - Math.floorDiv(totalEighths, 8) * 8;
+					} else {
+						topY = Math.min(maxY - 3, (int) Math.floor(topYFloat));
+						snowLayers = 0;
+					}
+
+					// Naturalne iglice skalne (nunataki) wystające ponad powierzchnię lodowca wynurzają się z dokładnością do 1 bloku
+					if (topY < groundY || (topY == groundY && snowLayers <= 0)) {
+						if (!sample.isOverLake && hRender >= 0.35f && groundY - topY <= 4) {
+							// Usuń odsłoniętą ziemię na brzegach nunataków i cienkich krawędziach, by z lodu nie wyrastały pojedyncze drzewa
+							for (int dy = Math.max(minY + 1, groundY - 1); dy <= groundY; dy++) {
+								BlockState gs = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, dy, lz);
+								if (SiaBlockPalette.isSoilOrGrass(gs)) {
+									mutablePos.set(wx, dy, wz);
+									BlockState seal = topY == groundY
+											? (hasSnowLayer ? SiaBlockPalette.SNOW_BLOCK_STATE : SiaBlockPalette.PACKED_ICE_STATE)
+											: SiaBlockPalette.STONE_STATE;
+									chunk.setBlockState(mutablePos, seal, 2);
+									placedAny = true;
+								}
+							}
+							// Przemaluj również cienkie pagórki śniegu (np. w biomie GROVE) na FROZEN_PEAKS, by pojedyncze świerki nie wyrastały z lodowca
+							ChunkColumnUtil.setBiomeColumnUpwardsFast(
+									sections, minSectionY, writtenBiomeQuarts, bx, Math.max(minY + 1, topY - 8), bz, glacierBiome
+							);
+							placedAny = true;
+						}
+						continue;
+					}
+
+					int waterLevel = sample.lakeWaterY != SiaGlacierConfig.UNSET_LAKE ? sample.lakeWaterY : Integer.MIN_VALUE;
+					boolean overWaterBasin = sample.isOverLake && waterLevel != Integer.MIN_VALUE && groundY < waterLevel;
+					boolean nearLakeShore = waterLevel != Integer.MIN_VALUE
+							&& (sample.isSheerCliff || sample.isOverLake || Math.abs(groundY - waterLevel) <= 2);
+					int bottomY;
+					if (overWaterBasin) {
+						// Głęboki, łagodnie nachylony podwodny kil lodowca schodzący płynnie w stronę dna jeziora
+						int seabedY = Math.max(minY + 3, Math.min(groundY + 1, waterLevel - 2));
+						bottomY = sample.iceBottomY > seabedY
+								? Math.min(waterLevel - 2, sample.iceBottomY)
+								: seabedY;
+					} else if (nearLakeShore && groundY <= waterLevel + 3) {
+						// Całkowicie zakryj brzegową trawę i ziemię pod nadjeziornymi klifami lodowca (bez zielonego paska)
+						bottomY = Math.max(minY + 3, Math.min(groundY - 1, waterLevel - 2));
+					} else {
+						// Suchy ląd: osadź solidnie na groundY, ograniczając wnikanie w głębokie wloty jaskiń
+						int caveFloorLimit = (int) Math.floor(sample.bedInterp) - 12;
+						bottomY = Math.max(minY + 3, Math.max(groundY + 1, caveFloorLimit));
+						if (sample.isSheerCliff) {
+							bottomY = Math.max(minY + 3, bottomY - 1);
+						}
+					}
+
+					// Cienkie wygaszanie krawędzi czoła wyłącznie warstwami śniegu (topY == groundY z 1..7 warstwami)
+					if (topY == groundY) {
+						if (snowLayers > 0 && topY + 1 < maxY) {
+							if (topWS > topY) {
+								ChunkColumnUtil.clearSoftCoverAbove(chunk, sections, minSectionY, wx, lx, wz, lz, topWS, topY, mutablePos);
+							}
+							// Zastąp ziemię/trawę pod cienką krawędzią lodowca, by drzewa z grove/tajgi nie rosły na szyi lodowca
+							BlockState baseGround = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, topY, lz);
+							mutablePos.set(wx, topY, wz);
+							if (baseGround.is(BlockTags.DIRT) || baseGround.is(Blocks.PACKED_ICE)
+									|| baseGround.is(Blocks.ICE) || baseGround.is(Blocks.POWDER_SNOW)
+									|| (baseGround.isSolidRender() && !ChunkColumnUtil.canSupportSnowLayer(chunk, mutablePos, baseGround))) {
+								chunk.setBlockState(mutablePos, SiaBlockPalette.SNOW_BLOCK_STATE, 2);
+								baseGround = SiaBlockPalette.SNOW_BLOCK_STATE;
+							}
+							if (ChunkColumnUtil.canSupportSnowLayer(chunk, mutablePos, baseGround)) {
+								mutablePos.set(wx, topY + 1, wz);
+								chunk.setBlockState(mutablePos, SiaBlockPalette.SNOW_LAYERS[snowLayers], 2);
+							}
+							ChunkColumnUtil.setBiomeColumnUpwardsFast(
+									sections, minSectionY, writtenBiomeQuarts, bx, Math.max(minY + 1, topY - 8), bz, glacierBiome
+							);
+							placedAny = true;
+						}
+						continue;
+					}
+
+					if (topY < bottomY) {
+						continue;
+					}
+
+					if (topWS > topY) {
+						ChunkColumnUtil.clearSoftCoverAbove(chunk, sections, minSectionY, wx, lx, wz, lz, topWS, topY, mutablePos);
+					}
+
+					int refBase = overWaterBasin ? waterLevel : bottomY;
+					int iceCoreTop;
+					if (!hasSnowLayer) {
+						iceCoreTop = topY;
+					} else if (structMask < 0.999f || (sample.isSnoutEdge && !sample.isSheerCliff
+							&& !sample.isOverLake && sample.lakeWaterY == SiaGlacierConfig.UNSET_LAKE && hRender < 1.8f)) {
+						float snowDepth = Math.max(1.0f, sample.topYFloat - sample.iceCoreTopYFloat);
+						float scaledDepth = Math.max(1.0f, snowDepth * Math.min(1.0f, structMask));
+						iceCoreTop = Math.min(topY - 1, (int) Math.floor(topYFloat - scaledDepth));
+					} else {
+						iceCoreTop = Math.min(topY - 1, sample.iceCoreTopY);
+					}
+					int iceWallSpan = Math.max(1, iceCoreTop - refBase);
+
+					// WARSTWA 1: Rdzeń lodowy (wyłącznie czysty lód: BLUE_ICE / PACKED_ICE / ICE)
+					for (int y = bottomY; y <= iceCoreTop; y++) {
+						if (!overWaterBasin && y <= groundY) {
+							BlockState existing = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y, lz);
+							boolean buryShoreSoil = nearLakeShore && y >= groundY - 2
+									&& (existing.is(BlockTags.DIRT) || existing.is(Blocks.GRAVEL)
+									|| existing.is(Blocks.SAND) || existing.is(Blocks.CLAY));
+							if (ChunkColumnUtil.isSolidGlacierSubstrate(existing) && !buryShoreSoil && !(sample.isSheerCliff && y == groundY)) {
+								continue;
+							}
+						}
+
+						// Subtelne podcięcie przy linii wody WYŁĄCZNIE wewnątrz wciętych zatok klifu nad otwartą wodą
+						if (overWaterBasin && sample.isSheerCliff && sample.isFluteRecess
+								&& y >= waterLevel && y <= waterLevel + 1) {
+							mutablePos.set(wx, y, wz);
+							chunk.setBlockState(mutablePos, y == waterLevel ? SiaBlockPalette.WATER_STATE : SiaBlockPalette.AIR_STATE, 2);
+							continue;
+						}
+
+						BlockState iceBlock = SiaBlockPalette.selectGlacierBlock(
+								wx, y, wz, refBase, waterLevel, bottomY, groundY, iceCoreTop, iceWallSpan, sample, worldSeed
+						);
+						mutablePos.set(wx, y, wz);
+						chunk.setBlockState(mutablePos, iceBlock, 2);
+					}
+
+					// WARSTWA 2: Niezależna pokrywa śnieżna nad rdzeniem lodowym (SNOW_BLOCK + warstwy 1..7)
+					if (hasSnowLayer) {
+						int snowStartY = Math.max(bottomY, iceCoreTop + 1);
+						for (int y = snowStartY; y <= topY; y++) {
+							if (!overWaterBasin && y <= groundY) {
+								BlockState existing = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y, lz);
+								boolean buryShoreSoil = nearLakeShore && y >= groundY - 2
+										&& (existing.is(BlockTags.DIRT) || existing.is(Blocks.GRAVEL)
+										|| existing.is(Blocks.SAND) || existing.is(Blocks.CLAY));
+								if (ChunkColumnUtil.isSolidGlacierSubstrate(existing) && !buryShoreSoil && !(sample.isSheerCliff && y == groundY)) {
+									continue;
+								}
+							}
+							mutablePos.set(wx, y, wz);
+							chunk.setBlockState(mutablePos, SiaBlockPalette.SNOW_BLOCK_STATE, 2);
+						}
+					}
+
+					ChunkColumnUtil.setBiomeColumnUpwardsFast(
+							sections, minSectionY, writtenBiomeQuarts, bx, Math.max(minY + 1, bottomY - 8), bz, glacierBiome
+					);
+
+					// Podblokowe wygładzanie warstwami śniegu (1..7 warstw) nadające gładką krzywiznę powierzchni lodowca
+					if (hasSnowLayer && snowLayers > 0 && snowLayers < SiaBlockPalette.SNOW_LAYERS.length && topY + 1 < maxY) {
+						mutablePos.set(wx, topY, wz);
+						BlockState support = chunk.getBlockState(mutablePos);
+						if (ChunkColumnUtil.canSupportSnowLayer(chunk, mutablePos, support)) {
+							mutablePos.set(wx, topY + 1, wz);
+							chunk.setBlockState(mutablePos, SiaBlockPalette.SNOW_LAYERS[snowLayers], 2);
+						}
+					}
+					placedAny = true;
+				} else if ((sample.isTerminalMoraine || sample.isOutwashGravel) && !sample.isOverLake) {
+					// Lądowa morena czołowa i proglacjalne przedpole sandrowe wokół czoła lodowca
+					if (groundY <= minY + 4 || groundY >= maxY - 5) {
+						continue;
+					}
+					BlockState groundState = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, groundY, lz);
+					if (groundState.is(Blocks.WATER) || groundState.is(Blocks.ICE)
+							|| groundState.is(Blocks.PACKED_ICE) || groundState.is(Blocks.BLUE_ICE)) {
+						continue;
+					}
+					long mh = WorldgenMath.mix64(worldSeed ^ (wx * 73856093L) ^ (wz * 19349663L));
+					if (sample.isTerminalMoraine) {
+						int ridgeH = Math.max(1, Math.round(sample.terminalMoraineHeight * structMask));
+						int mTop = Math.min(maxY - 3, groundY + ridgeH);
+						if (topWS > mTop) {
+							ChunkColumnUtil.clearSoftCoverAbove(chunk, sections, minSectionY, wx, lx, wz, lz, topWS, mTop, mutablePos);
+						}
+						for (int y = groundY; y <= mTop; y++) {
+							long bh = WorldgenMath.mix64(mh ^ (y * 83492791L));
+							BlockState morBlock = SiaBlockPalette.selectMoraineRock(bh, y == mTop);
+							mutablePos.set(wx, y, wz);
+							chunk.setBlockState(mutablePos, morBlock, 2);
+						}
+						placedAny = true;
+					} else if (structMask > 0.55f) {
+						// Wilgotne przedpole sandrowe (żwir/gruba ziemia/glina) tuż przy krawędzi czoła
+						if (topWS > groundY) {
+							ChunkColumnUtil.clearSoftCoverAbove(chunk, sections, minSectionY, wx, lx, wz, lz, topWS, groundY, mutablePos);
+						}
+						int r4 = (int) (mh & 3L);
+						BlockState outwash = r4 == 0 ? SiaBlockPalette.COARSE_DIRT_STATE
+								: (r4 == 1 ? SiaBlockPalette.CLAY_STATE : SiaBlockPalette.GRAVEL_STATE);
+						mutablePos.set(wx, groundY, wz);
+						chunk.setBlockState(mutablePos, outwash, 2);
+						placedAny = true;
+					}
+				} else {
+					// Wypełnienie wody spiętrzonej / podniesionej przez zaporę lodowcową
+					if (sample.isImpoundedLake && sample.impoundedWaterY != SiaGlacierConfig.UNSET_LAKE && structMask >= 0.50f) {
+						int impWaterY = sample.impoundedWaterY;
+						if (groundY > minY + 3 && groundY < impWaterY) {
+							int clearTop = Math.min(maxY - 2, Math.max(topWS, impWaterY + 16));
+							ChunkColumnUtil.clearImpoundedWaterCover(chunk, sections, minSectionY, wx, lx, wz, lz, clearTop, impWaterY, mutablePos);
+							int floorY = Math.max(minY + 4, groundY + 1);
+							for (int y = floorY; y <= impWaterY; y++) {
+								mutablePos.set(wx, y, wz);
+								chunk.setBlockState(mutablePos, SiaBlockPalette.WATER_STATE, 2);
+							}
+							BlockState bedState = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, groundY, lz);
+							if (bedState.is(BlockTags.DIRT) || bedState.is(Blocks.GRASS_BLOCK)
+									|| bedState.is(Blocks.PODZOL) || bedState.is(Blocks.MYCELIUM)
+									|| bedState.is(Blocks.SNOW_BLOCK)) {
+								long bh = WorldgenMath.mix64(worldSeed ^ (wx * 73856093L) ^ (wz * 19349663L));
+								int r4 = (int) (bh & 3L);
+								BlockState bedMat = r4 == 0 ? SiaBlockPalette.CLAY_STATE
+										: (r4 == 1 ? SiaBlockPalette.ANDESITE_STATE : SiaBlockPalette.GRAVEL_STATE);
+								mutablePos.set(wx, groundY, wz);
+								chunk.setBlockState(mutablePos, bedMat, 2);
+							}
+							int solidBelow = 0;
+							for (int d = 1; d <= 3; d++) {
+								int subY = groundY - d;
+								if (subY <= minY + 1) break;
+								BlockState sub = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, subY, lz);
+								if (!sub.isSolidRender() || !sub.getFluidState().isEmpty()
+										|| sub.is(Blocks.POWDER_SNOW) || sub.is(BlockTags.LOGS) || sub.is(BlockTags.LEAVES)) {
+									mutablePos.set(wx, subY, wz);
+									chunk.setBlockState(mutablePos, SiaBlockPalette.STONE_STATE, 2);
+									solidBelow = 0;
+								} else if (++solidBelow >= 2) {
+									break;
+								}
+							}
+							ChunkColumnUtil.setBiomeColumnUpwardsFast(sections, minSectionY, writtenBiomeQuarts, bx, floorY, bz, lagoonBiome);
+							placedAny = true;
+						}
+					}
+					if (sample.isProglacialZone && sample.lakeWaterY != SiaGlacierConfig.UNSET_LAKE) {
+						int waterLevel = sample.lakeWaterY;
+						if (groundY >= waterLevel) {
+							continue;
+						}
+						// Rzeźb detale proglacjalne tylko tam, gdzie AlpineTarnFeature faktycznie umieścił wodę lub lód
+						BlockState atWater = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, waterLevel, lz);
+						if (!atWater.is(Blocks.WATER) && !atWater.is(Blocks.ICE) && !atWater.is(Blocks.PACKED_ICE)) {
+							continue;
+						}
+
+						int floorY = Math.max(minY + 4, Math.min(waterLevel, groundY + 1));
+						if (sample.isIceberg || sample.isGrowler) {
+							int bTop = Math.min(maxY - 3, sample.iceTopY);
+							int bBot = Math.max(floorY, sample.iceBottomY);
+							if (topWS > bTop) {
+								ChunkColumnUtil.clearSoftCoverAbove(chunk, sections, minSectionY, wx, lx, wz, lz, topWS, bTop, mutablePos);
+							}
+							for (int y = bBot; y <= bTop; y++) {
+								long bh = WorldgenMath.mix64(worldSeed ^ (wx * 73856093L) ^ (wz * 19349663L) ^ (y * 83492791L));
+								int r4 = (int) (bh & 3L);
+								BlockState state;
+								if (sample.isGrowler) {
+									if (y < waterLevel) {
+										state = (bh & 1L) == 0L ? SiaBlockPalette.BLUE_ICE_STATE : SiaBlockPalette.PACKED_ICE_STATE;
+									} else if (y == waterLevel) {
+										state = r4 == 0 ? SiaBlockPalette.BLUE_ICE_STATE
+												: (r4 == 1 ? SiaBlockPalette.ICE_STATE : SiaBlockPalette.PACKED_ICE_STATE);
+									} else if (y == bTop && sample.snowCapLayers == 0) {
+										state = r4 == 0 ? SiaBlockPalette.SNOW_BLOCK_STATE : SiaBlockPalette.PACKED_ICE_STATE;
+									} else {
+										state = r4 == 0 ? SiaBlockPalette.ICE_STATE : SiaBlockPalette.PACKED_ICE_STATE;
+									}
+								} else {
+									if (y < waterLevel) {
+										state = SiaBlockPalette.BLUE_ICE_STATE;
+									} else if (y == waterLevel) {
+										state = r4 == 0 ? SiaBlockPalette.BLUE_ICE_STATE : SiaBlockPalette.PACKED_ICE_STATE;
+									} else if (y == bTop && bTop >= waterLevel + 2) {
+										state = r4 == 0 ? SiaBlockPalette.PACKED_ICE_STATE : SiaBlockPalette.SNOW_BLOCK_STATE;
+									} else {
+										state = (y == waterLevel + 1 && r4 == 0) ? SiaBlockPalette.BLUE_ICE_STATE : SiaBlockPalette.PACKED_ICE_STATE;
+									}
+								}
+								mutablePos.set(wx, y, wz);
+								chunk.setBlockState(mutablePos, state, 2);
+							}
+							if (sample.snowCapLayers > 0 && sample.snowCapLayers < SiaBlockPalette.SNOW_LAYERS.length && bTop + 1 < maxY) {
+								mutablePos.set(wx, bTop, wz);
+								BlockState support = chunk.getBlockState(mutablePos);
+								if (support.is(Blocks.PACKED_ICE) || support.is(Blocks.ICE) || support.is(Blocks.POWDER_SNOW)) {
+									chunk.setBlockState(mutablePos, SiaBlockPalette.SNOW_BLOCK_STATE, 2);
+									support = SiaBlockPalette.SNOW_BLOCK_STATE;
+								}
+								if (ChunkColumnUtil.canSupportSnowLayer(chunk, mutablePos, support)) {
+									mutablePos.set(wx, bTop + 1, wz);
+									chunk.setBlockState(mutablePos, SiaBlockPalette.SNOW_LAYERS[sample.snowCapLayers], 2);
+								}
+							}
+							ChunkColumnUtil.setBiomeColumnUpwardsFast(
+									sections, minSectionY, writtenBiomeQuarts, bx, Math.min(floorY, bBot), bz, lagoonBiome
+							);
+							placedAny = true;
+						} else if (sample.proglacialDist <= 6.2f) {
+							// Wyraźna ciemna fosa wody roztopowej i biała kasza lodowa bezpośrednio u stóp klifu cielenia
+							if (topWS > waterLevel) {
+								ChunkColumnUtil.clearSoftCoverAbove(chunk, sections, minSectionY, wx, lx, wz, lz, topWS, waterLevel, mutablePos);
+							}
+							BlockState surf = sample.isBrashApron
+									? (((wx * 17 + wz * 31) & 3) == 0 ? SiaBlockPalette.PACKED_ICE_STATE : SiaBlockPalette.ICE_STATE)
+									: SiaBlockPalette.WATER_STATE;
+							mutablePos.set(wx, waterLevel, wz);
+							chunk.setBlockState(mutablePos, surf, 2);
+							ChunkColumnUtil.setBiomeColumnUpwardsFast(sections, minSectionY, writtenBiomeQuarts, bx, floorY, bz, lagoonBiome);
+							placedAny = true;
+						} else if (sample.seedFloeIce && groundY <= waterLevel - 2 && atWater.is(Blocks.WATER)) {
+							// Zasiej ICE_STATE na otwartej wodzie jeziora, aby faza IceFloePhase (TOP_LAYER_MODIFICATION)
+							// wyrzeźbiła pełne, zaśnieżone wielokątne kry z lodowymi brzegami i podwodnymi kilami.
+							if (topWS > waterLevel) {
+								ChunkColumnUtil.clearSoftCoverAbove(chunk, sections, minSectionY, wx, lx, wz, lz, topWS, waterLevel, mutablePos);
+							}
+							mutablePos.set(wx, waterLevel, wz);
+							chunk.setBlockState(mutablePos, SiaBlockPalette.ICE_STATE, 2);
+							ChunkColumnUtil.setBiomeColumnUpwardsFast(sections, minSectionY, writtenBiomeQuarts, bx, floorY, bz, lagoonBiome);
+							placedAny = true;
+						}
+					}
+				}
+			}
+		}
+
+		// Wolumetryczne rzeźbienie 3D rzek glacjalnych (supraglacjalnych, englacjalnych z moulinami,
+		// podglacjalnych kanałów Shreve'a z bramami lodowcowymi i strumieni proglacjalnych)
+		if (RegionProfile.ENABLE_RIVERS && !field.hydrology.isEmpty()) {
+			if (GlacialHydrologySystem.placeInChunk(
+					field.hydrology, chunk, sections, wsHeightmap,
+					minY, maxY, minSectionY,
+					chunkMinX, chunkMinZ, structureBoxes, mutablePos
+			)) {
+				placedAny = true;
+			}
+		}
+
+		return placedAny;
+	}
+}

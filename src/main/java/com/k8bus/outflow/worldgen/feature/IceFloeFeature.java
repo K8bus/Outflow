@@ -1,6 +1,8 @@
 package com.k8bus.outflow.worldgen.feature;
 
-import com.k8bus.outflow.worldgen.region.SiaGlacierField;
+import com.k8bus.outflow.config.OutflowConfig;
+import com.k8bus.outflow.worldgen.feature.icefloe.IceFloePhase;
+import com.k8bus.outflow.worldgen.glacier.sia.SiaGlacierField;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.RandomSource;
@@ -9,7 +11,8 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.feature.Feature;
 
 /**
- * Cecha generowania świata (feature) uruchamiająca etap tworzenia wielokątnych kier lodowych na zamarzniętych wodach.
+ * Cecha generowania świata (feature) uruchamiająca etap tworzenia wielokątnych kier lodowych
+ * oraz post-processing wygładzania lodu i śniegu na zamarzniętych wodach i stokach.
  */
 public final class IceFloeFeature implements Feature {
 	/** Pojedyncza współdzielona instancja cechy (singleton). */
@@ -26,13 +29,16 @@ public final class IceFloeFeature implements Feature {
 	}
 
 	/**
-	 * Wyznacza współrzędne chunku z pozycji {@code origin} i deleguje generowanie kier do {@link IceFloePhase#apply}.
+	 * Wyznacza współrzędne chunku z pozycji {@code origin}, deleguje generowanie kier do {@link IceFloePhase#apply}
+	 * (jeśli {@code features.iceFloesEnabled}) oraz uruchamia wygładzanie lodu i śniegu.
 	 */
 	@Override
 	public boolean place(WorldGenLevel level, ChunkGenerator chunkGenerator, RandomSource random, BlockPos origin) {
 		int chunkX = origin.getX() >> 4;
 		int chunkZ = origin.getZ() >> 4;
-		IceFloePhase.apply(level, chunkX, chunkZ, level.getSeed());
+		if (OutflowConfig.features().iceFloesEnabled) {
+			IceFloePhase.apply(level, chunkX, chunkZ, level.getSeed());
+		}
 		SiaGlacierField.smoothGlacierSnowInChunk(level, chunkGenerator, chunkX, chunkZ);
 		return true;
 	}

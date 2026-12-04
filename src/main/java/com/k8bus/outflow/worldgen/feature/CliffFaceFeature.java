@@ -1,5 +1,6 @@
 package com.k8bus.outflow.worldgen.feature;
 
+import com.k8bus.outflow.config.OutflowConfig;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.RandomSource;
@@ -26,10 +27,14 @@ public final class CliffFaceFeature implements Feature {
 	}
 
 	/**
-	 * Uruchamia fazę odsłaniania klifów dla chunku zawierającego pozycję {@code origin}.
+	 * Uruchamia fazę odsłaniania klifów dla chunku zawierającego pozycję {@code origin},
+	 * o ile opcja {@code features.cliffFaceEnabled} jest włączona w konfiguracji.
 	 */
 	@Override
 	public boolean place(WorldGenLevel level, ChunkGenerator chunkGenerator, RandomSource random, BlockPos origin) {
+		if (!OutflowConfig.features().cliffFaceEnabled) {
+			return false;
+		}
 		ChunkAccess chunk = level.getChunk(origin);
 		CliffFacePhase.apply(chunk);
 		return true;

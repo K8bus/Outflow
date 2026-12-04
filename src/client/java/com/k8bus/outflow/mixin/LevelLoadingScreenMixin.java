@@ -1,6 +1,6 @@
 package com.k8bus.outflow.mixin;
 
-import com.k8bus.outflow.worldgen.feature.AlpineTarnFeature;
+import com.k8bus.outflow.worldgen.lake.LakeWaterworksCache;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
@@ -29,13 +29,13 @@ public class LevelLoadingScreenMixin {
 	@Inject(method = "extractRenderState", at = @At("TAIL"))
 	public void onExtractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
 		// Sprawdzenie, czy w tle aktywnie trwają obliczenia układów wodnych
-		boolean isCalculating = AlpineTarnFeature.calculatingWaterworks != null
-				&& AlpineTarnFeature.calculatingWaterworks.get() > 0;
+		boolean isCalculating = LakeWaterworksCache.calculatingWaterworks != null
+				&& LakeWaterworksCache.calculatingWaterworks.get() > 0;
 
 		if (isCalculating) {
 			Screen screen = (Screen) (Object) this;
-			int tasks = AlpineTarnFeature.calculatingWaterworks.get();
-			String status = AlpineTarnFeature.currentWaterworksStatus;
+			int tasks = LakeWaterworksCache.calculatingWaterworks.get();
+			String status = LakeWaterworksCache.currentWaterworksStatus;
 			// Złożenie komunikatu postępu i narysowanie go wyśrodkowanego poniżej środka ekranu
 			String text = "Calculating waterworks [" + tasks + " tasks]: " + status;
 			extractor.centeredText(

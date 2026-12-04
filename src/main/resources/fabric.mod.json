@@ -24,6 +24,9 @@
 		],
 		"fabric-datagen": [
 			"com.k8bus.outflow.client.OutflowDataGenerator"
+		],
+		"modmenu": [
+			"com.k8bus.outflow.client.compat.OutflowModMenuIntegration"
 		]
 	},
 	"mixins": [
@@ -38,5 +41,8 @@
 		"minecraft": "~26.3",
 		"java": ">=25",
 		"fabric-api": "*"
+	},
+	"suggests": {
+		"modmenu": "*"
 	}
 }

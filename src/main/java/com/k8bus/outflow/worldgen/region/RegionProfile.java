@@ -1,13 +1,8 @@
 package com.k8bus.outflow.worldgen.region;
 
-import com.k8bus.outflow.Outflow;
-import java.util.concurrent.atomic.AtomicBoolean;
-import net.fabricmc.loader.api.FabricLoader;
+import com.k8bus.outflow.config.MegaPresetDetector;
+import com.k8bus.outflow.config.OutflowConfig;
 import net.minecraft.core.RegistryAccess;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.Identifier;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.world.level.levelgen.densityfunction.DensityFunction;
 
 /**
  * Zagnieżdżone presety hierarchii przestrzennej (o wymiarach będących potęgami dwójki)
@@ -19,10 +14,10 @@ import net.minecraft.world.level.levelgen.densityfunction.DensityFunction;
  *     Macro =   512x512   (krok 4    -> 8x8 regionów Macro na Mega, zgodne z BasinProfile.VANILLA)
  *     Nano  =    64x64    (krok 1    -> 8x8 kafelków Nano na Macro, 4x4 chunki)
  *
- *   LITHOSPHERE:
+ *   MEGA (Tectonic / Lithosphere / Terratonic / JJ Thunder To The Max):
  *     Peta  = 65536x65536 (krok 1024 -> rdzeń 64x64 + margines 12 komórek = 88x88 próbek 2D min-pool)
  *     Mega  =  8192x8192  (krok 128  -> 8x8 regionów Mega na Peta, rdzeń 64x64 + halo 12 = 88x88)
- *     Macro =  1024x1024  (krok 8    -> 8x8 regionów Macro na Mega, zgodne z BasinProfile.LITHOSPHERE)
+ *     Macro =  1024x1024  (krok 8    -> 8x8 regionów Macro na Mega, zgodne z BasinProfile.MEGA)
  *     Nano  =    64x64    (krok 1    -> 16x16 kafelków Nano na Macro, 4x4 chunki)
  * </pre>
  */
@@ -45,12 +40,12 @@ public enum RegionProfile {
 			22.0f, // baseMaxIceWallHeight (skala wysokości alpejskich klifów lodowcowych, konfigurowalna)
 			160    // glacierExtentPad (w blokach) dla bezszwowych jęzorów lodowcowych przekraczających granice Macro
 	),
-	/** Preset o większej skali dla świata z modem lub datapackiem Lithosphere. */
-	LITHOSPHERE(
+	/** Preset wielkoskalowy dla światów Tectonic, Lithosphere, Terratonic, JJ Thunder To The Max lub wymuszenia MEGA. */
+	MEGA(
 			16, // petaShift -> 65536 bloków
 			10, // petaCellShift -> 1024 bloki (rdzeń 64x64 komórek)
-			12, // petaHaloCells -> margines +/-12288 bloków dla wielkich kontynentów Lithosphere
-			13, // megaShift -> 8192 bloki (8x8 regionów Mega na Peta)
+			12, // petaHaloCells -> margines +/-12288 bloków dla wielkich kontynentów
+			13, // megaShift -> 8192 bloków (8x8 regionów Mega na Peta)
 			7,  // megaCellShift -> 128 bloków (rdzeń 64x64 komórek)
 			12, // megaHaloCells -> margines +/-1536 bloków
 			10, // macroShift -> 1024 bloki (8x8 regionów Macro na Mega)
@@ -60,46 +55,29 @@ public enum RegionProfile {
 			5.0f,  // minPetaGlacierPortalFlux
 			10.0f, // minRiverPortalFlux
 			8.0f,  // minGlacierPortalFlux
-			32.0f, // baseMaxIceWallHeight (skala wysokości klifów lodowcowych dopasowana do dolin Lithosphere)
+			32.0f, // baseMaxIceWallHeight (skala wysokości klifów lodowcowych dopasowana do wielkich dolin)
 			256    // glacierExtentPad (w blokach) dla bezszwowych jęzorów lodowcowych przekraczających granice Macro
 	);
 
-	/** Klucz funkcji gęstości używany do wykrywania datapacku Lithosphere w rejestrach świata. */
-	private static final ResourceKey<DensityFunction> LITHOSPHERE_FINAL_DENSITY = ResourceKey.create(
-			Registries.DENSITY_FUNCTION,
-			Identifier.fromNamespaceAndPath("lithosphere", "density/final_density")
-	);
 	/**
-	 * Tymczasowy główny przełącznik wszystkich niestandardowych rzek Outflow:
+	 * Główny przełącznik wszystkich niestandardowych rzek Outflow:
 	 * rzek odpływowych z jezior ({@code OutflowRiverSystem}), rzek regionalnych i meandrów przybrzeżnych
-	 * ({@link RegionalRiverSystem}) oraz 3D rzek glacjalnych ({@link GlacialHydrologySystem}).
-	 * <p>Hierarchia {@link PetaRegion} / {@link MegaRegion} / {@link MacroRegion} / {@link NanoRegion},
-	 * jeziora oraz lodowce SIA pozostają aktywne niezależnie od tej flagi.
-	 * Można ją również przełączać w locie komendą {@code /outflow river on|off|toggle}.
+	 * ({@link com.k8bus.outflow.worldgen.river.regional.RegionalRiverSystem}) oraz 3D rzek glacjalnych
+	 * ({@link com.k8bus.outflow.worldgen.glacier.hydrology.GlacialHydrologySystem}).
+	 * <p>Wyłączony na stałe w kodzie w wydaniu Beta 10; hierarchia {@link PetaRegion} / {@link MegaRegion} /
+	 * {@link MacroRegion} / {@link NanoRegion}, jeziora oraz lodowce SIA pozostają w pełni aktywne.
 	 */
-	public static volatile boolean ENABLE_RIVERS = true;
+	public static final boolean ENABLE_RIVERS = false;
 
 	/** Zwraca {@code true}, jeśli generowanie wszystkich systemów rzecznych Outflow jest włączone. */
 	public static boolean areRiversEnabled() {
 		return ENABLE_RIVERS;
 	}
 
-	/** Włącza lub wyłącza wszystkie systemy rzeczne Outflow i czyści pamięci podręczne regionów. */
+	/** Włącza lub wyłącza wszystkie systemy rzeczne Outflow, zapisuje {@code rivers.json} i czyści cache regionów. */
 	public static void setRiversEnabled(boolean enabled) {
-		ENABLE_RIVERS = enabled;
-		OutflowRegions.clearAllCaches();
+		OutflowConfig.setRiversEnabled(enabled);
 	}
-
-	/** Flaga wskazująca, czy mod Lithosphere został załadowany przez Fabric Loader. */
-	private static final boolean LITHOSPHERE_MOD_LOADED =
-			FabricLoader.getInstance().isModLoaded("mr_lithosphere")
-					|| FabricLoader.getInstance().isModLoaded("lithosphere");
-	/** Zapobiega wielokrotnemu wypisywaniu informacji o wybranym profilu w logach. */
-	private static final AtomicBoolean LOGGED_PROFILE = new AtomicBoolean(false);
-	/** Ziarno świata, dla którego zapamiętano wynik {@link #cachedProfile}. */
-	private static volatile long cachedSeed = Long.MIN_VALUE;
-	/** Zapamiętany profil dla ostatnio rozwiązanego ziarna świata. */
-	private static volatile RegionProfile cachedProfile = VANILLA;
 
 	/** Przesunięcie bitowe rozmiaru regionu Peta (rozmiar w blokach = {@code 1 << petaShift}). */
 	public final int petaShift;
@@ -248,33 +226,12 @@ public enum RegionProfile {
 	}
 
 	/**
-	 * Rozpoznaje właściwy profil hierarchii regionów dla aktualnego świata.
-	 * Sprawdza obecność modu lub datapacku Lithosphere i zapamiętuje wynik dla danego ziarna świata.
+	 * Rozpoznaje właściwy profil hierarchii regionów ({@link #VANILLA} lub {@link #MEGA}) dla aktualnego świata
+	 * z uwzględnieniem konfiguracji {@code config/outflow/outflow.json} oraz automatycznego wykrywania
+	 * Tectonic, Lithosphere, Terratonic i JJ Thunder To The Max.
 	 */
 	public static RegionProfile resolve(RegistryAccess registryAccess, long seed) {
-		if (LITHOSPHERE_MOD_LOADED) {
-			if (LOGGED_PROFILE.compareAndSet(false, true)) {
-				Outflow.LOGGER.info("[Outflow] Region hierarchy using LITHOSPHERE preset (Peta 65536 / Mega 8192 / Macro 1024 / Nano 64).");
-			}
-			return LITHOSPHERE;
-		}
-		if (seed == cachedSeed) {
-			return cachedProfile;
-		}
-		boolean hasLithoDatapack = registryAccess
-				.lookup(Registries.DENSITY_FUNCTION)
-				.map(reg -> reg.get(LITHOSPHERE_FINAL_DENSITY).isPresent())
-				.orElse(false);
-		RegionProfile resolved = hasLithoDatapack ? LITHOSPHERE : VANILLA;
-		cachedProfile = resolved;
-		cachedSeed = seed;
-		if (LOGGED_PROFILE.compareAndSet(false, true)) {
-			Outflow.LOGGER.info(
-					"[Outflow] Region hierarchy using {} preset (Peta {} / Mega {} / Macro {} / Nano {}).",
-					resolved.name(), resolved.petaSize, resolved.megaSize, resolved.macroSize, resolved.nanoSize
-			);
-		}
-		return resolved;
+		return MegaPresetDetector.resolve(registryAccess, seed).mega() ? MEGA : VANILLA;
 	}
 
 	/** Przelicza współrzędną bloku na współrzędną regionu Peta. */

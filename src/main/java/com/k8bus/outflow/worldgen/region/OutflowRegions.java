@@ -1,6 +1,12 @@
 package com.k8bus.outflow.worldgen.region;
 
-import com.k8bus.outflow.worldgen.feature.AlpineTarnFeature;
+import com.k8bus.outflow.worldgen.glacier.sia.SiaGlacierField;
+import com.k8bus.outflow.worldgen.glacier.sia.SiaTerrainTileCache;
+import com.k8bus.outflow.worldgen.glacier.basin.BasinGlacierSystem;
+import com.k8bus.outflow.worldgen.glacier.basin.CryoRegime;
+import com.k8bus.outflow.worldgen.lake.LakeWaterworksCache;
+import com.k8bus.outflow.worldgen.glacier.hydrology.GlacialHydrologyData;
+import com.k8bus.outflow.worldgen.river.regional.RegionalRiverSystem;
 
 /**
  * Zunifikowany punkt wejścia do odpytywania 4-poziomowej hierarchii przestrzennej regionów Outflow:
@@ -84,7 +90,7 @@ public final class OutflowRegions {
 		BasinGlacierSystem.clearCache();
 		MegaRegion.clearCache();
 		PetaRegion.clearCache();
-		AlpineTarnFeature.clearCaches();
+		LakeWaterworksCache.clearCaches();
 	}
 
 	/**
@@ -119,7 +125,7 @@ public final class OutflowRegions {
 		int iceBot = nano.iceBottomYAt(blockX, blockZ);
 		int iceTop = nano.iceTopYAt(blockX, blockZ);
 		SiaGlacierField sia = macro.siaGlacier;
-		GlacialHydrologySystem.GlacialHydrologyData hydro = sia.hydrology;
+		GlacialHydrologyData hydro = sia.hydrology;
 
 		return String.format(
 				"[Outflow Regions | %s | rivers=%s] Block (%d, %d)\n"

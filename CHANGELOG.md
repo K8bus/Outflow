@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.0.1-Beta.10
+
+### Modular Configuration System & Scale Preset Auto-Detection
+- Added a full JSON configuration system under `config/outflow/` (`outflow.json`, `glaciers.json`, `lakes.json`, `rivers.json`, `features.json`) managed by `OutflowConfig` with automatic validation/sanitization and live cache invalidation.
+- Added `AUTO`, `VANILLA`, and `MEGA` scale presets (`ScalePreset`, `MegaPresetDetector`) automatically detecting large-scale terrain generators (**Tectonic**, **Lithosphere**, **Terratonic**, **JJ Thunder To The Max**) via mod IDs, registry namespaces, active datapack names, and Overworld height heuristics.
+- Added `/outflow config`, `/outflow config reload`, and `/outflow config preset <auto|vanilla|mega>` commands.
+
+### Optional Mod Menu In-Game Config GUI
+- Added optional **Mod Menu** (`21.0.2` for Minecraft 26.3) integration (`OutflowModMenuIntegration` + `OutflowConfigScreen`) using native vanilla Minecraft widgets with tabbed categories (**Main**, **Glaciers**, **Lakes**, **Features**), sliders, toggles, list editors, tooltips, and **Reset Tab / Reload / Save & Close** actions.
+- Zero extra required dependencies: without Mod Menu installed, Outflow runs completely standalone using `config/outflow/*.json`.
+
+### River Systems Disabled in Code
+- Hard-disabled all custom river systems in code (`RegionProfile.ENABLE_RIVERS = false`, covering `RegionalRiverSystem`, `OutflowRiverSystem`, and `GlacialHydrologySystem`) while keeping lakes, ice-dammed basins, SIA glaciers, exposed rock cliffs, drifting ice floes, and the 4-tier region hierarchy active.
+
+### Codebase Modularization
+- Refactored the worldgen codebase into modular packages (`config`, `worldgen/lake`, `worldgen/glacier`, `worldgen/region`, `worldgen/river`, `worldgen/structure`, `worldgen/feature/icefloe`, `worldgen/util`).
+
 ## 0.0.1-Beta.9.1
 
 ### Two-Layer Glacier Architecture & Isolated Smoothing

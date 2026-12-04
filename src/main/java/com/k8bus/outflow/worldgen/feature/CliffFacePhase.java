@@ -1,5 +1,7 @@
 package com.k8bus.outflow.worldgen.feature;
 
+import com.k8bus.outflow.config.OutflowConfig;
+
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BiomeTags;
@@ -162,8 +164,9 @@ public final class CliffFacePhase {
 			int lz,
 			BlockPos.MutableBlockPos pos
 	) {
+		int stripDepth = Math.max(1, OutflowConfig.features().cliffStripDepth);
 		// Nigdy nie zamieniaj w kamień śniegu spoczywającego na lodzie lodowcowym (blue_ice / packed_ice / ice)
-		int checkStop = Math.max(minY - 1, topY - STRIP_DEPTH - 2);
+		int checkStop = Math.max(minY - 1, topY - stripDepth - 2);
 		for (int y = topY; y > checkStop; y--) {
 			int secIdx = (y >> 4) - minSectionY;
 			if (secIdx < 0 || secIdx >= sections.length) {
@@ -182,7 +185,7 @@ public final class CliffFacePhase {
 			}
 		}
 		// Właściwa zamiana miękkiej warstwy wierzchniej na kamień lub łupek
-		int stopY = Math.max(minY - 1, topY - STRIP_DEPTH);
+		int stopY = Math.max(minY - 1, topY - stripDepth);
 		for (int y = topY; y > stopY; y--) {
 			int secIdx = (y >> 4) - minSectionY;
 			if (secIdx < 0 || secIdx >= sections.length) {

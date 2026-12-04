@@ -1,14 +1,18 @@
 package com.k8bus.outflow;
 
-import com.k8bus.outflow.worldgen.feature.AlpineTarnFeature;
+import com.k8bus.outflow.config.MegaPresetDetector;
+import com.k8bus.outflow.config.OutflowConfig;
 import com.k8bus.outflow.worldgen.feature.CliffFaceFeature;
 import com.k8bus.outflow.worldgen.feature.IceFloeFeature;
+import com.k8bus.outflow.worldgen.lake.AlpineTarnFeature;
 import com.k8bus.outflow.worldgen.region.OutflowRegionCommand;
+import com.k8bus.outflow.worldgen.region.OutflowRegions;
 import java.util.Set;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
 import net.fabricmc.fabric.api.biome.v1.BiomeSelectors;
 import net.fabricmc.fabric.api.biome.v1.ModificationPhase;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -26,8 +30,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Główny punkt wejścia moda Outflow po stronie wspólnej (serwer i klient).
- * Odpowiada za rejestrację bloków, punktów zainteresowania (POI), cech generacji terenu,
- * modyfikacji biomów oraz komend.
+ * Odpowiada za wczytanie konfiguracji, rejestrację bloków, punktów zainteresowania (POI),
+ * cech generacji terenu, modyfikacji biomów, nasłuchiwaczy datapacków oraz komend.
  */
 public class Outflow implements ModInitializer {
 	/** Identyfikator moda używany jako przestrzeń nazw wszystkich jego zasobów. */
@@ -60,12 +64,13 @@ public class Outflow implements ModInitializer {
 	public static final ResourceKey<PlacedFeature> ICE_FLOE_PLACED = ResourceKey.create(Registries.PLACED_FEATURE, id("ice_floe"));
 
 	/**
-	 * Inicjalizuje mod podczas uruchamiania gry: rejestruje bloki, POI, typy cech,
-	 * modyfikacje biomów Overworldu oraz komendy.
+	 * Inicjalizuje mod podczas uruchamiania gry: wczytuje pliki konfiguracyjne z {@code config/outflow/},
+	 * rejestruje bloki, POI, typy cech, modyfikacje biomów Overworldu, detekcję datapacków oraz komendy.
 	 */
 	@Override
 	public void onInitialize() {
 		LOGGER.info("Initializing Outflow / Zenith Phase...");
+		OutflowConfig.load();
 
 		// Rejestracja bloku znacznika stawów górskich oraz powiązanego punktu zainteresowania (POI)
 		ResourceKey<Block> markerKey = ResourceKey.create(Registries.BLOCK, id("tarn_marker"));
@@ -90,16 +95,30 @@ public class Outflow implements ModInitializer {
 		BiomeModifications.addFeature(BiomeSelectors.foundInOverworld(), GenerationStep.Decoration.TOP_LAYER_MODIFICATION, ICE_FLOE_PLACED);
 
 		// Usunięcie waniliowych źródeł wody w biomach górskich, aby nie zakłócały hydrologii moda
-		BiomeModifications.create(id("remove_springs"))
-				.add(ModificationPhase.REPLACEMENTS, BiomeSelectors.tag(BiomeTags.IS_MOUNTAIN), context -> {
-					ResourceKey<PlacedFeature> springWater = ResourceKey.create(
-							Registries.PLACED_FEATURE,
-							Identifier.fromNamespaceAndPath("minecraft", "spring_water")
-					);
-					context.getGenerationSettings().removeFeature(GenerationStep.Decoration.FLUID_SPRINGS, springWater);
-				});
+		if (OutflowConfig.main().removeMountainWaterSprings) {
+			BiomeModifications.create(id("remove_springs"))
+					.add(ModificationPhase.REPLACEMENTS, BiomeSelectors.tag(BiomeTags.IS_MOUNTAIN), context -> {
+						ResourceKey<PlacedFeature> springWater = ResourceKey.create(
+								Registries.PLACED_FEATURE,
+								Identifier.fromNamespaceAndPath("minecraft", "spring_water")
+						);
+						context.getGenerationSettings().removeFeature(GenerationStep.Decoration.FLUID_SPRINGS, springWater);
+					});
+		}
 
-		// Rejestracja komendy do obsługi i podglądu regionów Outflow
+		// Rejestracja aktywnych datapacków serwera na potrzeby automatycznego wykrywania presetu MEGA
+		// (m.in. Tectonic, Lithosphere, Terratonic, JJ Thunder To The Max)
+		ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+			MegaPresetDetector.updateActiveDatapacks(server.getPackRepository().getSelectedIds());
+		});
+		ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resourceManager, success) -> {
+			if (success) {
+				MegaPresetDetector.updateActiveDatapacks(server.getPackRepository().getSelectedIds());
+				OutflowRegions.clearAllCaches();
+			}
+		});
+
+		// Rejestracja komendy do obsługi i podglądu regionów oraz konfiguracji Outflow
 		OutflowRegionCommand.register();
 
 		LOGGER.info("[Outflow] Registered Zenith features.");
