@@ -1,24 +1,23 @@
 package com.k8bus.outflow.worldgen.lake;
 
 import com.k8bus.outflow.worldgen.feature.FastHeightSampler;
-import com.k8bus.outflow.worldgen.glacier.sia.SiaTerrainTileCache;
 import java.util.Arrays;
 
 /**
  * Lekka prymitywna mapa otwartego adresowania ({@code long -> int}) bez alokacji obiektów,
  * buforująca próbkowane wysokości terenu dla komórek {@code (cx, cz)} w trakcie skanowania siatki
- * z bezkosztowym odczytem kafelków 8x8 z {@link SiaTerrainTileCache}.
+ * z bezkosztowym odczytem współdzielonych kafelków 32x32 z {@link LakeHeightTileCache} (VANILLA 4x4 i MEGA 8x8).
  */
 public final class LakeHeightCache {
 	/** Wartość strażnicza oznaczająca pusty slot w tablicy kluczy. */
 	private static final long EMPTY = Long.MIN_VALUE;
 	/** Przesunięcie bitowe zamieniające indeks komórki na współrzędną bloku świata. */
 	private final int cellShift;
-	/** Ziarno świata do bezkosztowego odpytywania współdzielonej pamięci kafelków 8x8. */
+	/** Ziarno świata do bezkosztowego odpytywania współdzielonej pamięci kafelków 32x32. */
 	private final long worldSeed;
 	/** Poziom morza używany w kluczu pamięci kafelków terenu. */
 	private final int seaLevel;
-	/** Lokalny jednopozycyjny bufor ostatnio trafionego kafelka {@link SiaTerrainTileCache}. */
+	/** Lokalny jednopozycyjny bufor ostatnio sprawdzanego kafelka {@link LakeHeightTileCache}. */
 	private int lastTileX = Integer.MIN_VALUE;
 	private int lastTileZ = Integer.MIN_VALUE;
 	private short[] lastTileHeights;
@@ -38,7 +37,7 @@ public final class LakeHeightCache {
 		this(expectedCapacity, cellShift, 0L, Integer.MIN_VALUE);
 	}
 
-	/** Tworzy mapę buforującą wysokości połączoną ze współdzielonym cache'em kafelków 8-blokowych. */
+	/** Tworzy mapę buforującą wysokości połączoną ze współdzielonym cache'em kafelków terenowych. */
 	public LakeHeightCache(int expectedCapacity, int cellShift, long worldSeed, int seaLevel) {
 		this.cellShift = cellShift;
 		this.worldSeed = worldSeed;
@@ -52,7 +51,7 @@ public final class LakeHeightCache {
 	}
 
 	/**
-	 * Zwraca wysokość terenu dla komórki {@code (cx, cz)} z lokalnego cache'u,
+	 * Zwraca wysokość terenu dla komórki {@code (cx, cz)} z lokalnego cache'u lub współdzielonych kafelków,
 	 * a w przypadku braku wpisu próbkuje ją przez {@code sampler} i zapisuje w mapie.
 	 */
 	public int getCellHeight(int cx, int cz, FastHeightSampler sampler) {
@@ -64,30 +63,28 @@ public final class LakeHeightCache {
 				return values[idx];
 			}
 			if (k == EMPTY) {
-				int wx = cx << cellShift;
-				int wz = cz << cellShift;
 				int h;
-				if (seaLevel != Integer.MIN_VALUE && ((wx | wz) & 7) == 0) {
-					int tx = wx >> (SiaTerrainTileCache.TILE_CELLS_SHIFT + SiaTerrainTileCache.CELL_SHIFT);
-					int tz = wz >> (SiaTerrainTileCache.TILE_CELLS_SHIFT + SiaTerrainTileCache.CELL_SHIFT);
+				if (seaLevel != Integer.MIN_VALUE) {
+					int tx = cx >> LakeHeightTileCache.TILE_CELLS_SHIFT;
+					int tz = cz >> LakeHeightTileCache.TILE_CELLS_SHIFT;
 					short[] heights;
 					if (tx == lastTileX && tz == lastTileZ) {
 						heights = lastTileHeights;
 					} else {
-						heights = SiaTerrainTileCache.tryGetCachedTileHeights(worldSeed, seaLevel, tx, tz);
+						heights = LakeHeightTileCache.tryGetCachedTileHeights(worldSeed, cellShift, seaLevel, tx, tz);
 						lastTileX = tx;
 						lastTileZ = tz;
 						lastTileHeights = heights;
 					}
 					if (heights != null) {
-						int lx = (wx >> SiaTerrainTileCache.CELL_SHIFT) & SiaTerrainTileCache.TILE_CELL_MASK;
-						int lz = (wz >> SiaTerrainTileCache.CELL_SHIFT) & SiaTerrainTileCache.TILE_CELL_MASK;
-						h = heights[(lz << SiaTerrainTileCache.TILE_CELLS_SHIFT) | lx];
+						int lx = cx & LakeHeightTileCache.TILE_CELL_MASK;
+						int lz = cz & LakeHeightTileCache.TILE_CELL_MASK;
+						h = heights[(lz << LakeHeightTileCache.TILE_CELLS_SHIFT) | lx];
 					} else {
-						h = sampler.sampleHeight(wx, wz);
+						h = sampler.sampleHeight(cx << cellShift, cz << cellShift);
 					}
 				} else {
-					h = sampler.sampleHeight(wx, wz);
+					h = sampler.sampleHeight(cx << cellShift, cz << cellShift);
 				}
 				put(idx, key, h);
 				return h;

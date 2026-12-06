@@ -3,6 +3,7 @@ package com.k8bus.outflow.worldgen.glacier.sia;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.k8bus.outflow.worldgen.feature.FastHeightSampler;
+import com.k8bus.outflow.worldgen.lake.LakeHeightTileCache;
 import com.k8bus.outflow.worldgen.region.MacroRegion;
 import com.k8bus.outflow.worldgen.region.RegionPos;
 import com.k8bus.outflow.worldgen.util.ParallelRowExecutor;
@@ -304,7 +305,7 @@ public final class SiaTerrainTileCache {
 	) {
 		TileKey key = pending.key;
 		try {
-			TerrainTile tile = computeTile(key.tileX, key.tileZ, key.seaLevel, heightSampler, biomeResolver);
+			TerrainTile tile = computeTile(key.seed, key.tileX, key.tileZ, key.seaLevel, heightSampler, biomeResolver);
 			CACHE.put(key, tile);
 			pending.future.complete(tile);
 		} catch (Throwable t) {
@@ -315,6 +316,7 @@ public final class SiaTerrainTileCache {
 	}
 
 	private static TerrainTile computeTile(
+			long worldSeed,
 			int tileX,
 			int tileZ,
 			int seaLevel,
@@ -324,6 +326,9 @@ public final class SiaTerrainTileCache {
 		short[] heights = new short[TILE_AREA];
 		float[] temps = new float[TILE_AREA];
 		byte[] flags = new byte[TILE_AREA];
+
+		// Bezpośredni odczyt z cache'u kafelków jezior (bez wzajemnej rekurencji), by nie powtarzać raymarchingu 3D
+		short[] cachedLakeHeights = LakeHeightTileCache.tryGetOwnCachedTileHeights(worldSeed, CELL_SHIFT, seaLevel, tileX, tileZ);
 
 		int baseBlockX = tileX << (TILE_CELLS_SHIFT + CELL_SHIFT);
 		int baseBlockZ = tileZ << (TILE_CELLS_SHIFT + CELL_SHIFT);
@@ -336,7 +341,7 @@ public final class SiaTerrainTileCache {
 				int wx = baseBlockX + (lx << CELL_SHIFT);
 				int idx = row | lx;
 
-				int b = heightSampler.sampleHeight(wx, wz);
+				int b = cachedLakeHeights != null ? cachedLakeHeights[idx] : heightSampler.sampleHeight(wx, wz);
 				heights[idx] = (short) Math.max(Short.MIN_VALUE + 1, Math.min(Short.MAX_VALUE, b));
 
 				int sampleY = Math.max(seaLevel, b);

@@ -293,10 +293,22 @@ public final class LakeBasinData {
 	 * mniejszą lub równą {@code padCells} komórek siatki.
 	 */
 	public boolean overlapsOrTouches(LakeBasinData other, int padCells) {
-		int aMinX = this.cellMinX + 1;
-		int aMaxX = this.cellMinX + this.gridW - 2;
-		int aMinZ = this.cellMinZ + 1;
-		int aMaxZ = this.cellMinZ + this.gridH - 2;
+		return overlapsOrTouches(this.cellMinX, this.cellMinZ, this.gridW, this.gridH, this.inBasin, other, padCells);
+	}
+
+	static boolean overlapsOrTouches(
+			int aCellMinX,
+			int aCellMinZ,
+			int aGridW,
+			int aGridH,
+			byte[] aInBasin,
+			LakeBasinData other,
+			int padCells
+	) {
+		int aMinX = aCellMinX + 1;
+		int aMaxX = aCellMinX + aGridW - 2;
+		int aMinZ = aCellMinZ + 1;
+		int aMaxZ = aCellMinZ + aGridH - 2;
 		int bMinX = other.cellMinX + 1;
 		int bMaxX = other.cellMinX + other.gridW - 2;
 		int bMinZ = other.cellMinZ + 1;
@@ -314,12 +326,12 @@ public final class LakeBasinData {
 
 		int innerStep = padCells >= 6 ? 2 : 1;
 		for (int cz = overlapMinZ; cz <= overlapMaxZ; cz++) {
-			int az = cz - this.cellMinZ;
-			int aRow = az * this.gridW;
+			int az = cz - aCellMinZ;
+			int aRow = az * aGridW;
 			for (int cx = overlapMinX; cx <= overlapMaxX; cx++) {
-				int ax = cx - this.cellMinX;
+				int ax = cx - aCellMinX;
 				int aIdx = aRow + ax;
-				if (this.inBasin[aIdx] == 0) {
+				if (aInBasin[aIdx] == 0) {
 					continue;
 				}
 				// Najpierw test bezpośredniego nakładania się masek
@@ -331,10 +343,10 @@ public final class LakeBasinData {
 				}
 				// Przy badaniu marginesu odstępu wystarczy sprawdzać komórki brzegowe tej niecki
 				if (padCells > 1
-						&& this.inBasin[aIdx - 1] != 0
-						&& this.inBasin[aIdx + 1] != 0
-						&& this.inBasin[aIdx - this.gridW] != 0
-						&& this.inBasin[aIdx + this.gridW] != 0) {
+						&& aInBasin[aIdx - 1] != 0
+						&& aInBasin[aIdx + 1] != 0
+						&& aInBasin[aIdx - aGridW] != 0
+						&& aInBasin[aIdx + aGridW] != 0) {
 					continue;
 				}
 				int bzMin = Math.max(0, (cz - padCells) - other.cellMinZ);

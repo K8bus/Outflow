@@ -1,9 +1,9 @@
 # Outflow — Technical Architecture & Internals
 
-> **Mod Version:** `0.0.1-Beta.9.1` (`mod_id = outflow`)  
+> **Mod Version:** `0.0.1-Beta.11` (`mod_id = outflow`)  
 > **Target Platform:** Minecraft `26.3` · Fabric Loader `>=0.20.1` · Fabric API `0.166.2+26.3` · Java `25`  
-> **Scaling & Concurrency:** Automatic **Vanilla** vs **Lithosphere** detection · Full **C2ME** parallel worldgen support (lock-free cross-region solving, single-flight `CompletableFuture` deduplication, shared tile caching)  
-> **Codebase Organization:** Modular Single-Responsibility architecture — `154` focused Java files (`~228` avg lines/file, max `633` lines) across `13` domain packages under `com.k8bus.outflow.worldgen.*`
+> **Scaling & Concurrency:** Automatic **Vanilla** vs **Lithosphere** detection (`ScalePreset` / `MegaPresetDetector`) · Full **C2ME** parallel worldgen support (lock-free cross-region solving, single-flight `CompletableFuture` deduplication, shared tile caching)  
+> **Codebase Organization:** Modular Single-Responsibility architecture — `167` focused Java files (`38,709` lines, `~232` avg lines/file) across `config`, `mixin`, `client`, and `13` `worldgen.*` domain packages under `com.k8bus.outflow`
 
 ---
 
@@ -20,7 +20,7 @@
    - [Boundary Portals (`BoundaryPortal`) & `CryoRegime` Classification](#36-boundary-portals-boundaryportal--cryoregime-classification)
 4. [Performance, Terrain Sampling & Cache Architecture](#4-performance-terrain-sampling--cache-architecture)
    - [`FastHeightSampler` — Zero-Allocation `DensitySampler` Probing](#41-fastheightsampler--zero-allocation-densitysampler-probing)
-   - [`SiaTerrainTileCache` & `ParallelRowExecutor` — Shared Tiles & Worker Pool](#42-siaterraintilecache--parallelrowexecutor--shared-tiles--worker-pool)
+   - [`SiaTerrainTileCache`, `LakeHeightTileCache` & `ParallelRowExecutor` — Shared Tiles & Worker Pool](#42-siaterraintilecache-lakeheighttilecache--parallelrowexecutor--shared-tiles--worker-pool)
    - [Complete Cache Inventory](#43-complete-cache-inventory)
 5. [Hydrological Systems](#5-hydrological-systems)
    - [Priority-Flood Lakes (`worldgen.lake`)](#51-priority-flood-lakes-worldgenlake)
@@ -29,17 +29,17 @@
    - [Regional Rivers, River Algebra & Channel Geometry (`worldgen.river.{regional,algebra,geometry}`)](#54-regional-rivers-river-algebra--channel-geometry-worldgenriverregionalalgebrageometry)
 6. [Cryological Systems & Glaciers](#6-cryological-systems--glaciers)
    - [2D Shallow Ice Approximation Solver (`worldgen.glacier.sia`)](#61-2d-shallow-ice-approximation-solver-worldgenglaciersia)
-   - [Ice-Dammed Lakes, Calving Cliffs, Underwater Keels & Proglacial Zones](#62-ice-dammed-lakes-calving-cliffs-underwater-keels--proglacial-zones)
+   - [Ice-Dammed Lakes, Sculpted 3D Calving Cliffs, Underwater Keels & Proglacial Zones](#62-ice-dammed-lakes-sculpted-3d-calving-cliffs-underwater-keels--proglacial-zones)
    - [Two-Layer Glacier Architecture (Ice vs Snow) & Isolated Smoothing](#63-two-layer-glacier-architecture-ice-vs-snow--isolated-smoothing)
    - [3D Glacial Hydrology (`worldgen.glacier.hydrology`)](#64-3d-glacial-hydrology-worldgenglacierhydrology)
    - [Shoreline Ice-Shoves & Basin Walls (`worldgen.glacier.basin`)](#65-shoreline-ice-shoves--basin-walls-worldgenglacierbasin)
 7. [Global Overworld Snow Layer Smoothing](#7-global-overworld-snow-layer-smoothing)
-   - [Borderless `16×16` Chunk Continuity (`22×22` Window & Analytic Halo)](#71-borderless-16×16-chunk-continuity-22×22-window--analytic-halo)
+   - [Borderless `16×16` Chunk Continuity (`22×22` / `28×28` Windows & Analytic Halo)](#71-borderless-16×16-chunk-continuity-22×22--28×28-windows--analytic-halo)
    - [Stage 1: Pure Ice Layer Smoothing (`SiaIceLayerPostSmoother`)](#72-stage-1-pure-ice-layer-smoothing-siaicelayerpostsmoother)
    - [Stage 2: Snow Smoothing Across Glaciers, Slopes, Plains & Taiga (`SiaSnowPostSmoother` & `SiaSnowSurfaceGrid`)](#73-stage-2-snow-smoothing-across-glaciers-slopes-plains--taiga-siasnowpostsmoother--siasnowsurfacegrid)
    - [Minecraft 26.3 Compatibility (`SiaBlockPalette.isSoilOrGrass` & `BlockStateProperties.SNOWY`)](#74-minecraft-263-compatibility-siablockpaletteissoilorgrass--blockstatepropertiessnowy)
 8. [Ice Floes, Rock Cliffs, Structure Guard & Loading HUD](#8-ice-floes-rock-cliffs-structure-guard--loading-hud)
-   - [Multi-Scale Voronoi Ice Floes (`worldgen.feature.icefloe`)](#81-multi-scale-voronoi-ice-floes-worldgenfeatureicefloe)
+   - [Angular Multi-Scale Voronoi Ice Floes (`worldgen.feature.icefloe`)](#81-angular-multi-scale-voronoi-ice-floes-worldgenfeatureicefloe)
    - [Exposed Rock Cliffs (`CliffFacePhase` & `SteepSlopeMixin`)](#82-exposed-rock-cliffs-clifffacephase--steepslopemixin)
    - [Structure Protection & Relocation (`worldgen.structure` + 3 Mixins)](#83-structure-protection--relocation-worldgenstructure--3-mixins)
    - [World Loading Screen Overlay (`LevelLoadingScreenMixin`)](#84-world-loading-screen-overlay-levelloadingscreenmixin)
@@ -55,7 +55,7 @@ Outflow solves a fundamental limitation of Minecraft's chunk-based world generat
 This architecture enables five core properties:
 1. **Early availability during `STRUCTURE_STARTS` and `/locate`:** structures can query the exact same cached `MacroRegion` lakes, rivers, and SIA glaciers before any chunk blocks are placed.
 2. **Deadlock-free parallelism under C2ME:** parent tiers (`PetaRegion`, `MegaRegion`) pre-compute deterministic edge portals so sibling `MacroRegion` instances solve completely independently with zero cyclic dependencies.
-3. **Physical coupling across subsystems:** SIA glaciers naturally dam valleys and raise lake water levels, regional rivers yield to glaciers (handing drainage over to 3D `GlacialHydrologySystem`), and multi-scale Voronoi floe plates (`IceFloeVoronoiSampler.sampleFloePlate`) are shared seamlessly between frozen lakes, proglacial icebergs, and shoreline ice-shoves.
+3. **Physical coupling across subsystems:** SIA glaciers naturally dam valleys and raise lake water levels, regional rivers yield to glaciers (handing drainage over to 3D `GlacialHydrologySystem`), and angular multi-scale Voronoi floe plates (`IceFloeVoronoiSampler.sampleFloePlate`) are shared seamlessly between glacier lagoons, frozen lakes, proglacial icebergs, and shoreline ice-shoves.
 4. **Two-layer geometric purity:** glacier ice cores (`BLUE_ICE` / `PACKED_ICE` / `ICE`) and snow caps (`SNOW_BLOCK` / `POWDER_SNOW` / `SNOW`) are smoothed in strictly isolated stages (`SiaIceLayerPostSmoother` → `SiaSnowPostSmoother`), and blocky vanilla snow across the entire Overworld is upgraded into smooth slope ramps, wind-blown drifts on plains/clearings, and realistic under-canopy snow in taigas and groves.
 5. **Single-responsibility modularization:** every subsystem is decomposed into cohesive domain packages (data containers, solvers, evaluators, block palettes, chunk placers, and thin public façades), backed by shared zero-boxing primitives in `worldgen.util` (`MinDoubleHeap`, `MinFloatHeap`, `MinLongHeap`, `LongIntMap`, `WorldgenMath`, `ChunkColumnUtil`, `ParallelRowExecutor`).
 
@@ -87,14 +87,14 @@ flowchart TD
     P2 --> F_TARN["Feature 1: AlpineTarnFeature (5-stage chunk orchestrator)"]
     F_TARN --> T1["2.1 LakeChunkPlacer + BasinGlacierPlacer: Priority-Flood lakes & ICE_SHOVE_PLAINS"]
     T1 --> T2["2.2 BasinGlacierSystem: standalone valley glaciers"]
-    T2 --> T3["2.3 SiaChunkPlacer + GlacialConduitCarver: SIA glacier field + 3D glacial hydrology"]
+    T2 --> T3["2.3 SiaChunkPlacer + GlacialConduitCarver: SIA glacier field + 3D calving cliffs + 3D hydrology"]
     T3 --> T4["2.4 OutflowRiverCarver: Dijkstra lake outflow rivers (ENABLE_OUTFLOW_RIVERS && ENABLE_RIVERS)"]
-    T4 --> T5["2.5 RegionalRiverCarver: regional rivers & coastal meanders (ENABLE_RIVERS = true)"]
+    T4 --> T5["2.5 RegionalRiverCarver: regional rivers & coastal meanders (ENABLE_RIVERS)"]
     T5 --> F_CLIFF["Feature 2: CliffFaceFeature -> CliffFacePhase\nStrips up to 8 b of soft topsoil on slopes dx2^2 + dz2^2 >= 16\n(excludes badlands & glacier ice)"]
     F_CLIFF --> P3["Stage 3: FLUID_SPRINGS & VEGETAL_DECORATION\n(spring_water removed in mountains; trees & flora generate)"]
     P3 --> P4["Stage 4: TOP_LAYER_MODIFICATION (after vanilla freeze_top_layer)"]
     P4 --> F_FLOE["Feature 3: IceFloeFeature"]
-    F_FLOE --> FL1["4.1 IceFloePhase.apply(): multi-scale Voronoi floes (16.5 / 9.0 / 5.4 b)"]
+    F_FLOE --> FL1["4.1 IceFloePhase.apply(): angular two-mode Voronoi floes (18.5 / 9.5 / 4.6 b)"]
     FL1 --> FL2["4.2 SiaGlacierField.smoothGlacierSnowInChunk():\n• SiaTreeRemover: strips stray trees on glacier ice\n• SiaIceLayerPostSmoother: pure ice smoothing + cliff crown rounding\n• SiaSnowPostSmoother + SiaSnowSurfaceGrid: global snow smoothing"]
 ```
 
@@ -113,9 +113,9 @@ flowchart LR
 
 ### 3.1. Scale Profiles (`RegionProfile`: Vanilla vs Lithosphere)
 
-Profile selection is fully automatic (`RegionProfile.detectProfile` / `BasinProfileResolver`):
-- First checks `FabricLoader` for loaded mod IDs `mr_lithosphere` or `lithosphere`.
-- Otherwise checks `Registries.DENSITY_FUNCTION` for the Lithosphere datapack key `lithosphere:density/final_density`. The resolved profile is cached per `worldSeed`.
+Profile selection is fully automatic (`RegionProfile.detectProfile` / `BasinProfileResolver` via `MegaPresetDetector` & `ScalePreset`):
+- Supports `AUTO`, `VANILLA`, and `MEGA` presets configurable via `config/outflow/outflow.json`, `/outflow config preset`, or Mod Menu.
+- In `AUTO` mode, inspects loaded mod IDs (**Tectonic**, **Lithosphere**, **Terratonic**, **JJ Thunder To The Max**), datapack namespaces, and Overworld height heuristics. The resolved profile is cached per `worldSeed`.
 
 | Parameter | `RegionProfile.VANILLA` | `RegionProfile.LITHOSPHERE` | Purpose |
 | --- | --- | --- | --- |
@@ -137,24 +137,24 @@ Profile selection is fully automatic (`RegionProfile.detectProfile` / `BasinProf
 
 ### 3.2. Level 0: `PetaRegion` (Continental 2D Router)
 
-Split across `PetaRegion` (immutable container + single-flight cache + queries), `PetaRegionSolver` (5-stage solver), and `PetaPortalExtractor` (valley-snapped portal extraction):
+Split across `PetaRegion` (immutable container + single-flight cache + queries), `PetaRegionSolver` (5-stage solver, parallelized across rows via `ParallelRowExecutor.runParallelRows`), and `PetaPortalExtractor` (valley-snapped portal extraction):
 - Runs purely in 2D on an `88×88` grid (`64×64` core + `12`-cell halo).
-- Applies **`2×2` min-pooling** (4 sub-samples of `FastHeightSampler.samplePrelimHeight`) per cell so narrow mountain passes and ocean straits are never missed despite the `512`/`1024`-block cell stride.
+- Applies **`2×2` min-pooling** (4 sub-samples of `FastHeightSampler.samplePrelimHeight`) per cell in parallel row stripes so narrow mountain passes and ocean straits are never missed despite the `512`/`1024`-block cell stride.
 - **Priority-Flood sink seeding:** seeded strictly at true oceans (`CryoRegime.OCEAN_SINK` or `minY <= seaLevel - 3`) and the outer halo rim using shared `worldgen.util.MinLongHeap` (`HEAP_HEIGHT_BIAS = 4096`). Flat coastal lowlands (`Y=63/64`) never prematurely terminate rivers.
 - Emits immutable `Mega↔Mega` `BoundaryPortal` lists snapped to the lowest valley on each shared edge (`snapToLowestValleyOnEdge`), with `corridorId` hashed via `WorldgenMath.mix64`.
 
 ### 3.3. Level 1: `MegaRegion` (Watersheds, D8 Flow, CryoRegime)
 
-Split across `MegaRegion` (immutable container + single-flight cache + queries), `MegaRegionSolver` (6-stage watershed solver), and `MegaPortalExtractor`:
+Split across `MegaRegion` (immutable container + single-flight cache + queries), `MegaRegionSolver` (6-stage watershed solver, parallelized across rows via `ParallelRowExecutor.runParallelRows`), and `MegaPortalExtractor`:
 - Inherits continental outgoing/incoming `BoundaryPortal` flux budgets from its parent `PetaRegion`.
-- Samples strictly fast 2D elevation (`samplePrelimHeight`) and biomes (`BiomeResolver`) on an `88×88` grid.
+- Samples strictly fast 2D elevation (`samplePrelimHeight`) and biomes (`BiomeResolver`) in parallel row stripes on an `88×88` grid.
 - Executes Barnes's acyclic **Priority-Flood** (`MinLongHeap`), computes D8 drainage (`flowTo`), accumulates `waterFlux` and `iceFlux` (injecting continental incoming fluxes without double-counting halo area), computes twice-smoothed normalized ice-push vectors (`pushDirX`, `pushDirZ`), and classifies each cell's `CryoRegime`.
 - Extracts deterministic `Macro↔Macro` portals indexed by local Macro slot (`0..63`), verifying each crossing's `surfaceY` in 3D.
 
 ### 3.4. Level 2: `MacroRegion` (Valleys, 3D Features, `NanoBucket`)
 
 Split across `MacroRegion` (immutable container + lock-free cache), `MacroRegionBuilder` (assembly + winter-enclosure sampling + spatial bucketing), and standalone domain types (`MacroGlacierStyle`, `MacroRiverCorridor`, `MacroGlacierZone`, `NanoBucket`):
-- Uses a lock-free Guava cache (`maximumSize = 512`, `concurrencyLevel = 32`) aligned with `LakeWaterworksCache.RESOLVED_GRID_CACHE` so concurrent C2ME chunk threads can warm the 9 neighboring raw lake grids in parallel using rotated chunk hints.
+- Uses a lock-free Guava cache (`maximumSize = 512`, `concurrencyLevel = 32`) aligned with `LakeWaterworksCache.RESOLVED_GRID_CACHE` so concurrent C2ME chunk threads can warm missing neighbors in parallel.
 - Integrates and spatially buckets all 3D features:
   1. Resolved lakes from `LakeWaterworksCache.getResolvedGridWaterworks(...)` (aligned 1:1 with `512×512` / `1024×1024` Macro bounds) + 8-point `computeWinterEnclosureTempCap`.
   2. Per-lake `CryoRegime` classification (`lakeRegimes`) and optional `BasinGlacierPlan` (`lakeGlaciers`).
@@ -213,20 +213,15 @@ Vanilla `ChunkGenerator.getBaseHeight(x, z, ...)` allocates an entire `DensityVo
    - `finalDensitySampler`: `NoiseRouter::finalDensity` (horizontal cell width `4`, vertical step `8`) for downward probing + binary search with **zero per-query heap allocations**.
 3. Automatically falls back to `ChunkGenerator.getBaseHeight` on non-noise generators (e.g., flat worlds).
 
-### 4.2. `SiaTerrainTileCache` & `ParallelRowExecutor` — Shared Tiles & Worker Pool
+### 4.2. `SiaTerrainTileCache`, `LakeHeightTileCache` & `ParallelRowExecutor` — Shared Tiles & Worker Pool
 
-Because neighboring `MacroRegion` SIA solves require wide halos (`224` b in Vanilla, `288` b in Lithosphere), adjacent regions overlap by 60–75% of their 3D terrain samples. `SiaTerrainTileCache` (`worldgen.glacier.sia`) eliminates this redundant work:
-- Partitions the world into fixed **`32×32` SIA-cell tiles (`256×256` blocks at 8-block stride, `1,024` samples/tile)**.
-- Each immutable `TerrainTile` packs `short[] height`, `float[] baseTemp`, and `byte[] biomeFlags` with 5 bitflags:
-  - `FLAG_COLD_ALPINE = 1` (cold alpine biome capable of snow/glacier accumulation),
-  - `FLAG_HAS_PRECIP = 2` (biome receives precipitation),
-  - `FLAG_IS_OCEAN = 4` (ocean or beach),
-  - `FLAG_ALPINE_MEADOW = 8` (meadow),
-  - `FLAG_WARM_HARD = 16` (warm or flat biome hard-blocking accumulation).
-- **Cross-system reuse:** `tryGetCachedTileHeights(...)` lets `LakeHeightCache` (`worldgen.lake`) read 3D heights already computed by neighboring SIA fields at zero cost.
+Because neighboring `MacroRegion` SIA solves and `3×3` lake grid discovery halos overlap heavily across `128×128` grids and `224`/`288`-block margins, two synchronized `32×32`-cell tile caches eliminate redundant 3D noise evaluation:
+- **`SiaTerrainTileCache` (`worldgen.glacier.sia`):** partitions the world into fixed **`32×32` SIA-cell tiles (`256×256` blocks at 8-block stride, `1,024` samples/tile)** packing `short[] height`, `float[] baseTemp`, and `byte[] biomeFlags` (`FLAG_COLD_ALPINE`, `FLAG_HAS_PRECIP`, `FLAG_IS_OCEAN`, `FLAG_ALPINE_MEADOW`, `FLAG_WARM_HARD`).
+- **`LakeHeightTileCache` (`worldgen.lake`):** caches pure `short[]` `32×32`-cell height tiles (`maximumSize = 4,096`, `~8.5` MB RAM, covering `>260M` blocks² in `MEGA`), pre-warmed in parallel across CPU cores via `ensureTiles(...)` and `ensureTilesForGrids(...)` for all missing `3×3` neighbor lake grids before Priority-Flood starts.
+- **Bidirectional zero-cost reuse:** `LakeHeightTileCache` and `SiaTerrainTileCache` query each other (`tryGetOwnCachedTileHeights` / `tryGetCachedTileHeights`) for `8×8`-cell tiles (`cellShift == 3`), ensuring terrain heights computed by lakes are reused directly by SIA glaciers and vice versa.
 - **Deadlock-free worker pool (`worldgen.util.ParallelRowExecutor`):**
   - `Outflow-Terrain-*` daemon pool sized to `Math.max(2, Math.min(12, availableProcessors - 1))` at `NORM_PRIORITY - 1` priority.
-  - `IN_FLIGHT` (`ConcurrentHashMap<TileKey, CompletableFuture<TerrainTile>>`) deduplicates concurrent C2ME requests (eliminating thundering herds).
+  - `IN_FLIGHT` (`ConcurrentHashMap<TileKey, CompletableFuture<...>>`) deduplicates concurrent C2ME requests (eliminating thundering herds).
   - `ParallelRowExecutor.runParallelRows(rowCount, rowTask)` executes with **caller-runs work-stealing** (the calling thread actively consumes row indices from an atomic cursor), making pool starvation deadlocks impossible even under full C2ME load.
 
 ### 4.3. Complete Cache Inventory
@@ -241,6 +236,7 @@ All caches below are invalidated atomically by `OutflowRegions.clearAllCaches()`
 | `NanoRegion` (`region`) | `CACHE` | `2,048` | Guava + `CompletableFuture` single-flight | `64×64` column tiles (4,096 columns) |
 | `SiaTerrainTileCache` (`glacier.sia`) | `CACHE` | `2,048` (~14.5 MB) | Guava + `IN_FLIGHT` `ConcurrentHashMap` | `256×256` b terrain & climate tiles (>130M blocks²) |
 | `SiaGlacierField` (`glacier.sia`) | `CACHE` | `512` | Guava + `IN_FLIGHT` `ConcurrentHashMap` | Solved 2D SIA fields + 3D glacial hydrology |
+| `LakeHeightTileCache` (`lake`) | `CACHE` | `4,096` (~8.5 MB) | Guava + `IN_FLIGHT` `ConcurrentHashMap` | `32×32`-cell height tiles shared with `SiaTerrainTileCache` |
 | `LakeWaterworksCache` (`lake`) | `RAW_GRID_CACHE` | `1,024` | Guava + `CompletableFuture` single-flight | Raw per-grid basins prior to `3×3` deduplication |
 | `LakeWaterworksCache` (`lake`) | `RESOLVED_GRID_CACHE` | `512` | Guava lock-free | Deduplicated lakes & outflow rivers per grid |
 | `OutflowRiverSystem` (`river.outflow`) | `RIVER_CACHE` | `4,096` | Guava + `CompletableFuture` single-flight | Optimal Dijkstra outflow river per lake |
@@ -252,10 +248,10 @@ All caches below are invalidated atomically by `OutflowRegions.clearAllCaches()`
 
 ### 5.1. Priority-Flood Lakes (`worldgen.lake`)
 
-Lake detection operates on grids aligned 1:1 with `MacroRegion` (`512×512` in Vanilla, `1024×1024` in Lithosphere), deduplicated across `3×3` neighboring grids in `LakeWaterworksCache` and governed by a regional budget (`GRID_LAKE_BUDGET = 100`, hard safety cap `maxLakesPerGrid = 8`).
+Lake detection operates on grids aligned 1:1 with `MacroRegion` (`512×512` in Vanilla, `1024×1024` in Lithosphere), deduplicated across `3×3` neighboring grids in parallel in `LakeWaterworksCache` (with `LakeHeightTileCache.ensureTilesForGrids` batch tile warming before `ParallelRowExecutor` grid discovery) and governed by a regional budget (`GRID_LAKE_BUDGET = 100`, hard safety cap `maxLakesPerGrid = 8`).
 
-#### Modular Lake Pipeline (`16` classes)
-1. **Coarse scan & steepest descent (`LakeCandidateScanner`, `LakeHeightCache`):** scans every `scanStepCells` (`8` b Vanilla / `16` b Lithosphere — an identical `66×66` scan grid, parallelized via `ParallelRowExecutor.runParallelRows`), backed by an open-addressing `long → int` height cache (`LakeHeightCache` reusing `SiaTerrainTileCache`), and descends orthogonally (4-connected, matching Minecraft fluid physics to prevent false diagonal leaks across narrow ridges) up to `maxDescentSteps` (`16` = 64 b Vanilla, `48` = 384 b Lithosphere).
+#### Modular Lake Pipeline (`17` classes)
+1. **Tile pre-warming, coarse scan & steepest descent (`LakeHeightTileCache`, `LakeCandidateScanner`, `LakeHeightCache`):** pre-warms `32×32`-cell height tiles in parallel, scans every `scanStepCells` (`8` b Vanilla / `16` b Lithosphere — a `66×66` scan grid, parallelized via `ParallelRowExecutor.runParallelRows`), backed by an open-addressing `long → int` height cache (`LakeHeightCache` backed by `LakeHeightTileCache` + `SiaTerrainTileCache`), and descends orthogonally (4-connected, matching Minecraft fluid physics to prevent false diagonal leaks across narrow ridges) up to `maxDescentSteps` (`16` = 64 b Vanilla, `48` = 384 b Lithosphere).
 2. **Local-window Priority-Flood (`LakeBasinDiscovery`, `LakeFloodWorkspace`, `LakeRimValidator`, `LakeSpillPointFinder`):** floods 4-connected cells from the basin floor using a reusable min-heap (`HEAP_HEIGHT_BIAS = 1024`) until discovering the natural spillover threshold or hitting `maxBasinCells` / `maxExploreCells` / `flatAbortCells`, validating solid 3D cave-free rims (`hasSolid3DRim`) and extracting spillover anchors (`SpillPoint`).
 3. **Freeboard & ecological filtering (`LakeBasinDiscovery`, `BiomeLakeArchetype`):** lowers the water level by 1 block (`rimHeight <= singleBlockFreeboardMaxRim`) or 2 blocks, clamps depth to `maxLakeDepth`, checks biome thresholds (min/max cells, span, rim height, dry-land spacing `spacingPadCells`, hollow-rim cave allowance `largeBasinMaxHollowRimCells`), and evaluates a deterministic SplitMix64 roll against `keepChance`.
 4. **Chunk placement (`AlpineTarnFeature`, `LakeChunkPlacer`, `LakeBedPalette`):**
@@ -322,10 +318,10 @@ Active only when `RegionProfile.ENABLE_RIVERS = true` (capped at `MAX_RIVERS_PER
 
 ### 6.1. 2D Shallow Ice Approximation Solver (`worldgen.glacier.sia`)
 
-Decomposed into **`25` focused classes** behind the `SiaGlacierField` public façade & cache. Solved per `MacroRegion` on primitive `float[]` grids at **8-block resolution** (`CELL_SHIFT = 3`, `CELL_SIZE = 8`, configured in `SiaGlacierConfig`) with a wide halo (`VANILLA_HALO_CELLS = 28` = 224 b; `LITHOSPHERE_HALO_CELLS = 36` = 288 b), adapted from Argudo et al. (2020), van der Veen (2013), and Glen (1955). Uses a deterministic 4,096-entry linear-interpolated `SIN_LUT` (`SiaGridHelpers`, max error `< 3e-7`) for fast trig.
+Decomposed into **`26` focused classes** behind the `SiaGlacierField` public façade & cache. Solved per `MacroRegion` on primitive `float[]` grids at **8-block resolution** (`CELL_SHIFT = 3`, `CELL_SIZE = 8`, configured in `SiaGlacierConfig`) with a wide halo (`VANILLA_HALO_CELLS = 28` = 224 b; `LITHOSPHERE_HALO_CELLS = 36` = 288 b), adapted from Argudo et al. (2020), van der Veen (2013), and Glen (1955). Uses a deterministic 4,096-entry linear-interpolated `SIN_LUT` (`SiaGridHelpers`, max error `< 3e-7`) for fast trig.
 
 #### Step-by-Step SIA Simulation (`SiaGlacierSolver`)
-1. **Terrain & climate ingestion (`SiaTerrainTileCache`):** pulls `bed`, `baseTemp`, and biome flags from shared `256×256` tiles and overlays `MacroRegion` lake water surfaces (`lakeW`).
+1. **Terrain & climate ingestion (`SiaTerrainTileCache`):** pulls `bed`, `baseTemp`, and biome flags from shared `256×256` tiles (reusing heights from `LakeHeightTileCache` when available) and overlays `MacroRegion` lake water surfaces (`lakeW`).
 2. **Multi-scale topography & mass balance (`SiaMassBalanceModel`):**
    - Small TPI (`TPI_SMALL_RADIUS = 3` = 24 b) detects tight cirques and couloirs.
    - Mid cross-concavity (`TROUGH_MID_RADIUS = 6` = 48 b) detects saddles and side valleys.
@@ -359,22 +355,22 @@ Decomposed into **`25` focused classes** behind the `SiaGlacierField` public fa�
 
 6. **Seamless storage (`SiaBicubicSampler`):** stores a `coreCells + 1` vertex grid (`storeSide`) plus a 1-cell halo ring (`smoothSurfPad`) for **C¹ Catmull-Rom bicubic interpolation** across `MacroRegion` boundaries.
 
-### 6.2. Ice-Dammed Lakes, Calving Cliffs, Underwater Keels & Proglacial Zones
+### 6.2. Ice-Dammed Lakes, Sculpted 3D Calving Cliffs, Underwater Keels & Proglacial Zones
 
 - **Glacier-dammed lakes (`SiaGlacialImpoundSolver`):** glacier tongues `>= GLACIER_DAM_MIN_THICKNESS = 4.5` b thick with `>= 3.0` b edge clearance above water act as watertight dams, raising existing lakes or impounding new valley lakes (`MIN_NEW_IMPOUND_CELLS = 6`) by up to `22` b (Vanilla) / `32` b (Lithosphere), verified via dual Barnes Priority-Flood passes and 4-block sub-cell rim/cave checks.
-- **Calving cliffs & broad crown rounding (`SiaCalvingEngine`, `SiaCliffColumnEvaluator`):** lake-terminating fronts (after pruning thin floating slivers `< POST_CALVING_MIN_CELLS = 10`) form fluted sheer cliffs (`BLUE_ICE` / `PACKED_ICE` / `ICE` diagonal shear strata) with undulating waterlines and **height-proportional broad downward crown rounding**:
-  $$\text{broadDrop} = \min(7.0,\; 0.15 \cdot \max(0,\; H_{\text{wall}} - 3.5)) \cdot \text{scaleIn} \cdot \text{alongMod}$$
-  extending over an arch width of `5.5..18.5` blocks back from the cliff face with profile $\text{broadDrop} \cdot (1 - d / w)^{2.20}$.
-- **~45° underwater blue-ice keel (`SiaCliffColumnEvaluator.computeUnderwaterKeelBottomY`):** within `distBack <= 44` b behind the calving front, replaces 90° underwater curtains with an organically ribbed buoyant keel descending into the lake:
+- **Volumetric 3D calving cliffs & serac sculpture (`SiaCalvingEngine`, `SiaCliffColumnEvaluator`, `SiaCliffProfile3D`, `SiaChunkPlacer`):** lake-terminating fronts (after pruning thin floating slivers `< POST_CALVING_MIN_CELLS = 10`) replace flat 90° vertical faces with continuous, translation-invariant 3D calving architecture while preserving grounded underwater keels and impounded dam safety (`cliffDamSafety = 0.35f`):
+  - **Asymmetric bays, buttress ribs & crown sculpting (`SiaCliffColumnEvaluator`):** macro calving bays and protruding serac ribs (`ribFactor`), mid-wall calving benches (`isCliffBench`), serrated crown serac teeth (`rimSeracEnv`), vertical wall cracks, and **height-proportional broad downward crown rounding** (`computeCliffCrownBroadDrop`, up to `7.0` b over `5.5..18.5` b width).
+  - **3D wall carving & forward overhangs (`SiaCliffProfile3D`, `SiaChunkPlacer`):** `evalWallShift` carves continuous water-level thermal undercut arches (`cliffUndercutDepth`, `cliffUndercutArchH`), vertical columnar fissures (`vertFissure`), diagonal/concave calving scars (`diagScar`), and inclined strata ledges (`strataLedge`), while `findForwardOverhangBottomY` projects ≥3-block forward overhanging serac ribs & suspended ice cornices (`isCliffOverhang`, `cliffOverhangReach`) above open water.
+- **~45° underwater blue-ice keel (`SiaBicubicSampler.computeUnderwaterKeelBottomY`):** within `distBack <= 44` b behind the calving front, replaces 90° underwater curtains with an organically ribbed buoyant keel descending into the lake:
   $$\text{keelDepth} = 2.8 + 1.18 \cdot d + 0.018 \cdot d^2 + \text{bellyWave} + \text{keelRib}$$
-- **Proglacial lake zone (`SiaProglacialEvaluator`, `SiaIcebergSampler`, up to `22` cells = `176` b + `3`-cell pad):** spawns sculpted **icebergs**, smaller **growlers**, and brash slush ahead of calving fronts, sharing `IceFloeVoronoiSampler.sampleFloePlate` for floating floes.
+- **Proglacial lake zone (`SiaProglacialEvaluator`, `SiaIcebergSampler`, up to `22` cells = `176` b + `3`-cell pad):** spawns sculpted **icebergs**, smaller **growlers**, and brash slush ahead of calving fronts, seeding plume-weighted proglacial ice (`plumeField` + `IceFloeVoronoiSampler.sampleFloePlate`) seamlessly into `IceFloePhase`.
 - **Structure tapering & stray tree cleanup (`SiaStructureProtection`, `SiaTreeRemover`):** smoothly tapers glacier thickness within `STRUCTURE_MARGIN_BLOCKS = 16` of surface structures, and strips stray trees (e.g., `GROVE` spruces leaking across chunk/Voronoi borders in `VEGETAL_DECORATION`) while preserving trees rooted on closer adjacent land (`hasCloserLandTrunk`).
 
 ### 6.3. Two-Layer Glacier Architecture (Ice vs Snow) & Isolated Smoothing
 
 Evaluated per column in `SiaColumnEvaluator` (into reusable `SiaColumnSample`) and placed by `SiaChunkPlacer` + `SiaBlockPalette`:
 - **Ice Core (`iceCoreTopY`):** strictly `BLUE_ICE`, `PACKED_ICE`, `ICE`.
-- **Snow Cap (`hasSnowLayer`):** placed above the ice core wherever `snowCover >= SNOW_LAYER_MIN_COVER = 0.18` (reaching full `2–3` blocks of `SNOW_BLOCK` + `1..7` layers by `SNOW_LAYER_FULL_COVER = 0.45`), suppressed on crevasses (`isCrevasse`), moraine streaks (`isMoraineStreak`), melt channels (`isMeltChannel`), icefalls (`isIcefall`), and sheer thrust cliffs (`isThrustCliff`).
+- **Snow Cap (`hasSnowLayer`):** placed above the ice core wherever `snowCover >= SNOW_LAYER_MIN_COVER = 0.18` (reaching full `2–3` blocks of `SNOW_BLOCK` + `1..7` layers by `SNOW_LAYER_FULL_COVER = 0.45`), suppressed on crevasses (`isCrevasse`), moraine streaks (`isMoraineStreak`), melt channels (`isMeltChannel`), icefalls (`isIcefall`), calving benches (`isCliffBench`), and sheer thrust cliffs (`isThrustCliff`).
 - Multi-scale surface swells and transverse ogive waves (`hRender >= 2.4`) are computed identically for both ice and snow so they flex together seamlessly.
 - During `TOP_LAYER_MODIFICATION`, the two layers are smoothed in **strictly isolated stages** (detailed in [Section 7](#7-global-overworld-snow-layer-smoothing)).
 
@@ -401,25 +397,25 @@ Decomposed into **`14` classes** (`BasinGlacierSystem`, `CryoRegime`, `CryoRegim
 
 Invoked by `IceFloeFeature.place(...)` during `TOP_LAYER_MODIFICATION` (immediately after vanilla `freeze_top_layer`) via `SiaGlacierField.smoothGlacierSnowInChunk(...)`, which orchestrates `SiaTreeRemover`, `SiaIceLayerPostSmoother`, `SiaSnowSurfaceGrid`, and `SiaSnowPostSmoother`. Processes **every** snowy chunk in the Overworld — glaciers, mountain slopes, plains/clearings, and snowy forests — while early-exiting in `O(sections)` via `LevelChunkSection.maybeHas(...)` on snowless chunks.
 
-### 7.1. Borderless `16×16` Chunk Continuity (`22×22` Window & Analytic Halo)
+### 7.1. Borderless `16×16` Chunk Continuity (`22×22` / `28×28` Windows & Analytic Halo)
 
 To guarantee zero grid seams across `16×16` chunk borders regardless of C2ME chunk completion order:
-1. Both smoothing stages operate on a **`W = 16 + 2·M = 22×22`** grid (`M = 3` border margin matching the 3 smoothing passes).
-2. Each pass shrinks its active window `[1..W-2]` → `[2..W-3]` → `[3..W-4]`, so the final `16×16` core depends purely on initial inputs and evaluates identically from both sides of any chunk boundary.
-3. For glacier columns in the 3-block neighbor margin (`!inCenter`), heights are sampled directly from the **generation-order-invariant analytic SIA field** (`sample.iceCoreTopY` in Stage 1; `sample.topYFloat` in Stage 2) instead of mutating neighbor blocks.
+1. Stage 1 operates on a **`W = 16 + 2·M = 22×22`** grid (`M = 3` border margin matching the 3 smoothing passes), while Stage 2 uses **`W = 16 + 2·M = 28×28`** (`M = 6`: `3` blocks for the bare-ice snow apron scan + `3` smoothing passes).
+2. Each smoothing pass shrinks its active window inward by 1 block, so the final `16×16` core depends purely on initial inputs and evaluates identically from both sides of any chunk boundary.
+3. For glacier columns in the neighbor margin (`!inCenter`), heights are sampled directly from the **generation-order-invariant analytic SIA field** (`sample.iceCoreTopY` and `hasSnowAbove` in Stage 1; `sample.topYFloat` and `canIceApron` in Stage 2) instead of mutating neighbor blocks.
 
 ### 7.2. Stage 1: Pure Ice Layer Smoothing (`SiaIceLayerPostSmoother`)
 
 - Runs whenever the chunk contains a glacier body (`anyGlacier = true`).
 - Scans down up to 9 blocks through snow (`SNOW` / `SNOW_BLOCK` / `POWDER_SNOW`) to locate the **true pure-ice roof** (`SiaBlockPalette.isPureIce`: `BLUE_ICE` / `PACKED_ICE` / `ICE`). Never reads snow elevations or modifies snow tops.
-- Builds a forced cliff-rounding mask **`iceCliffEdge`** (`1.0` on `isSheerCliff`, `0.65` on immediate shoulders) and runs 3 passes of pure ice-with-ice smoothing (`centerW = 3.5 - 2.5·ce`, `maxDiff = 2.25` on cliffs or `1.5 + 0.75·ce`), shaped by an exponential curve to avoid secondary staircases on flat shelves.
+- Builds a forced cliff-rounding mask **`iceCliffEdge`** (`1.0` on `isSheerCliff`, `0.65` on immediate shoulders) and runs 3 passes of pure ice-with-ice smoothing (`centerW = 3.5 - 2.5·ce`, `maxDiff = 2.25` on cliffs or `1.5 + 0.75·ce`), shaped by an exponential curve to avoid secondary staircases on flat shelves; skips lower snow-covered neighbors when smoothing exposed bare ice (`!hasSnowAbove[idx] && hasSnowAbove[nIdx]`) to prevent `1×1` border holes.
 - Returns `int[256] finalIceTopY`, providing a hard floor invariant for Stage 2.
 
 ### 7.3. Stage 2: Snow Smoothing Across Glaciers, Slopes, Plains & Taiga (`SiaSnowPostSmoother` & `SiaSnowSurfaceGrid`)
 
 #### A. SIA Glaciers (`isGlacierCol = true`)
 - **Hard layer isolation:** `targetSolidY` is clamped to `>= finalIceTopY + 1`, and pure ice blocks (`isPureIce`) on glaciers are **never** replaced with `SNOW_BLOCK` or shaved down.
-- **Seamless snow-to-bare-ice edge alignment (`iceBorderEdge = 1.0`):** glacier snow columns adjacent to bare ice read the bare ice height as a fixed reference with boosted weights (`3.0` orthogonal / `1.4` diagonal) and reduced center weight (`max(1.0, 3.5 - 2.5·ce - 1.7·be)`).
+- **Seamless snow-to-bare-ice edge alignment & tapered snow apron (`iceBorderEdge = 1.0`, `iceApron`):** glacier snow columns adjacent to bare ice reference the bare-ice height with boosted weights (`3.0` orthogonal / `1.4` diagonal), reduced center weight (`max(1.0, 3.5 - 2.5·ce - 1.7·be)`), and a `minAdjacentBareIceFloor` clamp preventing border snow from dipping below adjacent ice; meanwhile `2–3` blocks of eligible bare ice (`dSq <= 10`) receive a tapered `SNOW[1..7]` apron (`[iceH, iceH + 0.875·distFade]`, upgrading underlying `ICE` to `PACKED_ICE`).
 - **Exponential shaping (`glacierExpRef = 0.34`, `glacierExpK = 5.0`):**
   $$g(t) = \frac{e^{5t} - 1}{e^5 - 1}, \qquad t = \min\!\left(1,\; \frac{|\Delta h|}{0.34}\right)$$
   Bypassed completely on sheer cliffs (`ce >= 0.99`) and by `95%` at bare-ice borders (`edgeBypass = max(ce, 0.95·be)`). Adjustment clamp: `lim = 0.625 + max(0.375·ce, 0.25·be)`, quantized to `1/8`-block `SNOW[1..7]` + optional `SNOW_BLOCK`.
@@ -449,19 +445,20 @@ To guarantee zero grid seams across `16×16` chunk borders regardless of C2ME ch
 
 ## 8. Ice Floes, Rock Cliffs, Structure Guard & Loading HUD
 
-### 8.1. Multi-Scale Voronoi Ice Floes (`worldgen.feature.icefloe`)
+### 8.1. Angular Multi-Scale Voronoi Ice Floes (`worldgen.feature.icefloe`)
 
 Split into `4` classes (`FloePlateSample`, `IceFloeVoronoiSampler`, `IceFloeBlockPlacer`, `IceFloePhase`), invoked by `worldgen.feature.IceFloeFeature` in `TOP_LAYER_MODIFICATION` on chunks containing `Blocks.ICE` (`section.maybeHas(IS_ICE)`).
 
-1. **Two-octave organic domain warping (`IceFloeVoronoiSampler`):**
-   $$\Delta x = 2.4 \sin(0.044 x + 0.029 z) + 0.9 \cos(0.088 z - 0.039 x)$$
-   $$\Delta z = 2.4 \cos(0.042 z - 0.033 x) + 0.9 \sin(0.084 x + 0.045 z)$$
-2. **Hierarchical rotated 3-scale Voronoi** (sites jittered in `[0.10..0.90]`, corners rounded via polynomial `smin` across all 8 neighbor bisectors in `3×3`):
-   - **Macro (`16.5` b, rotated `37°`):** ~34% remain single large unbroken floes (`13–22` b wide, `sizeClass = 2`).
-   - **Medium (`9.0` b, rotated `53°`):** ~34% split into 2–4 medium plates (`7–11` b wide, `sizeClass = 1`) smoothly inset inside the macro boundary (`smin(..., k=2.5)`).
-   - **Small (`5.4` b, rotated `23°`):** ~32% shatter into clusters of 5–9 small floes (`3–6` b wide, `sizeClass = 0`).
-   - Proportions are biased by a low-frequency `clusterBias` wave (`72%` cell roll + `28%` regional bias).
-3. **3D floe construction & snow-layer stability (`IceFloeBlockPlacer`):** flat-topped snow plates (`SNOW_BLOCK` or `SNOW[1..5]`) resting on `BLUE_ICE` (for snow-capped styles `2..5` so `SnowLayerBlock.canSurvive` always holds) or `PACKED_ICE` / `ICE`, separated by 1-block dark `WATER` leads, anchored to shorelines (`SHORE_ANCHOR_RADIUS = 1`) with underwater keels (`placeUnderwaterKeelSpikes`), plus thin river ice pans on `FROZEN_RIVER`.
+1. **Subtle warp, anisotropic drift & serrated seams (`IceFloeVoronoiSampler`):**
+   - Low-amplitude fracture bending (`±1.55` b) preserves straight angular fracture lines instead of turning slabs into ovals, stretched `1.16×` along local drift axes and modulated at polygon boundaries by micro-chipping (`edgeChipBlocks`).
+2. **Hierarchical angular 3-scale Voronoi** (`evalAngularVoronoi`, sites jittered in `[0.08..0.92]`, tight `smin` corner radii `0.042–0.050 × cellSize`):
+   - **Macro (`18.5 × iceFloeScale` b, rotated `37°`):** `36%` remain single large angular plates (`~15–24` b wide, `sizeClass = 2`), also exported independently via `FloePlateSample.macroEdgeDist`.
+   - **Medium (`9.5 × iceFloeScale` b, rotated `53°`):** `36%` split into 2–4 medium polygonal slabs (`~8–12` b wide, `sizeClass = 1`) inset cleanly inside the macro boundary (`smin(..., k=0.55)`).
+   - **Small (`4.6 × iceFloeScale` b, rotated `23°`):** `28%` shatter into clusters of angular brash ice (`~3–6` b wide, `sizeClass = 0`).
+3. **Three specialized hydrological regimes (`IceFloePhase` + `IceFloeBlockPlacer`):**
+   - **Glacier Proglacial Lagoons (`REGIME_GLACIER_LAGOON`, `Biomes.COLD_OCEAN`):** coherent `plumeField` drift plumes and dark meltwater channels, wet translucent `ICE`/`PACKED_ICE` brash collars, tilted/stepped `PACKED_ICE` + `BLUE_ICE` calving plates (`+0..+2` blocks), sparse patchy windblown snow/firn (`44%+` bare sculpted glacial ice), compact `1–3`-block hulls (`placeCompactSubmergedHull`), and submerged `BLUE_ICE`/`ICE` shelf collars (`placeSubmergedGlacialShelf`).
+   - **Non-Glacier Frozen Lakes (`REGIME_FROZEN_LAKE`, `FROZEN_OCEAN` & alpine/taiga lakes):** continuous flat fractured `ICE` sheet (`placeFrozenLakePan`) cut by jagged open-water thermal leads and thaw polynyas, frosted `PACKED_ICE`/`BLUE_ICE` pressure seams, subtle frozen air-bubble frost streaks, sweeping directional `SNOW[1..4]` winddrifts resting on `BLUE_ICE` (`SnowLayerBlock.canSurvive`), and zero hanging underwater icicle needles.
+   - **Frozen Rivers (`REGIME_FROZEN_RIVER`, `Biomes.FROZEN_RIVER`):** thin flat angular river ice pans (`placeRiverIcePan`) preserving open mid-channel flow alongside `placeShallowShoreBlend`.
 4. Exposes zero-allocation `IceFloeVoronoiSampler.sampleFloePlate(wx, wz, seed, FloePlateSample)` for `BasinGlacierColumnEvaluator` ice-shoves and `SiaProglacialEvaluator` proglacial floes.
 
 ### 8.2. Exposed Rock Cliffs (`CliffFacePhase` & `SteepSlopeMixin`)
@@ -500,19 +497,22 @@ Four hook points into Minecraft's structure pipeline:
 
 ### 8.4. World Loading Screen Overlay (`LevelLoadingScreenMixin`)
 
-Client-side `@Inject(method = "extractRenderState", at = @At("TAIL"))` on `LevelLoadingScreen`: while `LakeWaterworksCache.calculatingWaterworks.get() > 0`, renders a centered status line (`70` px below screen center, color `-11141121`):
+Client-side `@Inject(method = "extractRenderState", at = @At("TAIL"))` on `LevelLoadingScreen`:
+- While `LakeWaterworksCache.calculatingWaterworks.get() > 0`, renders a centered status line (`70` px below screen center, color `-11141121`): `Calculating waterworks [<N> tasks]: <currentWaterworksStatus>`.
+- While `SiaGlacierField.calculatingGlacierworks.get() > 0`, renders a centered icy-blue (`-5570561`) status line directly below (`82` px below center when waterworks is visible, or `70` px otherwise):
 
 ```text
 Calculating waterworks [<N> tasks]: <currentWaterworksStatus>
+Calculating GlacierWorks [<N> tasks]: <currentGlacierworksStatus>
 ```
 
-Status messages update dynamically across stages (e.g., `"Routing continental basins..."` in `PetaRegion`, `"Analyzing continental watersheds..."` in `MegaRegion`).
+Status messages update dynamically across stages (e.g., `"Routing continental basins..."` in `PetaRegion`, `"Analyzing continental watersheds..."` in `MegaRegion`, and SIA stages in `SiaGlacierSolver`).
 
 ---
 
 ## 9. Diagnostic & Tuning Commands (`/outflow`)
 
-Registered in `OutflowRegionCommand` (Fabric Command API v2) and delegated to three dedicated handler classes (`RegionDiagnosticCommand`, `GlacierDiagnosticCommand`, `RiverDiagnosticCommand`):
+Registered in `OutflowRegionCommand` (Fabric Command API v2) and delegated to four dedicated handler classes (`RegionDiagnosticCommand`, `GlacierDiagnosticCommand`, `RiverDiagnosticCommand`, `ConfigDiagnosticCommand`):
 
 | Command | Handler Class | Arguments | Behavior |
 | --- | --- | --- | --- |
@@ -524,38 +524,41 @@ Registered in `OutflowRegionCommand` (Fabric Command API v2) and delegated to th
 | `/outflow glacier scale <multiplier>` | `GlacierDiagnosticCommand` | `float` in `[0.25 .. 3.0]` | Updates `BasinGlacierSystem.wallHeightScale` (glacier thickness & ice-shove height multiplier) at runtime and clears caches. |
 | `/outflow river` | `RiverDiagnosticCommand` | — | Inspects regional rivers, outflow rivers, coastal meanders (`Y=63/64 → ocean Y=62`), estuaries, and glacial conduits in the current `MacroRegion`. |
 | `/outflow river on\|off\|toggle` | `RiverDiagnosticCommand` | — | Toggles `RegionProfile.ENABLE_RIVERS` (default `false`) and clears all caches. |
+| `/outflow config [reload\|preset <mode>]` | `ConfigDiagnosticCommand` | optional subcommand | Inspects active config preset/paths, reloads `config/outflow/*.json` from disk, or switches scale preset (`auto` \| `vanilla` \| `mega`). |
 
 ---
 
 ## 10. Complete Source & Resource Map
 
-### Package Summary (`154` Java files · `35,166` total lines)
+### Package Summary (`167` Java files · `38,709` total lines)
 
 | Package | Files | Total Lines | Avg Lines | Max Lines | Role |
 | --- | ---: | ---: | ---: | ---: | --- |
-| `com.k8bus.outflow` (root) | 1 | 117 | 117 | 117 | Mod entrypoint & Fabric registrations (`Outflow`) |
+| `com.k8bus.outflow` (root) | 1 | 136 | 136 | 136 | Mod entrypoint & Fabric registrations (`Outflow`) |
+| `com.k8bus.outflow.config` | 8 | 854 | 107 | 266 | JSON config files, validation & `AUTO`/`VANILLA`/`MEGA` preset auto-detection |
 | `com.k8bus.outflow.mixin` | 6 | 289 | 48 | 115 | Server/common Mixins (`SteepSlope`, `Structure`, `StructureCheck`, `JigsawPlacer`, accessors) |
-| `com.k8bus.outflow.worldgen.util` | 7 | 850 | 121 | 293 | Shared primitive heaps, hash map, math/hashes, fast chunk-column helpers, parallel row executor |
-| `com.k8bus.outflow.worldgen.region` | 23 | 4,514 | 196 | 436 | 4-tier region hierarchy (`Peta`/`Mega`/`Macro`/`Nano`), portals, solvers, rasterizer & `/outflow` commands |
-| `com.k8bus.outflow.worldgen.lake` | 16 | 3,235 | 202 | 489 | Priority-Flood lake discovery, archetypes, themes, caches, chunk placement & `AlpineTarnFeature` |
-| `com.k8bus.outflow.worldgen.structure` | 5 | 1,157 | 231 | 324 | `LakeStructureGuard` flood/glacier checks & spiral relocation |
-| `com.k8bus.outflow.worldgen.feature` | 4 | 661 | 165 | 361 | `FastHeightSampler`, `CliffFaceFeature`/`CliffFacePhase`, `IceFloeFeature` |
-| `com.k8bus.outflow.worldgen.feature.icefloe` | 4 | 761 | 190 | 354 | Multi-scale Voronoi ice floes (`FloePlateSample`, sampler, block placer, chunk phase) |
+| `com.k8bus.outflow.worldgen.util` | 7 | 881 | 126 | 293 | Shared primitive heaps, hash map, math/hashes, fast chunk-column helpers, parallel row executor |
+| `com.k8bus.outflow.worldgen.region` | 24 | 4,746 | 198 | 445 | 4-tier region hierarchy (`Peta`/`Mega`/`Macro`/`Nano`), portals, solvers, rasterizer & `/outflow` commands |
+| `com.k8bus.outflow.worldgen.lake` | 17 | 3,526 | 207 | 528 | Priority-Flood lake discovery, shared height tile cache, archetypes, themes, chunk placement & `AlpineTarnFeature` |
+| `com.k8bus.outflow.worldgen.structure` | 5 | 1,161 | 232 | 328 | `LakeStructureGuard` flood/glacier checks & spiral relocation |
+| `com.k8bus.outflow.worldgen.feature` | 4 | 680 | 170 | 367 | `FastHeightSampler`, `CliffFaceFeature`/`CliffFacePhase`, `IceFloeFeature` |
+| `com.k8bus.outflow.worldgen.feature.icefloe` | 4 | 1,191 | 298 | 550 | Angular multi-scale Voronoi two-mode ice floes (`FloePlateSample`, sampler, block placer, chunk phase) |
 | `com.k8bus.outflow.worldgen.river.geometry` | 8 | 1,290 | 161 | 367 | Polylines, splines, meanders, terrain fitting, profile recession, noise & bed palette |
-| `com.k8bus.outflow.worldgen.river.algebra` | 12 | 2,869 | 239 | 633 | Drainage network solver, FastScape, hydraulic geometry, 3D valley routing, meanders & lake spillover |
+| `com.k8bus.outflow.worldgen.river.algebra` | 12 | 2,875 | 240 | 633 | Drainage network solver, FastScape, hydraulic geometry, 3D valley routing, meanders & lake spillover |
 | `com.k8bus.outflow.worldgen.river.regional` | 6 | 1,846 | 308 | 613 | Regional rivers & coastal meanders (builder, finalizer, Open-Sky carver, column writer, façade) |
 | `com.k8bus.outflow.worldgen.river.outflow` | 7 | 1,932 | 276 | 555 | Bounded Dijkstra lake outflow rivers, waterfalls & plunge pools |
-| `com.k8bus.outflow.worldgen.glacier.sia` | 25 | 8,096 | 324 | 609 | 2D SIA solver, tile cache, impoundment, calving, collisions, bicubic evaluator, placer, ice/snow smoothers |
+| `com.k8bus.outflow.worldgen.glacier.sia` | 26 | 8,845 | 340 | 634 | 2D SIA solver, tile cache, impoundment, 3D calving cliffs, bicubic evaluator, placer, ice/snow smoothers |
 | `com.k8bus.outflow.worldgen.glacier.hydrology` | 12 | 2,997 | 250 | 537 | 3D glacial hydrology (Shreve potential, GlaDS subglacial iterator, 3D splines, conduit carver) |
 | `com.k8bus.outflow.worldgen.glacier.basin` | 14 | 4,446 | 318 | 604 | `CryoRegime`, basin glacier plans, shoreline ice-shoves, valley spines & standalone valley glaciers |
-| `src/client/java/...` | 4 | 106 | 27 | 50 | `OutflowClient`, `OutflowDataGenerator`, `LevelLoadingScreenMixin`, `ExampleClientMixin` |
+| `src/client/java/...` | 6 | 1,014 | 169 | 873 | `OutflowClient`, `OutflowDataGenerator`, `OutflowConfigScreen`, Mod Menu integration, HUD loading overlay |
 
 ---
 
 ### Detailed Class Inventory (`src/main/java/com/k8bus/outflow/`)
 
-#### Root & Mixins
-- `Outflow.java` (`117`) — `ModInitializer`: registers `TARN_MARKER`, `alpine_tarn` POI, feature codecs, `BiomeModifications`, mountain `spring_water` removal, and `/outflow` commands.
+#### Root, Config & Mixins
+- `Outflow.java` (`136`) — `ModInitializer`: loads `OutflowConfig`, registers `TARN_MARKER`, `alpine_tarn` POI, feature codecs, `BiomeModifications`, mountain `spring_water` removal, and `/outflow` commands.
+- `config/` (`8` files) — `OutflowConfig.java` (`266`), `MegaPresetDetector.java` (`241`), `MainConfig.java` (`145`), `GlacierConfig.java` (`58`), `RiverConfig.java` (`47`), `LakeConfig.java` (`36`), `FeatureConfig.java` (`31`), `ScalePreset.java` (`30`).
 - `mixin/SteepSlopeMixin.java` (`29`) & `mixin/LazyXZConditionAccessor.java` (`20`) — Gradient-based steep-slope condition (`>= 4`) during `SURFACE`.
 - `mixin/StructureMixin.java` (`115`), `mixin/StructureCheckMixin.java` (`48`), `mixin/JigsawPlacerMixin.java` (`55`) — Injection hooks into `Structure`, `StructureCheck`, and `JigsawPlacement$Placer` for `LakeStructureGuard`.
 - `mixin/ExampleMixin.java` (`22`) — Template Fabric mixin stub.
@@ -565,41 +568,41 @@ Registered in `OutflowRegionCommand` (Fabric Command API v2) and delegated to th
 - `LongIntMap.java` (`91`) — Open-addressing primitive `long → int` hash map.
 - `WorldgenMath.java` (`160`) — SplitMix64 `mix64`, deterministic coordinate hashes, clamp/lerp/smoothstep helpers.
 - `ChunkColumnUtil.java` (`293`) — Direct `LevelChunkSection` fast block reads/writes and upward biome column painting (`setBiomeColumnUpwardsFast`).
-- `ParallelRowExecutor.java` (`89`) — Shared `Outflow-Terrain-*` daemon thread pool with caller-runs work-stealing (`runParallelRows`).
+- `ParallelRowExecutor.java` (`120`) — Shared `Outflow-Terrain-*` daemon thread pool with caller-runs work-stealing (`runParallelRows`).
 
-#### `worldgen/region/` (`23` files)
-- `RegionProfile.java` (`355`) — `VANILLA` / `LITHOSPHERE` scale presets, auto-detection, global `ENABLE_RIVERS` flag.
+#### `worldgen/region/` (`24` files)
+- `RegionProfile.java` (`312`) — `VANILLA` / `LITHOSPHERE` scale presets, auto-detection, global `ENABLE_RIVERS` flag.
 - `RegionPos.java` (`163`) — 4-tier coordinate helpers and `RegionContext`.
 - `OutflowRegions.java` (`162`) — Unified region query façade, debug formatter, and `clearAllCaches()`.
 - `BoundaryPortal.java` (`90`) & `BoundaryPortalMatcher.java` (`82`) — Deterministic edge portals & algebraic reach matching.
-- `PetaRegion.java` (`186`), `PetaRegionSolver.java` (`285`), `PetaPortalExtractor.java` (`245`) — Level 0 continental 2D router (`32k`/`65k`), `2×2` min-pooling, `Mega↔Mega` portals.
-- `MegaRegion.java` (`271`), `MegaRegionSolver.java` (`384`), `MegaPortalExtractor.java` (`218`) — Level 1 watershed router (`4k`/`8k`), Barnes Priority-Flood, D8 accumulation, ice-push vectors, `Macro↔Macro` portals.
-- `MacroRegion.java` (`194`), `MacroRegionBuilder.java` (`436`), `MacroGlacierStyle.java` (`15`), `MacroRiverCorridor.java` (`61`), `MacroGlacierZone.java` (`69`), `NanoBucket.java` (`59`) — Level 2 valley solver (`512`/`1024`) and spatial bucketing.
+- `PetaRegion.java` (`186`), `PetaRegionSolver.java` (`362`), `PetaPortalExtractor.java` (`250`) — Level 0 continental 2D router (`32k`/`65k`), parallel `2×2` min-pooling, `Mega↔Mega` portals.
+- `MegaRegion.java` (`271`), `MegaRegionSolver.java` (`445`), `MegaPortalExtractor.java` (`223`) — Level 1 watershed router (`4k`/`8k`), parallel prelim/biome pass, Barnes Priority-Flood, D8 accumulation, ice-push vectors, `Macro↔Macro` portals.
+- `MacroRegion.java` (`194`), `MacroRegionBuilder.java` (`438`), `MacroGlacierStyle.java` (`15`), `MacroRiverCorridor.java` (`61`), `MacroGlacierZone.java` (`69`), `NanoBucket.java` (`59`) — Level 2 valley solver (`512`/`1024`) and spatial bucketing.
 - `NanoRegion.java` (`295`), `NanoRegionRasterizer.java` (`417`) — Level 3 `64×64` column tiles (4,096 columns), 9 `FLAG_*` bitmasks, `EMPTY` singleton.
-- `OutflowRegionCommand.java` (`58`), `RegionDiagnosticCommand.java` (`117`), `GlacierDiagnosticCommand.java` (`194`), `RiverDiagnosticCommand.java` (`158`) — Modular `/outflow` command tree.
+- `OutflowRegionCommand.java` (`71`), `RegionDiagnosticCommand.java` (`117`), `GlacierDiagnosticCommand.java` (`194`), `RiverDiagnosticCommand.java` (`165`), `ConfigDiagnosticCommand.java` (`105`) — Modular `/outflow` command tree.
 
-#### `worldgen/lake/` (`16` files)
+#### `worldgen/lake/` (`17` files)
 - `AlpineTarnFeature.java` (`265`) — Thin 5-stage `LOCAL_MODIFICATIONS` chunk orchestrator.
-- `BasinProfile.java` (`136`) & `BasinProfileResolver.java` (`62`) — Vanilla/Lithosphere basin profiles & seed-cached detection.
+- `BasinProfile.java` (`137`) & `BasinProfileResolver.java` (`24`) — Vanilla/Lithosphere basin profiles & seed-cached detection.
 - `BiomeLakeArchetype.java` (`193`) & `LakeBedTheme.java` (`89`) — 6 ecological archetypes and 13 bed material themes.
-- `LakeBasinData.java` (`404`) & `ResolvedGridWaterworks.java` (`21`) — Lake basin data model, AABB/flood queries, priority comparison.
-- `LakeHeightCache.java` (`157`) & `LakeFloodWorkspace.java` (`84`) — Open-addressing cell height cache (reusing `SiaTerrainTileCache`) and reusable Priority-Flood workspace.
-- `LakeCandidateScanner.java` (`144`), `LakeBasinDiscovery.java` (`489`), `LakeRimValidator.java` (`91`), `LakeSpillPointFinder.java` (`138`) — Parallel `66×66` scan, Priority-Flood basin discovery, 3D cave-free rim check, spillover anchor extraction.
+- `LakeBasinData.java` (`416`) & `ResolvedGridWaterworks.java` (`21`) — Lake basin data model, AABB/flood queries, priority comparison.
+- `LakeHeightTileCache.java` (`268`), `LakeHeightCache.java` (`154`) & `LakeFloodWorkspace.java` (`84`) — Parallel `32×32`-cell height tile cache, open-addressing cell height cache (reusing `SiaTerrainTileCache`), and reusable Priority-Flood workspace.
+- `LakeCandidateScanner.java` (`117`), `LakeBasinDiscovery.java` (`528`), `LakeRimValidator.java` (`91`), `LakeSpillPointFinder.java` (`138`) — Parallel `66×66` scan, Priority-Flood basin discovery, 3D cave-free rim check, spillover anchor extraction.
 - `LakeBedPalette.java` (`313`) & `LakeChunkPlacer.java` (`398`) — Lake-bed theming, cave floor sealing, aquatic flora, biome painting, and `tarn_marker` placement.
-- `LakeWaterworksCache.java` (`251`) — `RAW_GRID_CACHE`, `RESOLVED_GRID_CACHE`, `3×3` deduplication, loading-screen progress counters.
+- `LakeWaterworksCache.java` (`290`) — `RAW_GRID_CACHE`, `RESOLVED_GRID_CACHE`, parallel `3×3` neighbor grid solve & deduplication, loading-screen progress counters.
 
 #### `worldgen/structure/` (`5` files)
 - `LakeStructureGuard.java` (`279`) — Thin public façade invoked by structure mixins.
-- `StructureGuardContext.java` (`324`) — Thread-local context stacks, protection whitelist/blacklist, constants & diagnostics.
+- `StructureGuardContext.java` (`328`) — Thread-local context stacks, protection whitelist/blacklist, constants & diagnostics.
 - `StructureFloodChecker.java` (`217`) — Lake and river flood intersection checks.
 - `StructureGlacierChecker.java` (`85`) — SIA glacier thickness checks for starts and pieces.
 - `StructureGlacierRelocator.java` (`252`) — Deterministic spiral glacier relocation (`r <= 5` ch., `SAFE_STRUCTURE_REF_MARGIN_CHUNKS = 7`) and terrain flatness test.
 
 #### `worldgen/feature/` & `worldgen/feature/icefloe/` (`8` files)
-- `FastHeightSampler.java` (`361`) — Zero-allocation `ThreadLocal` 2D/3D `DensitySampler.Bound` height prober with `WeakReference<RandomState>`.
-- `CliffFaceFeature.java` (`37`) & `CliffFacePhase.java` (`223`) — Strips up to 8 b of soft topsoil on steep slopes (`dx2^2 + dz2^2 >= 16`), excluding badlands & glacier ice.
-- `IceFloeFeature.java` (`40`) — `TOP_LAYER_MODIFICATION` feature triggering `IceFloePhase.apply` and `SiaGlacierField.smoothGlacierSnowInChunk`.
-- `icefloe/FloePlateSample.java` (`25`), `icefloe/IceFloeVoronoiSampler.java` (`172`), `icefloe/IceFloeBlockPlacer.java` (`354`), `icefloe/IceFloePhase.java` (`210`) — Hierarchical 3-scale organic Voronoi ice floes (`16.5`/`9.0`/`5.4` b), river ice pans, shore blending, and underwater keels.
+- `FastHeightSampler.java` (`367`) — Zero-allocation `ThreadLocal` 2D/3D `DensitySampler.Bound` height prober with `WeakReference<RandomState>`.
+- `CliffFaceFeature.java` (`42`) & `CliffFacePhase.java` (`226`) — Strips up to 8 b of soft topsoil on steep slopes (`dx2^2 + dz2^2 >= 16`), excluding badlands & glacier ice.
+- `IceFloeFeature.java` (`45`) — `TOP_LAYER_MODIFICATION` feature triggering `IceFloePhase.apply` and `SiaGlacierField.smoothGlacierSnowInChunk`.
+- `icefloe/FloePlateSample.java` (`27`), `icefloe/IceFloeVoronoiSampler.java` (`199`), `icefloe/IceFloeBlockPlacer.java` (`550`), `icefloe/IceFloePhase.java` (`415`) — Angular 3-scale Voronoi ice floes (`18.5`/`9.5`/`4.6` b), glacier lagoon slabs & brash ice vs. frozen lake sheets & winddrifts, river ice pans, and shore blending.
 
 #### `worldgen/river/geometry/` (`8` files)
 - `ResampledCurve.java` (`33`), `PolylineSimplifier.java` (`168`), `SplineResampler.java` (`213`), `MeanderDisplacement.java` (`126`), `PolylineTerrainFitter.java` (`367`), `WaterProfileRecessor.java` (`122`), `RiverChannelNoise.java` (`61`), `RiverbedMaterialPalette.java` (`200`).
@@ -613,12 +616,12 @@ Registered in `OutflowRegionCommand` (Fabric Command API v2) and delegated to th
 #### `worldgen/river/outflow/` (`7` files)
 - `OutflowRiverSystem.java` (`139`), `OutflowRiverData.java` (`163`), `PlungePool.java` (`26`), `OutflowRiverPathfinder.java` (`555`), `OutflowRiverBuilder.java` (`287`), `OutflowRiverCarver.java` (`425`), `OutflowRiverColumnWriter.java` (`337`).
 
-#### `worldgen/glacier/sia/` (`25` files)
-- `SiaGlacierField.java` (`587`) — Public façade, cache, column/box queries, chunk placement & post-smoothing entry points.
-- `SiaGlacierConfig.java` (`129`), `SiaTerrainTileCache.java` (`370`), `SiaGridHelpers.java` (`208`), `SiaColumnSample.java` (`149`), `SiaBlockPalette.java` (`211`), `SiaStructureProtection.java` (`194`).
-- `SiaGlacierSolver.java` (`146`), `SiaMassBalanceModel.java` (`424`), `SiaDiffusionSolver.java` (`325`), `SiaSurfaceSmoother.java` (`128`), `SiaGlacialImpoundSolver.java` (`596`), `SiaCalvingEngine.java` (`310`), `SiaCollisionAnalyzer.java` (`460`), `SiaMorphologyBuilder.java` (`559`).
-- `SiaBicubicSampler.java` (`207`), `SiaColumnEvaluator.java` (`609`), `SiaCliffColumnEvaluator.java` (`205`), `SiaProglacialEvaluator.java` (`87`), `SiaIcebergSampler.java` (`158`), `SiaChunkPlacer.java` (`502`).
-- `SiaTreeRemover.java` (`295`), `SiaIceLayerPostSmoother.java` (`386`), `SiaSnowSurfaceGrid.java` (`537`), `SiaSnowPostSmoother.java` (`314`).
+#### `worldgen/glacier/sia/` (`26` files)
+- `SiaGlacierField.java` (`600`) — Public façade, cache, column/box queries, chunk placement & post-smoothing entry points.
+- `SiaGlacierConfig.java` (`129`), `SiaTerrainTileCache.java` (`375`), `SiaGridHelpers.java` (`208`), `SiaColumnSample.java` (`173`), `SiaBlockPalette.java` (`247`), `SiaStructureProtection.java` (`194`).
+- `SiaGlacierSolver.java` (`167`), `SiaMassBalanceModel.java` (`424`), `SiaDiffusionSolver.java` (`325`), `SiaSurfaceSmoother.java` (`128`), `SiaGlacialImpoundSolver.java` (`596`), `SiaCalvingEngine.java` (`310`), `SiaCollisionAnalyzer.java` (`460`), `SiaMorphologyBuilder.java` (`572`).
+- `SiaBicubicSampler.java` (`207`), `SiaColumnEvaluator.java` (`634`), `SiaCliffColumnEvaluator.java` (`460`), `SiaCliffProfile3D.java` (`195`), `SiaProglacialEvaluator.java` (`103`), `SiaIcebergSampler.java` (`156`), `SiaChunkPlacer.java` (`565`).
+- `SiaTreeRemover.java` (`295`), `SiaIceLayerPostSmoother.java` (`391`), `SiaSnowSurfaceGrid.java` (`583`), `SiaSnowPostSmoother.java` (`348`).
 
 #### `worldgen/glacier/hydrology/` (`12` files)
 - `GlacialHydrologySystem.java` (`99`), `GlacialHydrologyData.java` (`54`), `GlacialConduit.java` (`109`), `GlacialConduitKind.java` (`15`), `GlacialPhysicsConstants.java` (`50`), `GlacialPotentialDagSolver.java` (`310`), `GlacialBasinRouter.java` (`397`), `SubglacialGlaDSIterator.java` (`224`), `GlacialGlaDSSolver.java` (`537`), `GlacialConduitSpline3D.java` (`222`), `GlacialConduitBuilder.java` (`449`), `GlacialConduitCarver.java` (`531`).
@@ -631,7 +634,8 @@ Registered in `OutflowRegionCommand` (Fabric Command API v2) and delegated to th
 | Path | Role |
 | --- | --- |
 | `src/client/java/.../client/OutflowClient.java` (`15`) & `OutflowDataGenerator.java` (`19`) | Client initializer and Fabric datagen entrypoint. |
-| `src/client/java/.../mixin/LevelLoadingScreenMixin.java` (`50`) | `Calculating waterworks [N tasks]: ...` progress overlay on `LevelLoadingScreen` (reads `LakeWaterworksCache`). |
+| `src/client/java/.../client/gui/OutflowConfigScreen.java` (`873`) & `compat/OutflowModMenuIntegration.java` (`17`) | Optional Mod Menu tabbed configuration screen using vanilla widgets. |
+| `src/client/java/.../mixin/LevelLoadingScreenMixin.java` (`68`) | `Calculating waterworks` & icy-blue `Calculating GlacierWorks` progress overlay on `LevelLoadingScreen`. |
 | `src/client/java/.../client/mixin/ExampleClientMixin.java` (`22`) | Template client mixin stub (`outflow.client.mixins.json`). |
 | `data/outflow/worldgen/feature/{alpine_tarn_lake,cliff_face,ice_floe}.json` | Configured feature definitions. |
 | `data/outflow/worldgen/placed_feature/{alpine_tarn_lake,cliff_face,ice_floe}.json` | Placed feature definitions. |

@@ -4,6 +4,7 @@ import com.k8bus.outflow.Outflow;
 import com.k8bus.outflow.worldgen.feature.FastHeightSampler;
 import com.k8bus.outflow.worldgen.glacier.basin.CryoRegime;
 import com.k8bus.outflow.worldgen.util.MinLongHeap;
+import com.k8bus.outflow.worldgen.util.ParallelRowExecutor;
 import com.k8bus.outflow.worldgen.util.WorldgenMath;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -52,7 +53,6 @@ final class MegaRegionSolver {
 		FastHeightSampler heightSampler = FastHeightSampler.forCurrentThread(
 				ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 		);
-		BiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
 		int seaLevel = heightSampler.getSeaLevel();
 		int oceanFloorThreshold = seaLevel - 3;
 
@@ -62,58 +62,37 @@ final class MegaRegionSolver {
 		float[] localWaterYield = new float[area];
 		float[] localIceYield = new float[area];
 
-		// Etap 1: Szybkie próbkowanie wstępnych wysokości 2D na poszerzonej siatce 88x88
-		for (int pz = 0; pz < side; pz++) {
-			int wz = minBlockZ + ((pz - halo) << cellShift) + halfCell;
-			int row = pz * side;
-			for (int px = 0; px < side; px++) {
-				int wx = minBlockX + ((px - halo) << cellShift) + halfCell;
-				prelimY[row + px] = (short) heightSampler.samplePrelimHeight(wx, wz);
-			}
+		int stripes = ParallelRowExecutor.isWorkerThread()
+				? 1
+				: Math.min(side, Math.max(1, ParallelRowExecutor.workerThreads() + 1));
+
+		// Etap 1: Równoległe próbkowanie wstępnych wysokości 2D na poszerzonej siatce 88x88
+		if (stripes <= 1) {
+			computePrelimRows(0, side, side, halo, cellShift, halfCell, minBlockX, minBlockZ, heightSampler, prelimY);
+		} else {
+			ParallelRowExecutor.runParallelRows(stripes, stripe -> {
+				int z0 = (stripe * side) / stripes;
+				int z1 = ((stripe + 1) * side) / stripes;
+				FastHeightSampler stripeSampler = FastHeightSampler.forCurrentThread(
+						ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
+				);
+				computePrelimRows(z0, z1, side, halo, cellShift, halfCell, minBlockX, minBlockZ, stripeSampler, prelimY);
+			});
 		}
 
-		// Etap 2: Klasyfikacja CryoRegime oraz wyznaczenie lokalnego dopływu opadów wody i akumulacji lodu
-		for (int pz = 0; pz < side; pz++) {
-			int wz = minBlockZ + ((pz - halo) << cellShift) + halfCell;
-			int row = pz * side;
-			for (int px = 0; px < side; px++) {
-				int idx = row + px;
-				int h = prelimY[idx];
-				int relief = 0;
-				if (px > 0) relief = Math.max(relief, Math.abs(h - prelimY[idx - 1]));
-				if (px + 1 < side) relief = Math.max(relief, Math.abs(h - prelimY[idx + 1]));
-				if (pz > 0) relief = Math.max(relief, Math.abs(h - prelimY[idx - side]));
-				if (pz + 1 < side) relief = Math.max(relief, Math.abs(h - prelimY[idx + side]));
-
-				int wx = minBlockX + ((px - halo) << cellShift) + halfCell;
-				Holder<Biome> biome = biomeResolver.getNoiseBiome(wx >> 2, Math.max(seaLevel, h) >> 2, wz >> 2);
-				CryoRegime r = CryoRegime.classify(biome, h, relief, seaLevel);
-				regime[idx] = r.id;
-
-				switch (r) {
-					case OCEAN_SINK -> {
-						localWaterYield[idx] = 0.0f;
-						localIceYield[idx] = 0.0f;
-					}
-					case LIQUID -> {
-						boolean dry = biome != null && !biome.value().hasPrecipitation();
-						localWaterYield[idx] = dry ? 0.25f : 1.0f;
-						localIceYield[idx] = 0.0f;
-					}
-					case ALPINE_MIXED -> {
-						localWaterYield[idx] = 1.15f;
-						localIceYield[idx] = h >= seaLevel + 56 ? 0.90f : 0.30f;
-					}
-					case GLACIAL_WALL -> {
-						localWaterYield[idx] = 0.20f;
-						localIceYield[idx] = 1.85f + Math.max(0.0f, (h - seaLevel) * 0.008f);
-					}
-					case ICE_SHOVE_PLAINS -> {
-						localWaterYield[idx] = 0.70f;
-						localIceYield[idx] = 1.15f;
-					}
-				}
-			}
+		// Etap 2: Równoległa klasyfikacja CryoRegime oraz wyznaczenie lokalnego dopływu opadów wody i akumulacji lodu
+		if (stripes <= 1) {
+			BiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+			classifyBiomeRows(0, side, side, halo, cellShift, halfCell, minBlockX, minBlockZ, seaLevel,
+					biomeResolver, prelimY, regime, localWaterYield, localIceYield);
+		} else {
+			ParallelRowExecutor.runParallelRows(stripes, stripe -> {
+				int z0 = (stripe * side) / stripes;
+				int z1 = ((stripe + 1) * side) / stripes;
+				BiomeResolver stripeBiome = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+				classifyBiomeRows(z0, z1, side, halo, cellShift, halfCell, minBlockX, minBlockZ, seaLevel,
+						stripeBiome, prelimY, regime, localWaterYield, localIceYield);
+			});
 		}
 
 		// Etap 3: Priority-Flood Barnesa — zasiewamy krawędzie zewnętrzne halo, prawdziwe oceany OCEAN_SINK
@@ -325,6 +304,88 @@ final class MegaRegionSolver {
 			);
 		}
 		return result;
+	}
+
+	private static void computePrelimRows(
+			int z0,
+			int z1,
+			int side,
+			int halo,
+			int cellShift,
+			int halfCell,
+			int minBlockX,
+			int minBlockZ,
+			FastHeightSampler heightSampler,
+			short[] prelimY
+	) {
+		for (int pz = z0; pz < z1; pz++) {
+			int wz = minBlockZ + ((pz - halo) << cellShift) + halfCell;
+			int row = pz * side;
+			for (int px = 0; px < side; px++) {
+				int wx = minBlockX + ((px - halo) << cellShift) + halfCell;
+				prelimY[row + px] = (short) heightSampler.samplePrelimHeight(wx, wz);
+			}
+		}
+	}
+
+	private static void classifyBiomeRows(
+			int z0,
+			int z1,
+			int side,
+			int halo,
+			int cellShift,
+			int halfCell,
+			int minBlockX,
+			int minBlockZ,
+			int seaLevel,
+			BiomeResolver biomeResolver,
+			short[] prelimY,
+			byte[] regime,
+			float[] localWaterYield,
+			float[] localIceYield
+	) {
+		for (int pz = z0; pz < z1; pz++) {
+			int wz = minBlockZ + ((pz - halo) << cellShift) + halfCell;
+			int row = pz * side;
+			for (int px = 0; px < side; px++) {
+				int idx = row + px;
+				int h = prelimY[idx];
+				int relief = 0;
+				if (px > 0) relief = Math.max(relief, Math.abs(h - prelimY[idx - 1]));
+				if (px + 1 < side) relief = Math.max(relief, Math.abs(h - prelimY[idx + 1]));
+				if (pz > 0) relief = Math.max(relief, Math.abs(h - prelimY[idx - side]));
+				if (pz + 1 < side) relief = Math.max(relief, Math.abs(h - prelimY[idx + side]));
+
+				int wx = minBlockX + ((px - halo) << cellShift) + halfCell;
+				Holder<Biome> biome = biomeResolver.getNoiseBiome(wx >> 2, Math.max(seaLevel, h) >> 2, wz >> 2);
+				CryoRegime r = CryoRegime.classify(biome, h, relief, seaLevel);
+				regime[idx] = r.id;
+
+				switch (r) {
+					case OCEAN_SINK -> {
+						localWaterYield[idx] = 0.0f;
+						localIceYield[idx] = 0.0f;
+					}
+					case LIQUID -> {
+						boolean dry = biome != null && !biome.value().hasPrecipitation();
+						localWaterYield[idx] = dry ? 0.25f : 1.0f;
+						localIceYield[idx] = 0.0f;
+					}
+					case ALPINE_MIXED -> {
+						localWaterYield[idx] = 1.15f;
+						localIceYield[idx] = h >= seaLevel + 56 ? 0.90f : 0.30f;
+					}
+					case GLACIAL_WALL -> {
+						localWaterYield[idx] = 0.20f;
+						localIceYield[idx] = 1.85f + Math.max(0.0f, (h - seaLevel) * 0.008f);
+					}
+					case ICE_SHOVE_PLAINS -> {
+						localWaterYield[idx] = 0.70f;
+						localIceYield[idx] = 1.15f;
+					}
+				}
+			}
+		}
 	}
 
 	/**

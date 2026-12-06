@@ -76,8 +76,11 @@ final class SiaBlockPalette {
 			return strata < -0.58 ? PACKED_ICE_STATE : BLUE_ICE_STATE;
 		}
 
-		if (sample.isCrevasse && y >= topY - 5) {
-			return strata > -0.45 ? BLUE_ICE_STATE : PACKED_ICE_STATE;
+		if (sample.isCrevasse && y >= topY - 8) {
+			if (strata < -0.52) {
+				return ICE_STATE;
+			}
+			return strata > -0.35 ? BLUE_ICE_STATE : PACKED_ICE_STATE;
 		}
 
 		if (sample.isThrustCliff) {
@@ -101,23 +104,56 @@ final class SiaBlockPalette {
 			return PACKED_ICE_STATE;
 		}
 
-		if (sample.isSheerCliff) {
+		boolean inCarvedUndercutWall = waterLevel != Integer.MIN_VALUE
+				&& sample.cliffWallFade > 0.05f
+				&& sample.cliffFrontSigned >= 0.0f
+				&& sample.cliffUndercutDepth > 1.0f
+				&& y >= waterLevel
+				&& y <= waterLevel + sample.cliffUndercutArchH + 1.0f;
+		if (sample.isSheerCliff || sample.isCliffBench || inCarvedUndercutWall) {
 			if (y <= refBase + 2) {
 				return BLUE_ICE_STATE;
 			}
 			double wallWave = WorldgenMath.fastSin(wx * 0.075 - wz * 0.065 + ((seed >>> 13) & 255)) * 0.08
 					+ WorldgenMath.fastCos(wx * 0.14 + wz * 0.11 + ((seed >>> 21) & 255)) * 0.04;
-			double diagStrata = WorldgenMath.fastSin(y * 0.27 + (wx * 0.09 - wz * 0.08) + WorldgenMath.fastSin(wx * 0.045 + wz * 0.05) * 1.45);
-			if (sample.isFluteRecess) {
-				if (relY < 0.78f + (float) wallWave) {
-					return (diagStrata < -0.68 && (bh & 3L) == 0L) ? ICE_STATE : BLUE_ICE_STATE;
+			double diagStrata = WorldgenMath.fastSin(y * 0.28 + (wx * 0.095 - wz * 0.085) + WorldgenMath.fastSin(wx * 0.045 + wz * 0.05) * 1.45);
+			double vertCrackAbs = Math.abs(WorldgenMath.fastSin((wx * 0.145 - wz * 0.132) + sample.cliffWarp * 0.45 + y * 0.035));
+			boolean inVertFissure = vertCrackAbs < 0.24 && y > refBase + 1 && y < topY;
+
+			if (sample.isCliffOverhang) {
+				if (y <= bottomY + 1 || strata > 0.68 || diagStrata > 0.76) {
+					return (y == bottomY && (bh & 3L) == 0L) ? ICE_STATE : BLUE_ICE_STATE;
 				}
 				return PACKED_ICE_STATE;
 			}
-			if (relY < 0.25f + (float) wallWave || strata > 0.64 || diagStrata > 0.74) {
+			if (sample.isCliffBench && y >= topY - 1) {
+				return (diagStrata > 0.10 || strata > 0.25) ? BLUE_ICE_STATE : PACKED_ICE_STATE;
+			}
+			if (inCarvedUndercutWall && y <= waterLevel + sample.cliffUndercutArchH) {
+				if (y <= waterLevel + 1) {
+					return BLUE_ICE_STATE;
+				}
+				if (diagStrata < -0.52) {
+					return ICE_STATE;
+				}
+				return (strata < -0.62) ? PACKED_ICE_STATE : BLUE_ICE_STATE;
+			}
+			// Świeże pionowe pęknięcia i szczeliny w ścianie: rdzeń BLUE_ICE + spójne obrzeża z półprzezroczystego ICE
+			if (inVertFissure) {
+				return vertCrackAbs < 0.14 ? BLUE_ICE_STATE : ICE_STATE;
+			}
+			if (sample.isFluteRecess) {
+				if (relY < 0.78f + (float) wallWave) {
+					return diagStrata < -0.45 ? ICE_STATE : BLUE_ICE_STATE;
+				}
+				return PACKED_ICE_STATE;
+			}
+			// Wystające żebra seraków (cliffRibFactor > 0): czyste PACKED_ICE poprzecinane ukośnymi pasmami BLUE_ICE i soczewkami ICE
+			float ribBias = sample.cliffRibFactor * 0.12f;
+			if (relY < 0.26f + (float) wallWave || strata > (0.56 - ribBias) || diagStrata > (0.48 - ribBias * 0.5)) {
 				return BLUE_ICE_STATE;
 			}
-			if (diagStrata < -0.78 && relY > 0.30f && relY < 0.85f && (bh & 3L) != 0L) {
+			if (diagStrata < -0.58 && relY > 0.28f && relY < 0.86f) {
 				return ICE_STATE;
 			}
 			return PACKED_ICE_STATE;

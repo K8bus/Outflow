@@ -3,18 +3,18 @@ package com.k8bus.outflow.worldgen.feature.icefloe;
 import com.k8bus.outflow.config.OutflowConfig;
 
 /**
- * Hierarchiczny, obrócony i organicznie zakrzywiony próbnik wieloskalowego pola kier Woronoja.
+ * Hierarchiczny, obrócony i kanciasto-spękany próbnik wieloskalowego pola kier Woronoja.
  *
  * <p>Współdzielony przez {@link IceFloePhase}, {@code BasinGlacierColumnEvaluator} oraz {@code SiaProglacialEvaluator},
- * dzięki czemu wszystkie systemy lodowcowe i kry używają dokładnie tej samej siatki wielokątów bez szwów.
+ * dzięki czemu wszystkie systemy lodowcowe i kry używają dokładnie tej samej siatki kanciastych płyt bez szwów.
  */
 public final class IceFloeVoronoiSampler {
-	/** Rozmiar komórki makroskalowej siatki Woronoja (wielkie kry lodowe). */
-	private static final double MACRO_CELL_SIZE = 16.5;
-	/** Rozmiar komórki średniej skali siatki Woronoja (średnie płyty lodowe). */
-	private static final double MEDIUM_CELL_SIZE = 9.0;
-	/** Rozmiar komórki małej skali siatki Woronoja (drobne odłamki w skupiskach). */
-	private static final double SMALL_CELL_SIZE = 5.4;
+	/** Rozmiar komórki makroskalowej siatki Woronoja (wielkie tafle i płyty lodowe). */
+	private static final double MACRO_CELL_SIZE = 18.5;
+	/** Rozmiar komórki średniej skali siatki Woronoja (średnie kanciaste kry). */
+	private static final double MEDIUM_CELL_SIZE = 9.5;
+	/** Rozmiar komórki małej skali siatki Woronoja (drobny gruz i odłamy lodowe). */
+	private static final double SMALL_CELL_SIZE = 4.6;
 	/** Skala normalizująca odległość od szczeliny (w blokach) do współdzielonej metryki {@code edgeDist}. */
 	private static final double EDGE_NORM_SCALE = 1.0 / 9.0;
 
@@ -22,90 +22,110 @@ public final class IceFloeVoronoiSampler {
 	}
 
 	/**
-	 * Oblicza hierarchiczne, obrócone i organicznie zakrzywione wieloskalowe pole kier Woronoja w punkcie {@code (wx, wz)}.
+	 * Oblicza hierarchiczne, obrócone wieloskalowe pole kanciastych płyt lodowych Woronoja w punkcie {@code (wx, wz)}.
 	 * <ul>
-	 *   <li>Obrócone siatki próbkowania ({@code 37°}, {@code 53°}, {@code 23°}), losowe rozrzucenie punktów
-	 *       oraz płynne dwuoktawowe zakrzywienie domeny całkowicie eliminują wrażenie kwadratowej siatki i sztucznych trójkątów.</li>
-	 *   <li>Każdy makroregion ({@code ~16.5} bloku) niezależnie pozostaje jedną wielką niepopękaną krą (~30%),
-	 *       dzieli się na 2–4 średnie kry (~35%) albo rozpada na skupisko 5–9 drobnych kier (~35%),
-	 *       czysto wpisanych w granicę makroregionu ({@code smin(macroEdge, subEdge)}).</li>
+	 *   <li>Minimalne promienie zaokrąglenia narożników ({@code ~0.04–0.05 × cellSize}) zachowują wyraźne,
+	 *       ostre pęknięcia i wielokątne krawędzie zamiast okrągłych „placków”.</li>
+	 *   <li>Lekkie kierunkowe rozciągnięcie i mikro-wyszczerbienie wzdłuż krawędzi nadają brzegom kier naturalny,
+	 *       postrzępiony charakter łamanego lodu.</li>
 	 * </ul>
 	 */
 	public static void sampleFloePlate(int wx, int wz, long seed, FloePlateSample out) {
-		// Płynne dwuoktawowe zakrzywienie organiczne rozbija proste osie siatki w naturalne kształty dryfujących kier
-		double warpX = Math.sin(wx * 0.044 + wz * 0.029) * 2.4 + Math.cos(wz * 0.088 - wx * 0.039) * 0.9;
-		double warpZ = Math.cos(wz * 0.042 - wx * 0.033) * 2.4 + Math.sin(wx * 0.084 + wz * 0.045) * 0.9;
+		// Subtelne, wielooktawowe załamanie linii pęknięć bez zaokrąglania całych płyt w owale
+		double warpX = Math.sin(wx * 0.031 + wz * 0.024 + ((seed >>> 4) & 63)) * 1.10
+				+ Math.cos(wz * 0.072 - wx * 0.049) * 0.45;
+		double warpZ = Math.cos(wz * 0.029 - wx * 0.026 + ((seed >>> 10) & 63)) * 1.10
+				+ Math.sin(wx * 0.068 + wz * 0.053) * 0.45;
 		double wwx = wx + warpX;
 		double wwz = wz + warpZ;
+
+		// Lekkie anizotropowe wydłużenie w osi lokalnego dryfu (ok. 1.16x) — realne kry rzadko są izotropowe
+		double rotDriftX = wwx * 0.848048 + wwz * 0.529919;
+		double rotDriftZ = (-wwx * 0.529919 + wwz * 0.848048) * 1.16;
+
+		// Mikro-wyszczerbienie krawędzi łamania lodu w skali 1–2 bloków (wyłącznie dla obrysu krawędzi, bez przesuwania środków)
+		double edgeChipBlocks = (Math.sin(wx * 0.56 + wz * 0.41 + ((seed >>> 18) & 255)) * 0.54
+				+ Math.cos(wx * 0.39 - wz * 0.63 + ((seed >>> 26) & 255)) * 0.46) * 0.38;
 
 		double floeScale = OutflowConfig.features().iceFloeScale;
 		double macroSize = MACRO_CELL_SIZE * floeScale;
 		double mediumSize = MEDIUM_CELL_SIZE * floeScale;
 		double smallSize = SMALL_CELL_SIZE * floeScale;
 
-		// 1. Makroskalowy Woronoj obrócony o ~37° (cos=0.7986, sin=0.6018) — usuwa wyrównanie względem osi X/Z
-		double rxM = wwx * 0.7986355 + wwz * 0.6018150;
-		double rzM = -wwx * 0.6018150 + wwz * 0.7986355;
-		evalOrganicVoronoi(rxM, rzM, macroSize, macroSize * 0.25, seed ^ 0x243F6A8885A308D3L, out);
+		// 1. Makroskalowy Woronoj obrócony o ~37° (ostre wielokątne krawędzie, cornerRadius = 4.5% cellSize)
+		double rxM = rotDriftX * 0.9659258 + rotDriftZ * 0.2588190;
+		double rzM = -rotDriftX * 0.2588190 + rotDriftZ * 0.9659258;
+		evalAngularVoronoi(rxM, rzM, macroSize, macroSize * 0.045, seed ^ 0x243F6A8885A308D3L, out);
 		double macroCenterX = out.cellCenterX;
 		double macroCenterZ = out.cellCenterZ;
 		double macroEdgeBlocks = out.edgeDist;
 		long macroHash = out.cellHash;
-		// Odwrotny obrót środka komórki z powrotem do współrzędnych świata
-		double macroWorldX = macroCenterX * 0.7986355 - macroCenterZ * 0.6018150;
-		double macroWorldZ = macroCenterX * 0.6018150 + macroCenterZ * 0.7986355;
 
-		// Regionalne odchylenie grupowania: jedne rejony sprzyjają wielkim niepopękanym krom, a inne gęstym skupiskom małych
+		// Odwrotna transformacja środka komórki z powrotem do współrzędnych świata
+		double mDriftX = macroCenterX * 0.9659258 - macroCenterZ * 0.2588190;
+		double mDriftZ = (macroCenterX * 0.2588190 + macroCenterZ * 0.9659258) / 1.16;
+		double macroWorldX = mDriftX * 0.848048 - mDriftZ * 0.529919;
+		double macroWorldZ = mDriftX * 0.529919 + mDriftZ * 0.848048;
+
+		double chippedMacroEdge = Math.max(0.0, macroEdgeBlocks + edgeChipBlocks);
+		out.macroEdgeDist = chippedMacroEdge * EDGE_NORM_SCALE;
+
+		// Regionalne odchylenie grupowania: strefy wielkich tafli vs. strefy spękanych odłamów
 		double clusterBias = 0.5
-				+ 0.32 * Math.sin(macroWorldX * 0.022 + macroWorldZ * 0.017 + ((seed >>> 16) & 255))
-				+ 0.24 * Math.cos(macroWorldX * 0.014 - macroWorldZ * 0.026 + ((seed >>> 24) & 255));
+				+ 0.32 * Math.sin(macroWorldX * 0.020 + macroWorldZ * 0.015 + ((seed >>> 16) & 255))
+				+ 0.24 * Math.cos(macroWorldX * 0.013 - macroWorldZ * 0.024 + ((seed >>> 24) & 255));
 		double macroRoll = ((macroHash >>> 40) & 0xFFFFL) / 65536.0;
 		double adjustedRoll = macroRoll * 0.72 + clusterBias * 0.28;
 
-		if (adjustedRoll < 0.34) {
-			// Pozostaw jako jedną wielką, niepopękaną krę o organicznym kształcie (~13–22 bloki szerokości)
+		if (adjustedRoll < 0.36) {
+			// Pozostaw jako jedną wielką, kanciastą płytę lodową (~15–24 bloki szerokości)
 			out.cellCenterX = macroWorldX;
 			out.cellCenterZ = macroWorldZ;
-			out.edgeDist = Math.max(0.0, macroEdgeBlocks) * EDGE_NORM_SCALE;
+			out.edgeDist = out.macroEdgeDist;
 			out.cellHash = macroHash;
 			out.sizeClass = 2;
 			return;
 		}
 
-		if (adjustedRoll < 0.68) {
-			// Podziel na 2–4 średnie kry (~7–11 bloków szerokości), obrócone o ~53° (cos=0.6018, sin=0.7986)
-			double rx2 = wwx * 0.6018150 + wwz * 0.7986355;
-			double rz2 = -wwx * 0.7986355 + wwz * 0.6018150;
-			evalOrganicVoronoi(rx2, rz2, mediumSize, mediumSize * 0.26, seed ^ 0x6A09E667F3BCC909L, out);
+		if (adjustedRoll < 0.72) {
+			// Podziel na 2–4 średnie wielokątne płyty (~8–12 bloków), obrócone o ~53°
+			double rx2 = rotDriftX * 0.7660444 + rotDriftZ * 0.6427876;
+			double rz2 = -rotDriftX * 0.6427876 + rotDriftZ * 0.7660444;
+			evalAngularVoronoi(rx2, rz2, mediumSize, mediumSize * 0.050, seed ^ 0x6A09E667F3BCC909L, out);
 			double medX = out.cellCenterX;
 			double medZ = out.cellCenterZ;
-			out.cellCenterX = medX * 0.6018150 - medZ * 0.7986355;
-			out.cellCenterZ = medX * 0.7986355 + medZ * 0.6018150;
-			// Gładkie minimum zaokrągla ostre kliny w miejscach styku podkomórek z granicą makroregionu
-			out.edgeDist = Math.max(0.0, smin(macroEdgeBlocks, out.edgeDist, 2.5)) * EDGE_NORM_SCALE;
+			double dX = medX * 0.7660444 - medZ * 0.6427876;
+			double dZ = (medX * 0.6427876 + medZ * 0.7660444) / 1.16;
+			out.cellCenterX = dX * 0.848048 - dZ * 0.529919;
+			out.cellCenterZ = dX * 0.529919 + dZ * 0.848048;
+			double combinedEdge = smin(macroEdgeBlocks, out.edgeDist, 0.55) + edgeChipBlocks;
+			out.edgeDist = Math.max(0.0, combinedEdge) * EDGE_NORM_SCALE;
 			out.cellHash ^= 0x9E3779B97F4A7C15L;
 			out.sizeClass = 1;
 			return;
 		}
 
-		// Rozbij na naturalne skupisko 5–9 małych kier (~3–6 bloków szerokości), obrócone o ~23° (cos=0.9205, sin=0.3907)
-		double rx3 = wwx * 0.9205049 + wwz * 0.3907311;
-		double rz3 = -wwx * 0.3907311 + wwz * 0.9205049;
-		evalOrganicVoronoi(rx3, rz3, smallSize, smallSize * 0.22, seed ^ 0xBB67AE8584CAA73BL, out);
+		// Rozbij na skupisko kanciastych odłamków (~3–6 bloków), obrócone o ~23°
+		double rx3 = rotDriftX * 0.9205049 - rotDriftZ * 0.3907311;
+		double rz3 = rotDriftX * 0.3907311 + rotDriftZ * 0.9205049;
+		evalAngularVoronoi(rx3, rz3, smallSize, smallSize * 0.042, seed ^ 0xBB67AE8584CAA73BL, out);
 		double smallX = out.cellCenterX;
 		double smallZ = out.cellCenterZ;
-		out.cellCenterX = smallX * 0.9205049 - smallZ * 0.3907311;
-		out.cellCenterZ = smallX * 0.3907311 + smallZ * 0.9205049;
-		out.edgeDist = Math.max(0.0, smin(macroEdgeBlocks, out.edgeDist, 1.4)) * EDGE_NORM_SCALE;
+		double dX = smallX * 0.9205049 + smallZ * 0.3907311;
+		double dZ = (-smallX * 0.3907311 + smallZ * 0.9205049) / 1.16;
+		out.cellCenterX = dX * 0.848048 - dZ * 0.529919;
+		out.cellCenterZ = dX * 0.529919 + dZ * 0.848048;
+		double combinedEdge = smin(macroEdgeBlocks, out.edgeDist, 0.35) + edgeChipBlocks * 0.85;
+		out.edgeDist = Math.max(0.0, combinedEdge) * EDGE_NORM_SCALE;
 		out.cellHash ^= 0xBF58476D1CE4E5B9L;
 		out.sizeClass = 0;
 	}
 
 	/**
-	 * Wyznacza najbliższą komórkę Woronoja w sąsiedztwie 3x3 oraz zaokrągloną odległość od jej krawędzi.
+	 * Wyznacza najbliższą komórkę Woronoja w sąsiedztwie 3x3 oraz kanciastą odległość od jej symetralnych granic.
 	 * Wynik zapisywany jest bezpośrednio do przekazanego obiektu {@code out}.
 	 */
-	private static void evalOrganicVoronoi(double x, double z, double cellSize, double cornerRadius, long seed, FloePlateSample out) {
+	private static void evalAngularVoronoi(double x, double z, double cellSize, double cornerRadius, long seed, FloePlateSample out) {
 		double inv = 1.0 / cellSize;
 		double gx = x * inv;
 		double gz = z * inv;
@@ -133,9 +153,9 @@ public final class IceFloeVoronoiSampler {
 				h *= -49064778989728563L;
 				h ^= h >>> 33;
 
-				// Organiczny rozrzut [0.10..0.90] daje naturalne 5-, 6- i 7-kątne kształty z mniejszą liczbą bardzo wąskich odłamków
-				double px = (cx + 0.10 + 0.80 * ((h & 65535L) / 65536.0)) * cellSize;
-				double pz = (cz + 0.10 + 0.80 * (((h >>> 16) & 65535L) / 65536.0)) * cellSize;
+				// Szeroki rozrzut [0.08..0.92] tworzy zróżnicowane 4-, 5-, 6- i 7-kątne płyty i kliny
+				double px = (cx + 0.08 + 0.84 * ((h & 65535L) / 65536.0)) * cellSize;
+				double pz = (cz + 0.08 + 0.84 * (((h >>> 16) & 65535L) / 65536.0)) * cellSize;
 				double vx = x - px;
 				double vz = z - pz;
 				double distSq = vx * vx + vz * vz;
@@ -153,7 +173,7 @@ public final class IceFloeVoronoiSampler {
 			}
 		}
 
-		// Gładkie minimum po wszystkich 8 sąsiednich symetralnych: zachowuje wyraźne krawędzie i łagodnie zaokrągla ostre narożniki
+		// Ciasne smin zachowuje wyraźne kanciaste narożniki bez nadmiernego „topienia” płyt w koła
 		double edgeBlocks = Double.MAX_VALUE;
 		for (int i = 0; i < 9; i++) {
 			if (i == bestIdx) continue;
@@ -170,7 +190,7 @@ public final class IceFloeVoronoiSampler {
 	}
 
 	/**
-	 * Wielomianowe gładkie minimum (smooth-min), płynnie zaokrąglające przejście między {@code a} i {@code b} w promieniu {@code k}.
+	 * Wielomianowe gładkie minimum (smooth-min) w niewielkim promieniu {@code k} zapobiegające mikro-szpilkom.
 	 */
 	private static double smin(double a, double b, double k) {
 		double h = Math.max(k - Math.abs(a - b), 0.0) / k;

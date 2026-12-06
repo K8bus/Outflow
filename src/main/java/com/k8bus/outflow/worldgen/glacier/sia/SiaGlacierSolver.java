@@ -74,6 +74,7 @@ final class SiaGlacierSolver {
 		byte[] biomeFlags = new byte[area];
 		int seaLevel = mega.seaLevel;
 		long tSampleStart = System.nanoTime();
+		SiaGlacierField.currentGlacierworksStatus = "Sampling alpine terrain...";
 		int coldHighCells = SiaTerrainTileCache.fillGrid(
 				ctx, seaLevel, originBlockX, originBlockZ, gridW, gridH, minScreenElev,
 				bed, baseTemp, biomeFlags
@@ -97,6 +98,7 @@ final class SiaGlacierSolver {
 		float baseAcc = (isMega ? 0.50f : 0.42f) * scale * glacierCfg.accumulationScale;
 		float maxThickness = (isMega ? 56.0f : 36.0f) * Math.max(0.5f, scale);
 
+		SiaGlacierField.currentGlacierworksStatus = "Computing glacier mass balance...";
 		SiaMassBalanceModel.MassBalanceResult mb = SiaMassBalanceModel.computeMassBalance(
 				bed, baseTemp, biomeFlags, lakeW, lakeShoreDist, landToLakeDist,
 				originBlockX, originBlockZ, gridW, gridH, seaLevel, seed, baseEla, baseAcc, isMega
@@ -111,6 +113,7 @@ final class SiaGlacierSolver {
 		// 6–7. Dyfuzja lepka SIA, mostkowanie konfluencji i odfiltrowanie słabych łat
 		float[] nextIce = new float[area];
 		float[] surf = new float[area];
+		SiaGlacierField.currentGlacierworksStatus = "Solving SIA ice flow...";
 		float[] ice = SiaDiffusionSolver.solveDiffusion(
 				bed, hydBed, lakeW, biomeFlags, mb.effTempArr(), mb.trueRidgeArr(), mb.massBalance(),
 				nextIce, surf, gridW, gridH, baseEla, maxThickness, isMega
@@ -120,6 +123,7 @@ final class SiaGlacierSolver {
 
 		// 7b. Piętrzenie wody przez zapory lodowcowe (ice-dammed lakes)
 		SiaGlacialImpoundSolver.GlacialImpoundResult impound;
+		SiaGlacierField.currentGlacierworksStatus = "Sculpting calving cliffs & ice-dammed lakes...";
 		if (glacierCfg.iceDammedLakesEnabled) {
 			impound = SiaGlacialImpoundSolver.solveGlacialImpoundedBasins(
 					bed, ice, hydBed, lakeW, biomeFlags, baseTemp, mb.effTempArr(), mb.yElaArr(), mb.massBalance(),
@@ -151,6 +155,7 @@ final class SiaGlacierSolver {
 		);
 
 		// 9–11 & 14b. Morfologia glacjologiczna, pakowanie i hydrologia 3D
+		SiaGlacierField.currentGlacierworksStatus = "Building glacier morphology & 3D hydrology...";
 		return SiaMorphologyBuilder.buildField(
 				macroX, macroZ, profile, seed, macroMinX, macroMinZ,
 				coreCells, halo, gridW, gridH, seaLevel, isMega, baseAcc,

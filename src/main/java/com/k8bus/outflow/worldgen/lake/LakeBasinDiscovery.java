@@ -6,6 +6,7 @@ import com.k8bus.outflow.config.OutflowConfig;
 import com.k8bus.outflow.worldgen.feature.FastHeightSampler;
 import com.k8bus.outflow.worldgen.region.RegionProfile;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.core.Holder;
@@ -25,6 +26,8 @@ final class LakeBasinDiscovery {
 	private static final int GRID_LAKE_BUDGET = 100;
 	/** Licznik zalogowanych podsumowań obliczeń siatek jezior (maksymalnie 5 wpisów). */
 	private static final AtomicInteger LOGGED_GRID_SUMMARIES = new AtomicInteger(0);
+	/** Wartość strażnicza pustego slotu w tablicy odwiedzonych minimów. */
+	private static final long EMPTY_MIN_KEY = Long.MIN_VALUE;
 
 	// 4-spójne sąsiedztwo odpowiada fizyce wody w Minecrafcie i zapobiega fałszywym przelewom po przekątnej przez wąskie granie
 	/** Przesunięcia X dla 4 sąsiadów ortogonalnych. */
@@ -85,8 +88,11 @@ final class LakeBasinDiscovery {
 		}
 
 		int cellShift = profile.cellShift;
-		long[] visitedMinima = new long[candidates.size()];
-		int visitedCount = 0;
+		int visitedCap = Integer.highestOneBit(Math.max(16, candidates.size() * 2) - 1) << 1;
+		long[] visitedMinima = new long[visitedCap];
+		Arrays.fill(visitedMinima, EMPTY_MIN_KEY);
+		int visitedMask = visitedCap - 1;
+		boolean visitedMinSentinel = false;
 		LakeFloodWorkspace ws = new LakeFloodWorkspace(profile);
 		int floodRadius = profile.floodRadiusCells;
 		int floodSide = profile.floodSide;
@@ -125,19 +131,32 @@ final class LakeBasinDiscovery {
 				continue;
 			}
 
-			// Pominięcie powtórzonych minimów, do których zbiegło wiele zgrubnych próbek
+			// Pominięcie powtórzonych minimów, do których zbiegło wiele zgrubnych próbek (O(1) hash set)
 			long minKey = ((long) curCx & 0xFFFFFFFFL) | (((long) curCz & 0xFFFFFFFFL) << 32);
-			boolean alreadyVisited = false;
-			for (int v = 0; v < visitedCount; v++) {
-				if (visitedMinima[v] == minKey) {
-					alreadyVisited = true;
-					break;
+			if (minKey == EMPTY_MIN_KEY) {
+				if (visitedMinSentinel) {
+					continue;
+				}
+				visitedMinSentinel = true;
+			} else {
+				int slot = mixKey(minKey) & visitedMask;
+				boolean alreadyVisited = false;
+				while (true) {
+					long k = visitedMinima[slot];
+					if (k == minKey) {
+						alreadyVisited = true;
+						break;
+					}
+					if (k == EMPTY_MIN_KEY) {
+						visitedMinima[slot] = minKey;
+						break;
+					}
+					slot = (slot + 1) & visitedMask;
+				}
+				if (alreadyVisited) {
+					continue;
 				}
 			}
-			if (alreadyVisited) {
-				continue;
-			}
-			visitedMinima[visitedCount++] = minKey;
 
 			// Szybkie pominięcie, jeśli znalezione minimum leży już wewnątrz zaakceptowanej wcześniej niecki
 			boolean insideExisting = false;
@@ -194,8 +213,8 @@ final class LakeBasinDiscovery {
 					break;
 				}
 
-				// Szybkie przerwanie na rozległych płaskich równinach o zerowej głębokości misy
-				if (poppedCount >= profile.flatAbortCells && maxH <= curY) {
+				// Szybkie przerwanie na rozległych płaskich równinach o pomijalnej głębokości (<= 1 blok)
+				if (poppedCount >= profile.flatAbortCells && maxH <= curY + 1) {
 					spillY = maxH;
 					break;
 				}
@@ -353,13 +372,13 @@ final class LakeBasinDiscovery {
 				}
 			}
 
-			// Spakowanie zwartej maski niecki z 1-komórkowym marginesem oraz dokładnych wysokości narożników dla interpolacji dwuliniowej
+			// Spakowanie zwartej maski niecki z 1-komórkowym marginesem oraz wczesna eliminacja kolizji
+			// przed kosztownym wypełnianiem obrzeża 3D i wyszukiwaniem punktów przelewowych
 			int padMinLx = minLx - 1;
 			int padMinLz = minLz - 1;
 			int gridW = spanX + 2;
 			int gridH = spanZ + 2;
 			byte[] inBasin = new byte[gridW * gridH];
-			short[] cornerHeights = new short[gridW * gridH];
 
 			for (int k = 0; k < basinCount; k++) {
 				int localIdx = ws.poppedIdx[k];
@@ -370,6 +389,18 @@ final class LakeBasinDiscovery {
 
 			int cellMinX = baseCx + padMinLx;
 			int cellMinZ = baseCz + padMinLz;
+			boolean overlaps = false;
+			for (int i = 0, n = rawBasins.size(); i < n; i++) {
+				if (LakeBasinData.overlapsOrTouches(cellMinX, cellMinZ, gridW, gridH, inBasin, rawBasins.get(i), 1)) {
+					overlaps = true;
+					break;
+				}
+			}
+			if (overlaps) {
+				continue;
+			}
+
+			short[] cornerHeights = new short[gridW * gridH];
 			for (int gz = 0; gz < gridH; gz++) {
 				int localZ = padMinLz + gz;
 				int row = gz * gridW;
@@ -425,17 +456,7 @@ final class LakeBasinDiscovery {
 					inBasin,
 					cornerHeights
 			);
-
-			boolean overlaps = false;
-			for (int i = 0, n = rawBasins.size(); i < n; i++) {
-				if (basin.overlapsOrTouches(rawBasins.get(i), 1)) {
-					overlaps = true;
-					break;
-				}
-			}
-			if (!overlaps) {
-				rawBasins.add(basin);
-			}
+			rawBasins.add(basin);
 		}
 
 		// Etap 3: wybór końcowych jezior według budżetu ważonego biomem i odstępów biomowych
@@ -480,6 +501,13 @@ final class LakeBasinDiscovery {
 		}
 
 		return results.isEmpty() ? List.of() : results;
+	}
+
+	/** Szybka funkcja mieszająca MurmurHash3 (64 -> 32 bit) dla kluczy odwiedzonych minimów. */
+	private static int mixKey(long z) {
+		z = (z ^ (z >>> 33)) * 0xff51afd7ed558ccdL;
+		z = (z ^ (z >>> 33)) * 0xc4ceb9fe1a85ec53L;
+		return (int) (z ^ (z >>> 33));
 	}
 
 	/**

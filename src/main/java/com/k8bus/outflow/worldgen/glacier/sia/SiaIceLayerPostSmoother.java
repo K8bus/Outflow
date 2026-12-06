@@ -171,6 +171,7 @@ final class SiaIceLayerPostSmoother {
 							iceH[idx] = hVal;
 							origIceH[idx] = hVal;
 							origIceY[idx] = analyticIceY;
+							hasSnowAbove[idx] = expectedSnowLayer;
 						}
 						continue;
 					}
@@ -284,6 +285,10 @@ final class SiaIceLayerPostSmoother {
 									sum += (cur - 1.15f) * wt;
 									wSum += wt;
 								}
+								continue;
+							}
+							// Nie obniżaj odsłoniętego nagiego lodu przez niższy rdzeń zakryty blokami śniegu (zero dołków 1x1 na styku)
+							if (!hasSnowAbove[idx] && hasSnowAbove[nIdx]) {
 								continue;
 							}
 							float nh = iceH[nIdx];

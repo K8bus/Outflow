@@ -12,8 +12,12 @@ public final class SiaColumnSample {
 	public boolean hasIce;
 	/** Czy kolumna należy do pionowej ściany czołowej klifu cielenia. */
 	public boolean isSheerCliff;
+	/** Czy kolumna stanowi górną przewieszkę lodową klifu wysuniętą nad otwartą wodę przed progiem 2D. */
+	public boolean isCliffOverhang;
 	/** Czy kolumna należy do klifu nasunięcia z białego lodu na kolizji dwóch lodowców. */
 	public boolean isThrustCliff;
+	/** Czy kolumna leży na półce/uskoku w połowie wysokości ściany klifu cielenia. */
+	public boolean isCliffBench;
 	/** Czy kolumna leży w żłobionej wnęce klifu cielenia (podcinanej przy linii wody). */
 	public boolean isFluteRecess;
 	/** Czy w kolumnie wycięto poprzeczną szczelinę lodowcową (crevasse). */
@@ -94,6 +98,16 @@ public final class SiaColumnSample {
 	public float proglacialDist;
 	/** Faza przepływu wykorzystywana do rysowania warstw (strat) niebieskiego i zbitego lodu. */
 	public float flowPhase;
+	/** Wstępnie wyliczone parametry 3D profilu ściany klifu cielenia (bez alokacji). */
+	public float cliffFrontSigned;
+	public float cliffUndercutDepth;
+	public float cliffUndercutArchH;
+	public float cliffOverhangReach;
+	public float cliffWallFade;
+	public float cliffWarp;
+	public float cliffDamSafety;
+	/** Lokalny wskaźnik kształtu linii cielenia: {@code +1} = wysunięte żebro seraka, {@code -1} = wklęsła zatoka cielenia. */
+	public float cliffRibFactor;
 	/** Intensywność ściany/grubości lodu (0..100) przekazywana do kafelka {@link NanoRegion}. */
 	public byte wallIntensity;
 	/** Bufor roboczy do bezalokacyjnego próbkowania wielokątnych płyt kry z {@link IceFloePhase}. */
@@ -103,7 +117,9 @@ public final class SiaColumnSample {
 	public void reset() {
 		hasIce = false;
 		isSheerCliff = false;
+		isCliffOverhang = false;
 		isThrustCliff = false;
+		isCliffBench = false;
 		isFluteRecess = false;
 		isCrevasse = false;
 		isBergschrund = false;
@@ -144,6 +160,14 @@ public final class SiaColumnSample {
 		snowCover = 0.0f;
 		proglacialDist = SiaGlacierConfig.UNSET_PROGLACIAL;
 		flowPhase = 0.0f;
+		cliffFrontSigned = 0.0f;
+		cliffUndercutDepth = 0.0f;
+		cliffUndercutArchH = 0.0f;
+		cliffOverhangReach = 0.0f;
+		cliffWallFade = 0.0f;
+		cliffWarp = 0.0f;
+		cliffDamSafety = 1.0f;
+		cliffRibFactor = 0.0f;
 		wallIntensity = 0;
 	}
 }

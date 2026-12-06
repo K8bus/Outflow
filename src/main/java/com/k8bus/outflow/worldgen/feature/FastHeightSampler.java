@@ -264,9 +264,15 @@ public final class FastHeightSampler {
 	private int computeHeight3D(int qx, int qz) {
 		int prelim = (int) prelimSampler.sampleValue(qx, 0, qz);
 
-		// Szybka ścieżka dla głębokich oceanów i niecek leżących znacznie poniżej poziomu morza
+		// Szybka ścieżka dla głębokich oraz przybrzeżnych oceanów leżących wyraźnie poniżej poziomu morza
 		if (prelim <= seaLevel - 20) {
 			if (finalDensitySampler.sampleValue(qx, seaLevel, qz) <= 0.0f) {
+				return seaLevel;
+			}
+		} else if (prelim <= seaLevel - 10) {
+			if (finalDensitySampler.sampleValue(qx, seaLevel, qz) <= 0.0f
+					&& finalDensitySampler.sampleValue(qx, seaLevel + 16, qz) <= 0.0f
+					&& finalDensitySampler.sampleValue(qx, seaLevel + 32, qz) <= 0.0f) {
 				return seaLevel;
 			}
 		}
@@ -344,7 +350,7 @@ public final class FastHeightSampler {
 	 *
 	 * @param randomStateRef słaba referencja do stanu losowego zapobiegająca wyciekom pamięci po zmianie świata
 	 * @param maxY           maksymalna wysokość {@code Y}, dla której utworzono próbnik
-	 * @param seaLevel       poziom morza, dla którego utworzono próbnik
+	 * @param seaLevel       poziom morza, dla której utworzono próbnik
 	 * @param cellWidth      poziomy rozmiar komórki szumu
 	 * @param cellHeight     pionowy rozmiar komórki szumu
 	 * @param sampler        zbuforowana instancja próbnika wysokości

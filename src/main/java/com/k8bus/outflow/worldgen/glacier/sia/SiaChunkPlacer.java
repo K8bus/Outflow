@@ -211,7 +211,7 @@ final class SiaChunkPlacer {
 
 					// Cienkie wygaszanie krawędzi czoła wyłącznie warstwami śniegu (topY == groundY z 1..7 warstwami)
 					if (topY == groundY) {
-						if (snowLayers > 0 && topY + 1 < maxY) {
+						if (!overWaterBasin && snowLayers > 0 && topY + 1 < maxY) {
 							if (topWS > topY) {
 								ChunkColumnUtil.clearSoftCoverAbove(chunk, sections, minSectionY, wx, lx, wz, lz, topWS, topY, mutablePos);
 							}
@@ -258,6 +258,63 @@ final class SiaChunkPlacer {
 					}
 					int iceWallSpan = Math.max(1, iceCoreTop - refBase);
 
+					// Górna przewieszka lodowa wysunięta przed próg 2D klifu nad otwartą wodą jeziora
+					if (sample.isCliffOverhang) {
+						if (overWaterBasin && structMask >= 0.999f) {
+							int overhangBotY = Math.max(waterLevel + 3, sample.iceBottomY);
+							if (iceCoreTop - overhangBotY >= 2 && topY >= overhangBotY) {
+								if (topWS > topY) {
+									ChunkColumnUtil.clearSoftCoverAbove(chunk, sections, minSectionY, wx, lx, wz, lz, topWS, topY, mutablePos);
+								}
+								int clearAirTop = Math.min(overhangBotY - 1, topWS);
+								for (int y = waterLevel + 1; y <= clearAirTop; y++) {
+									mutablePos.set(wx, y, wz);
+									chunk.setBlockState(mutablePos, SiaBlockPalette.AIR_STATE, 2);
+								}
+								BlockState waterSurf = sample.isBrashApron
+										? ((((wx * 17 + wz * 31) & 3) == 0)
+											? SiaBlockPalette.BLUE_ICE_STATE
+											: SiaBlockPalette.PACKED_ICE_STATE)
+										: SiaBlockPalette.WATER_STATE;
+								mutablePos.set(wx, waterLevel, wz);
+								chunk.setBlockState(mutablePos, waterSurf, 2);
+								int overhangSpan = Math.max(1, iceCoreTop - overhangBotY);
+								for (int y = overhangBotY; y <= iceCoreTop; y++) {
+									BlockState iceBlock = SiaBlockPalette.selectGlacierBlock(
+											wx, y, wz, overhangBotY, waterLevel, overhangBotY, groundY, iceCoreTop, overhangSpan, sample, worldSeed
+									);
+									mutablePos.set(wx, y, wz);
+									chunk.setBlockState(mutablePos, iceBlock, 2);
+								}
+								if (hasSnowLayer) {
+									int snowStartY = Math.max(overhangBotY, iceCoreTop + 1);
+									for (int y = snowStartY; y <= topY; y++) {
+										mutablePos.set(wx, y, wz);
+										chunk.setBlockState(mutablePos, SiaBlockPalette.SNOW_BLOCK_STATE, 2);
+									}
+									if (snowLayers > 0 && snowLayers < SiaBlockPalette.SNOW_LAYERS.length && topY + 1 < maxY) {
+										mutablePos.set(wx, topY, wz);
+										BlockState support = chunk.getBlockState(mutablePos);
+										if (ChunkColumnUtil.canSupportSnowLayer(chunk, mutablePos, support)) {
+											mutablePos.set(wx, topY + 1, wz);
+											chunk.setBlockState(mutablePos, SiaBlockPalette.SNOW_LAYERS[snowLayers], 2);
+										}
+									}
+								}
+								ChunkColumnUtil.setBiomeColumnUpwardsFast(
+										sections, minSectionY, writtenBiomeQuarts, bx, Math.max(minY + 1, overhangBotY - 4), bz, glacierBiome
+								);
+								placedAny = true;
+							}
+						}
+						continue;
+					}
+
+					boolean carve3DCliff = structMask >= 0.999f
+							&& overWaterBasin
+							&& sample.cliffWallFade > 0.001f
+							&& sample.cliffFrontSigned >= 0.0f;
+
 					// WARSTWA 1: Rdzeń lodowy (wyłącznie czysty lód: BLUE_ICE / PACKED_ICE / ICE)
 					for (int y = bottomY; y <= iceCoreTop; y++) {
 						if (!overWaterBasin && y <= groundY) {
@@ -270,12 +327,14 @@ final class SiaChunkPlacer {
 							}
 						}
 
-						// Subtelne podcięcie przy linii wody WYŁĄCZNIE wewnątrz wciętych zatok klifu nad otwartą wodą
-						if (overWaterBasin && sample.isSheerCliff && sample.isFluteRecess
-								&& y >= waterLevel && y <= waterLevel + 1) {
-							mutablePos.set(wx, y, wz);
-							chunk.setBlockState(mutablePos, y == waterLevel ? SiaBlockPalette.WATER_STATE : SiaBlockPalette.AIR_STATE, 2);
-							continue;
+						// Rzeźbienie 3D ściany klifu: głębokie łukowe podcięcie termiczne przy wodzie i wklęsłe blizny cielenia
+						if (carve3DCliff && y > groundY && y <= iceCoreTop - 2) {
+							float shift = SiaCliffProfile3D.evalWallShift(wx, y, wz, waterLevel, iceCoreTop, sample, worldSeed);
+							if (sample.cliffFrontSigned + shift < 0.0f) {
+								mutablePos.set(wx, y, wz);
+								chunk.setBlockState(mutablePos, y <= waterLevel ? SiaBlockPalette.WATER_STATE : SiaBlockPalette.AIR_STATE, 2);
+								continue;
+							}
 						}
 
 						BlockState iceBlock = SiaBlockPalette.selectGlacierBlock(
@@ -409,8 +468,12 @@ final class SiaChunkPlacer {
 						if (sample.isIceberg || sample.isGrowler) {
 							int bTop = Math.min(maxY - 3, sample.iceTopY);
 							int bBot = Math.max(floorY, sample.iceBottomY);
-							if (topWS > bTop) {
-								ChunkColumnUtil.clearSoftCoverAbove(chunk, sections, minSectionY, wx, lx, wz, lz, topWS, bTop, mutablePos);
+							if (bTop < waterLevel || bTop < bBot) {
+								continue;
+							}
+							int clearFloor = Math.max(waterLevel, bTop);
+							if (topWS > clearFloor) {
+								ChunkColumnUtil.clearSoftCoverAbove(chunk, sections, minSectionY, wx, lx, wz, lz, topWS, clearFloor, mutablePos);
 							}
 							for (int y = bBot; y <= bTop; y++) {
 								long bh = WorldgenMath.mix64(worldSeed ^ (wx * 73856093L) ^ (wz * 19349663L) ^ (y * 83492791L));
@@ -441,7 +504,7 @@ final class SiaChunkPlacer {
 								mutablePos.set(wx, y, wz);
 								chunk.setBlockState(mutablePos, state, 2);
 							}
-							if (sample.snowCapLayers > 0 && sample.snowCapLayers < SiaBlockPalette.SNOW_LAYERS.length && bTop + 1 < maxY) {
+							if (bTop >= waterLevel + 1 && sample.snowCapLayers > 0 && sample.snowCapLayers < SiaBlockPalette.SNOW_LAYERS.length && bTop + 1 < maxY) {
 								mutablePos.set(wx, bTop, wz);
 								BlockState support = chunk.getBlockState(mutablePos);
 								if (support.is(Blocks.PACKED_ICE) || support.is(Blocks.ICE) || support.is(Blocks.POWDER_SNOW)) {
@@ -463,7 +526,7 @@ final class SiaChunkPlacer {
 								ChunkColumnUtil.clearSoftCoverAbove(chunk, sections, minSectionY, wx, lx, wz, lz, topWS, waterLevel, mutablePos);
 							}
 							BlockState surf = sample.isBrashApron
-									? (((wx * 17 + wz * 31) & 3) == 0 ? SiaBlockPalette.PACKED_ICE_STATE : SiaBlockPalette.ICE_STATE)
+									? (((wx * 17 + wz * 31) & 3) == 0 ? SiaBlockPalette.BLUE_ICE_STATE : SiaBlockPalette.PACKED_ICE_STATE)
 									: SiaBlockPalette.WATER_STATE;
 							mutablePos.set(wx, waterLevel, wz);
 							chunk.setBlockState(mutablePos, surf, 2);

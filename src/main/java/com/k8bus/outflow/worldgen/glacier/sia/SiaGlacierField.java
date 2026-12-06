@@ -13,6 +13,7 @@ import com.k8bus.outflow.worldgen.region.RegionProfile;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -36,6 +37,11 @@ public final class SiaGlacierField {
 
 	/** Współdzielona pusta instancja zwracana dla regionów Macro bez alpejskich lodowców SIA. */
 	public static final SiaGlacierField EMPTY = new SiaGlacierField();
+
+	/** Liczba aktywnie trwających obliczeń pól lodowcowych SIA (używana w ekranie ładowania). */
+	public static final AtomicInteger calculatingGlacierworks = new AtomicInteger(0);
+	/** Bieżący opis tekstowy etapu obliczeń lodowców SIA dla ekranu postępu / diagnostyki. */
+	public static volatile String currentGlacierworksStatus = "Initializing...";
 
 	/** Pamięć podręczna rozwiązanych pól lodowcowych SIA indeksowana regionem Macro i mnożnikiem skali. */
 	private static final Cache<SiaCacheKey, SiaGlacierField> CACHE = CacheBuilder.newBuilder()
@@ -347,6 +353,8 @@ public final class SiaGlacierField {
 		if (existing != null) {
 			return existing.join();
 		}
+		calculatingGlacierworks.incrementAndGet();
+		currentGlacierworksStatus = "Screening alpine peaks...";
 		try {
 			SiaGlacierField computed = SiaGlacierSolver.compute(ctx, mega, macroX, macroZ, macroLakes);
 			CACHE.put(key, computed);
@@ -356,6 +364,7 @@ public final class SiaGlacierField {
 			created.completeExceptionally(t);
 			throw t;
 		} finally {
+			calculatingGlacierworks.decrementAndGet();
 			IN_FLIGHT.remove(key, created);
 		}
 	}

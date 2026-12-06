@@ -7,6 +7,7 @@ import com.k8bus.outflow.config.OutflowConfig;
 import com.k8bus.outflow.worldgen.region.RegionProfile;
 import com.k8bus.outflow.worldgen.river.outflow.OutflowRiverData;
 import com.k8bus.outflow.worldgen.river.outflow.OutflowRiverSystem;
+import com.k8bus.outflow.worldgen.util.ParallelRowExecutor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -14,6 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 
 /**
@@ -67,6 +69,7 @@ public final class LakeWaterworksCache {
 	public static void clearCaches() {
 		RAW_GRID_CACHE.invalidateAll();
 		RESOLVED_GRID_CACHE.invalidateAll();
+		LakeHeightTileCache.clearCache();
 		OutflowRiverSystem.clearCache();
 	}
 
@@ -150,14 +153,46 @@ public final class LakeWaterworksCache {
 			return cached;
 		}
 
-		// Przesunięcie kolejności iteracji między chunkami sprawia, że równoległe wątki obliczają 9 surowych siatek jednocześnie
+		// Przesunięcie kolejności iteracji między chunkami + wykaz nieobliczonych siatek 3x3
 		int rotation = Math.floorMod(chunkX * 3 + chunkZ, 9);
-		List<LakeBasinData> allLakes = null;
+		int[] gridXs = new int[9];
+		int[] gridZs = new int[9];
+		List<int[]> uncachedGrids = null;
 		for (int i = 0; i < 9; i++) {
 			int slot = (i + rotation) % 9;
 			int gx = gridX - 1 + (slot / 3);
 			int gz = gridZ - 1 + (slot % 3);
-			List<LakeBasinData> gridLakes = getOrComputeRawGrid(registryAccess, heightAccessor, chunkGenerator, randomState, seed, gx, gz, profile);
+			gridXs[i] = gx;
+			gridZs[i] = gz;
+			if (RAW_GRID_CACHE.getIfPresent(new LakeCacheKey(seed, gx, gz, profile)) == null) {
+				if (uncachedGrids == null) {
+					uncachedGrids = new ArrayList<>(9);
+				}
+				uncachedGrids.add(new int[]{gx, gz});
+			}
+		}
+
+		// Równoległe wygrzanie kafelków wysokości 3D i równoległe wykonanie Priority-Flood dla brakujących siatek 3x3
+		if (uncachedGrids != null && OutflowConfig.lakes().enabled) {
+			if (chunkGenerator instanceof NoiseBasedChunkGenerator) {
+				LakeHeightTileCache.ensureTilesForGrids(
+						heightAccessor, chunkGenerator, randomState, seed, profile, chunkGenerator.getSeaLevel(), uncachedGrids
+				);
+			}
+			if (uncachedGrids.size() > 1 && !ParallelRowExecutor.isWorkerThread()) {
+				final List<int[]> batch = uncachedGrids;
+				ParallelRowExecutor.runParallelRows(batch.size(), idx -> {
+					int[] g = batch.get(idx);
+					getOrComputeRawGrid(registryAccess, heightAccessor, chunkGenerator, randomState, seed, g[0], g[1], profile);
+				});
+			}
+		}
+
+		List<LakeBasinData> allLakes = null;
+		for (int i = 0; i < 9; i++) {
+			List<LakeBasinData> gridLakes = getOrComputeRawGrid(
+					registryAccess, heightAccessor, chunkGenerator, randomState, seed, gridXs[i], gridZs[i], profile
+			);
 			if (!gridLakes.isEmpty()) {
 				if (allLakes == null) {
 					allLakes = new ArrayList<>(gridLakes.size() * 2);

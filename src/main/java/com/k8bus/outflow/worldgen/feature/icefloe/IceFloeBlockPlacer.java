@@ -8,8 +8,14 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
 /**
- * Stawianie bloków kier lodowych: przybrzeżnych przejść, cienkich kier rzecznych,
- * wielokątnych kier z czapą śnieżną oraz zwężających się podwodnych kilów lodowych z soplami.
+ * Stawianie bloków realistycznych kier lodowych dla trzech odmiennych reżimów:
+ * <ul>
+ *   <li><b>Jeziora proglacjalne przy lodowcach:</b> kanciaste odłamy i przechylone płyty lodu lodowcowego
+ *       z mokrą krawędzią {@code ICE}, nieregularnym nawianym śniegiem i podwodnymi półkami błękitnego lodu.</li>
+ *   <li><b>Jeziora bez lodowców:</b> płaskie, spękane tafle półprzezroczystego lodu jeziornego
+ *       ze szwami spiętrzeń i ciągłymi językami nawianego śniegu, bez podwodnych stalaktytów.</li>
+ *   <li><b>Rzeki:</b> cienkie, płaskie kry rzeczne.</li>
+ * </ul>
  */
 final class IceFloeBlockPlacer {
 	/** Promień (w blokach) sprawdzania sąsiedztwa lądu przy zakotwiczaniu lodu do brzegu. */
@@ -31,8 +37,8 @@ final class IceFloeBlockPlacer {
 	}
 
 	/**
-	 * Łagodnie wtapia wąskie przybrzeżne szczeliny lodowe w zaśnieżoną linię brzegową,
-	 * dzięki czemu płytkie jednoblokowe plaże nie wyglądają jak ostra, zapadnięta fosa z lodu ({@code ref/img_14.png}).
+	 * Łagodnie wtapia wąskie przybrzeżne szczeliny lodowe w linię brzegową,
+	 * dzięki czemu płytkie plaże nie wyglądają jak zapadnięta fosa w lodzie.
 	 */
 	static void placeShallowShoreBlend(
 			ChunkAccess chunk,
@@ -45,19 +51,20 @@ final class IceFloeBlockPlacer {
 			int wz,
 			int lz,
 			long cellHash,
+			boolean subtleLakeShore,
 			BlockPos.MutableBlockPos pos
 	) {
 		int h = (int) (((wx * 31 + wz * 17) ^ (cellHash >>> 24)) & 7L);
 		int capY = y + 1;
 		if (capY >= maxY) {
 			pos.set(wx, y, wz);
-			chunk.setBlockState(pos, h < 3 ? ICE_STATE : PACKED_ICE_STATE, 2);
+			chunk.setBlockState(pos, h < 4 ? ICE_STATE : PACKED_ICE_STATE, 2);
 			return;
 		}
 		int capSecIdx = (capY >> 4) - minSectionY;
 		if (capSecIdx < 0 || capSecIdx >= sections.length) {
 			pos.set(wx, y, wz);
-			chunk.setBlockState(pos, h < 3 ? ICE_STATE : PACKED_ICE_STATE, 2);
+			chunk.setBlockState(pos, h < 4 ? ICE_STATE : PACKED_ICE_STATE, 2);
 			return;
 		}
 		BlockState above = sections[capSecIdx].hasOnlyAir()
@@ -65,17 +72,19 @@ final class IceFloeBlockPlacer {
 				: sections[capSecIdx].getBlockState(lx, capY & 15, lz);
 		if (!above.isAir() && !above.is(Blocks.SNOW)) {
 			pos.set(wx, y, wz);
-			chunk.setBlockState(pos, h < 3 ? ICE_STATE : PACKED_ICE_STATE, 2);
+			chunk.setBlockState(pos, h < 4 ? ICE_STATE : PACKED_ICE_STATE, 2);
 			return;
 		}
-		if (h >= 2) {
+		int snowThresh = subtleLakeShore ? 5 : 4;
+		if (h >= snowThresh) {
+			// BLUE_ICE pod warstwą śniegu gwarantuje spełnienie SnowLayerBlock.canSurvive
 			pos.set(wx, y, wz);
 			chunk.setBlockState(pos, BLUE_ICE_STATE, 2);
 			pos.set(wx, capY, wz);
-			chunk.setBlockState(pos, h >= 5 ? SNOW_LAYER_2 : SNOW_LAYER_1, 2);
+			chunk.setBlockState(pos, h == 7 ? SNOW_LAYER_2 : SNOW_LAYER_1, 2);
 		} else {
 			pos.set(wx, y, wz);
-			chunk.setBlockState(pos, ICE_STATE, 2);
+			chunk.setBlockState(pos, h < 3 ? ICE_STATE : PACKED_ICE_STATE, 2);
 			if (above.is(Blocks.SNOW)) {
 				pos.set(wx, capY, wz);
 				chunk.setBlockState(pos, AIR_STATE, 2);
@@ -84,9 +93,7 @@ final class IceFloeBlockPlacer {
 	}
 
 	/**
-	 * Umieszcza płaską, cienką krę rzeczną na {@code Biomes.FROZEN_RIVER}:
-	 * naturalne gładkie płyty {@code ICE}/{@code PACKED_ICE} bez wystających bloków {@code SNOW_BLOCK}
-	 * i bez głębokich kilów podwodnych, dzięki czemu nurt rzeki pozostaje czytelny i płynny.
+	 * Umieszcza płaską, cienką krę rzeczną na {@code Biomes.FROZEN_RIVER}.
 	 */
 	static void placeRiverIcePan(
 			ChunkAccess chunk,
@@ -103,7 +110,7 @@ final class IceFloeBlockPlacer {
 			BlockPos.MutableBlockPos pos
 	) {
 		int style = (int) ((cellHash >>> 48) & 7L);
-		BlockState baseIce = (isOuterRim || style < 4) ? ICE_STATE : PACKED_ICE_STATE;
+		BlockState baseIce = (isOuterRim || style < 5) ? ICE_STATE : PACKED_ICE_STATE;
 		pos.set(wx, y, wz);
 		chunk.setBlockState(pos, baseIce, 2);
 
@@ -121,7 +128,7 @@ final class IceFloeBlockPlacer {
 		if (!above.isAir() && !above.is(Blocks.SNOW)) {
 			return;
 		}
-		if (isOuterRim || style < 5) {
+		if (isOuterRim || style < 6) {
 			if (above.is(Blocks.SNOW)) {
 				pos.set(wx, capY, wz);
 				chunk.setBlockState(pos, AIR_STATE, 2);
@@ -135,12 +142,55 @@ final class IceFloeBlockPlacer {
 	}
 
 	/**
-	 * Umieszcza wyrazisty, płaski od góry segment wielokątnej kry lodowej ({@code ref/img_12.png}) o wyważonej
-	 * proporcji lodu do śniegu: odsłonięte lodowe obrzeża ({@code PACKED_ICE}/{@code ICE}), nagie wywiane przez wiatr
-	 * płyty lodowe (~25%), nisko przyprószone płyty (~37.5%), grubsze czapy śnieżne (~37.5%)
-	 * oraz zwężające się podwodne kile lodowe z poszarpanymi zwisającymi soplami pod spodem.
+	 * Stawia podwodną półkę z błękitnego / półprzezroczystego lodu na głębokości {@code y - 1}
+	 * tuż przy krawędzi większych kier cielenia w jeziorze proglacjalnym (realistyczne podwodne „kołnierze” lodu).
 	 */
-	static void placeSnowCappedFloe(
+	static void placeSubmergedGlacialShelf(
+			ChunkAccess chunk,
+			LevelChunkSection[] sections,
+			int minY,
+			int minSectionY,
+			int wx,
+			int lx,
+			int surfaceY,
+			int wz,
+			int lz,
+			long cellHash,
+			BlockPos.MutableBlockPos pos
+	) {
+		int wy = surfaceY - 1;
+		if (wy <= minY + 1) {
+			return;
+		}
+		int secIdx = (wy >> 4) - minSectionY;
+		if (secIdx < 0 || secIdx >= sections.length) {
+			return;
+		}
+		LevelChunkSection sec = sections[secIdx];
+		if (sec.hasOnlyAir()) {
+			return;
+		}
+		BlockState existing = sec.getBlockState(lx, wy & 15, lz);
+		if (existing.getFluidState().isEmpty()) {
+			return;
+		}
+		long h = (wx * 73856093L) ^ (wz * 19349663L) ^ (cellHash >>> 12);
+		BlockState shelfState = (h & 3L) == 0L ? ICE_STATE : BLUE_ICE_STATE;
+		pos.set(wx, wy, wz);
+		chunk.setBlockState(pos, shelfState, 2);
+	}
+
+	/**
+	 * Jezioro proglacjalne przy lodowcu ({@code COLD_OCEAN}):
+	 * kanciasty odłam lub pochylona płyta lodu cielenia o naturalnej, wielomateriałowej strukturze:
+	 * <ul>
+	 *   <li>Mokra, półprzezroczysta krawędź {@code ICE}/{@code PACKED_ICE} na linii wody i płaski gruz {@code brash ice}.</li>
+	 *   <li>Pochylona lub stopniowana płyta lodu lodowcowego ({@code +0..+2} bloki z {@code PACKED_ICE}/{@code BLUE_ICE}).</li>
+	 *   <li>Nieregularne, nawiane łachy śniegu jedynie na osłoniętej części większych płyt (zero białych placków).</li>
+	 *   <li>Zwężający się, zwarty podwodny kadłub lodu (0–3 bloki) zamiast cienkich 6-blokowych sopli.</li>
+	 * </ul>
+	 */
+	static void placeGlacialLagoonFloe(
 			ChunkAccess chunk,
 			LevelChunkSection[] sections,
 			int minY,
@@ -159,25 +209,75 @@ final class IceFloeBlockPlacer {
 			BlockPos.MutableBlockPos pos
 	) {
 		long cellHash = plate.cellHash;
-		int style = (int) ((cellHash >>> 48) & 7L);
-		// Odsłonięte lodowe obrzeże na linii wody wokół każdego wielokąta wyraźnie obramowuje śnieżne wnętrze płyty
-		BlockState baseIce;
-		if (isOuterRim) {
-			baseIce = style < 3 ? ICE_STATE : PACKED_ICE_STATE;
-		} else if (style == 0) {
-			baseIce = ((wx * 13 + wz * 17) & 3) == 0 ? BLUE_ICE_STATE : PACKED_ICE_STATE;
-		} else {
-			baseIce = PACKED_ICE_STATE;
+		int style = (int) ((cellHash >>> 48) & 15L);
+		long colHash = mixColHash(seed, wx, wz);
+		int r4 = (int) (colHash & 3L);
+		double inset = Math.max(0.0, plate.edgeDist - gapThresh);
+
+		// Drobny gruz lodowy (brash ice) i mokra krawędź styku z wodą: nisko, płasko, półprzezroczyście, bez śniegu
+		if (isOuterRim || plate.sizeClass == 0) {
+			BlockState rimIce;
+			if (plate.sizeClass == 0 && inset > 0.055) {
+				rimIce = r4 == 0 ? BLUE_ICE_STATE : (r4 == 1 ? ICE_STATE : PACKED_ICE_STATE);
+			} else {
+				rimIce = r4 <= 1 ? ICE_STATE : PACKED_ICE_STATE;
+			}
+			pos.set(wx, y, wz);
+			chunk.setBlockState(pos, rimIce, 2);
+
+			if (waterBelow) {
+				int subDepth = (plate.sizeClass == 0 && inset > 0.045 && ((colHash >>> 8) & 3L) == 0L) ? 1 : 0;
+				if (subDepth > 0) {
+					placeCompactSubmergedHull(chunk, sections, minY, minSectionY, wx, lx, y, wz, lz, 1, colHash, pos);
+				}
+			}
+			clearSnowAboveIfPresent(chunk, sections, minSectionY, maxY, wx, lx, y + 1, wz, lz, pos);
+			return;
 		}
+
+		// Nachylenie (tilt) większych płyt lodowcowych, nadające im kanciastą, trójwymiarową sylwetkę po cieleniu
+		double tiltAng = ((cellHash >>> 24) & 255L) * (Math.PI * 2.0 / 256.0);
+		double tiltProj = (wx - plate.cellCenterX) * Math.cos(tiltAng) + (wz - plate.cellCenterZ) * Math.sin(tiltAng);
+		double tiltNorm = Math.max(-1.0, Math.min(1.0, tiltProj / (plate.sizeClass == 2 ? 8.5 : 4.5)));
+
+		int extraHeight = 0;
+		if (plate.sizeClass == 1) {
+			// Średnie płyty: połowa płaska (y), połowa przechylona lub podniesiona o +1 blok
+			if (style >= 7 && inset > 0.095 && tiltNorm > -0.20) {
+				extraHeight = 1;
+			}
+		} else {
+			// Wielkie płyty stołowe: wyraźny blok +1, z okazjonalnym grzbietem +2 po wyższej stronie
+			if (inset > 0.085 && (style >= 4 || tiltNorm > -0.35)) {
+				extraHeight = 1;
+			}
+			if (extraHeight == 1 && style >= 11 && inset > 0.23 && tiltNorm > 0.30) {
+				extraHeight = 2;
+			}
+		}
+
+		int topY = Math.min(maxY - 3, y + extraHeight);
+		// Linia wody: gęsty lód lodowcowy z żyłami błękitnego lodu
+		BlockState baseIce = (r4 == 0 || (style <= 3 && (colHash & 4L) == 0L)) ? BLUE_ICE_STATE : PACKED_ICE_STATE;
 		pos.set(wx, y, wz);
 		chunk.setBlockState(pos, baseIce, 2);
 
-		// Rzeźbiony podwodny kil lodowy oraz poszarpane sople zwisające w głąb otwartej wody
-		if (waterBelow) {
-			placeUnderwaterKeelSpikes(chunk, sections, minY, minSectionY, wx, lx, y, wz, lz, plate.edgeDist, gapThresh, style, seed, pos);
+		for (int cy = y + 1; cy <= topY; cy++) {
+			long vh = mixColHash(seed ^ (cy * 83492791L), wx, wz);
+			BlockState slabIce = (vh & 7L) == 0L ? BLUE_ICE_STATE : PACKED_ICE_STATE;
+			pos.set(wx, cy, wz);
+			chunk.setBlockState(pos, slabIce, 2);
 		}
 
-		int capY = y + 1;
+		// Zwarty, zaokrąglony podwodny kadłub (1..3 bloki) zamiast cienkich 6-blokowych stalaktytów
+		if (waterBelow) {
+			int maxHull = plate.sizeClass == 2 ? 3 : 2;
+			int hullDepth = Math.min(maxHull, 1 + (int) Math.floor(Math.min(1.0, inset / 0.26) * (maxHull - 0.5) + extraHeight * 0.35));
+			placeCompactSubmergedHull(chunk, sections, minY, minSectionY, wx, lx, y, wz, lz, hullDepth, colHash, pos);
+		}
+
+		// Patchy nawiana skorupa śnieżna/firnowa sterowana ciągłym polem wiatru (nie wypełnia całego wielokąta!)
+		int capY = topY + 1;
 		if (capY >= maxY) {
 			return;
 		}
@@ -192,9 +292,8 @@ final class IceFloeBlockPlacer {
 			return;
 		}
 
-		// Zewnętrzna krawędź pozostaje nagim lodem (bez czapy śnieżnej), tworząc wyraźną lodową fazę wokół płyty.
-		// Dodatkowo ~25% kier (style 0..1) stanowią całkowicie nagie, wywiane przez wiatr tafle lodu.
-		if (isOuterRim || style <= 1) {
+		// ~44% płyt pozostaje czystym, rzeźbionym niebieskim/zbitym lodem lodowcowym (style < 7)
+		if (style < 7 || inset < 0.11) {
 			if (above.is(Blocks.SNOW)) {
 				pos.set(wx, capY, wz);
 				chunk.setBlockState(pos, AIR_STATE, 2);
@@ -202,34 +301,142 @@ final class IceFloeBlockPlacer {
 			return;
 		}
 
-		// Jednolita, płaska grubość śniegu na całej powierzchni pojedynczego wielokąta Woronoja:
-		//   style 2..4 (~37.5%): niska warstwa śniegu (2–4 warstwy)
-		//   style 5..7 (~37.5%): wyraźna, gruba czapa śnieżna (5 warstw lub pełny SNOW_BLOCK)
-		BlockState capState;
-		if (style == 2) {
-			capState = SNOW_LAYER_2;
-		} else if (style == 3) {
-			capState = SNOW_LAYER_3;
-		} else if (style == 4) {
-			capState = SNOW_LAYER_4;
-		} else if (style == 5) {
-			capState = SNOW_LAYER_5;
+		double windDrift = 0.50
+				+ 0.30 * Math.sin(wx * 0.055 + wz * 0.035 + ((seed >>> 3) & 255))
+				+ 0.20 * Math.cos(wx * 0.095 - wz * 0.082 + ((seed >>> 11) & 255));
+		double snowIntensity = windDrift + tiltNorm * 0.14 + (plate.sizeClass == 2 ? 0.08 : -0.06);
+
+		if (snowIntensity < 0.54) {
+			if (above.is(Blocks.SNOW)) {
+				pos.set(wx, capY, wz);
+				chunk.setBlockState(pos, AIR_STATE, 2);
+			}
+			return;
+		}
+
+		if (style >= 12 && plate.sizeClass == 2 && extraHeight >= 1 && snowIntensity > 0.78) {
+			// Zwarty nawis śniegu na szczycie grubej płyty stołowej
+			pos.set(wx, topY, wz);
+			chunk.setBlockState(pos, SNOW_BLOCK_STATE, 2);
+			pos.set(wx, capY, wz);
+			chunk.setBlockState(pos, snowIntensity > 0.90 ? SNOW_LAYER_3 : SNOW_LAYER_1, 2);
 		} else {
-			capState = SNOW_BLOCK_STATE;
-		}
-		if (style >= 2 && style <= 5) {
-			pos.set(wx, y, wz);
+			BlockState layerState = snowIntensity > 0.78
+					? SNOW_LAYER_4
+					: (snowIntensity > 0.66 ? SNOW_LAYER_2 : SNOW_LAYER_1);
+			pos.set(wx, topY, wz);
 			chunk.setBlockState(pos, BLUE_ICE_STATE, 2);
+			pos.set(wx, capY, wz);
+			chunk.setBlockState(pos, layerState, 2);
 		}
-		pos.set(wx, capY, wz);
-		chunk.setBlockState(pos, capState, 2);
 	}
 
 	/**
-	 * Rzeźbi zwężający się podwodny kil lodowy wraz z poszarpanymi soplami zwisającymi pod każdą pływającą krą.
-	 * Zastępuje wyłącznie bloki cieczy, dzięki czemu dno jeziora i podwodny teren pozostają nienaruszone.
+	 * Zamarznięte jezioro bez lodowca ({@code FROZEN_OCEAN} i jeziora górskie/tajgowe):
+	 * płaska tafla półprzezroczystego lodu jeziornego ({@code ICE}) z mlecznymi szwami spiętrzeń ({@code PACKED_ICE}),
+	 * mokrymi krawędziami wzdłuż otwartych szczelin oraz ciągłymi, nawianymi językami śniegu przecinającymi granice płyt.
+	 * Bez wystających sześcianów {@code SNOW_BLOCK} i bez zwisających sopli podwodnych.
 	 */
-	private static void placeUnderwaterKeelSpikes(
+	static void placeFrozenLakePan(
+			ChunkAccess chunk,
+			LevelChunkSection[] sections,
+			int minY,
+			int minSectionY,
+			int maxY,
+			int wx,
+			int lx,
+			int y,
+			int wz,
+			int lz,
+			FloePlateSample plate,
+			boolean isCrackEdge,
+			boolean isPressureSeam,
+			boolean waterBelow,
+			long seed,
+			BlockPos.MutableBlockPos pos
+	) {
+		long colHash = mixColHash(seed, wx, wz);
+		int r8 = (int) (colHash & 7L);
+
+		// Mokry brzeg przy otwartej szczelinie wodnej: czysty, półprzezroczysty lód bez śniegu
+		if (isCrackEdge) {
+			pos.set(wx, y, wz);
+			chunk.setBlockState(pos, r8 == 0 ? PACKED_ICE_STATE : ICE_STATE, 2);
+			clearSnowAboveIfPresent(chunk, sections, minSectionY, maxY, wx, lx, y + 1, wz, lz, pos);
+			return;
+		}
+
+		// Ciągłe, kierunkowe zaspy śnieżne nawiewane wzdłuż jeziora niezależnie od komórek Woronoja
+		double wxWind = wx * 0.80 + wz * 0.60;
+		double wzWind = -wx * 0.60 + wz * 0.80;
+		double snowDrift = 0.45
+				+ 0.28 * Math.sin(wxWind * 0.028 + wzWind * 0.075 + ((seed >>> 5) & 255))
+				+ 0.18 * Math.cos(wxWind * 0.062 - wzWind * 0.125 + ((seed >>> 13) & 255))
+				+ 0.09 * Math.sin(wx * 0.16 + wz * 0.19);
+		if (isPressureSeam) {
+			snowDrift += 0.10;
+		}
+
+		// Delikatne zmętnienie lodu (smugi zamarzniętych pęcherzyków powietrza na tafli)
+		double frostStreak = 0.50
+				+ 0.34 * Math.sin(wxWind * 0.055 - wzWind * 0.14 + ((seed >>> 19) & 255))
+				+ 0.16 * Math.cos(wx * 0.22 + wz * 0.17);
+
+		// Subtelne podbicie szwów spiętrzeń maksymalnie o 1 blok pod wodą (zero wiszących sopli)
+		if (waterBelow && isPressureSeam && (colHash & 3L) == 0L) {
+			placeCompactSubmergedHull(chunk, sections, minY, minSectionY, wx, lx, y, wz, lz, 1, colHash, pos);
+		}
+
+		int capY = y + 1;
+		boolean canInspectAbove = capY < maxY;
+		int capSecIdx = canInspectAbove ? (capY >> 4) - minSectionY : -1;
+		BlockState above = AIR_STATE;
+		boolean aboveReplaceable = false;
+		if (canInspectAbove && capSecIdx >= 0 && capSecIdx < sections.length) {
+			above = sections[capSecIdx].hasOnlyAir()
+					? AIR_STATE
+					: sections[capSecIdx].getBlockState(lx, capY & 15, lz);
+			aboveReplaceable = above.isAir() || above.is(Blocks.SNOW);
+		}
+
+		if (snowDrift < 0.48 || !aboveReplaceable) {
+			// Goła, gładka tafla lodu jeziornego z mlecznymi szwami spiętrzeń i smugami szronu
+			BlockState iceState;
+			if (isPressureSeam) {
+				iceState = r8 == 0 ? BLUE_ICE_STATE : (r8 <= 5 ? PACKED_ICE_STATE : ICE_STATE);
+			} else {
+				iceState = (frostStreak > 0.72 && r8 < 5) ? PACKED_ICE_STATE : ICE_STATE;
+			}
+			pos.set(wx, y, wz);
+			chunk.setBlockState(pos, iceState, 2);
+			if (aboveReplaceable && above.is(Blocks.SNOW)) {
+				pos.set(wx, capY, wz);
+				chunk.setBlockState(pos, AIR_STATE, 2);
+			}
+			return;
+		}
+
+		// Nawiane języki cienkiego śniegu (1..4 warstwy na BLUE_ICE, bez klockowatych czap SNOW_BLOCK)
+		BlockState snowLayer;
+		if (snowDrift < 0.59) {
+			snowLayer = SNOW_LAYER_1;
+		} else if (snowDrift < 0.71) {
+			snowLayer = SNOW_LAYER_2;
+		} else if (snowDrift < 0.83) {
+			snowLayer = SNOW_LAYER_3;
+		} else {
+			snowLayer = SNOW_LAYER_4;
+		}
+		pos.set(wx, y, wz);
+		chunk.setBlockState(pos, BLUE_ICE_STATE, 2);
+		pos.set(wx, capY, wz);
+		chunk.setBlockState(pos, snowLayer, 2);
+	}
+
+	/**
+	 * Wstawia zwarty, łagodnie schodzący podwodny kadłub kry (1–3 bloki wyłącznie w wodzie).
+	 */
+	private static void placeCompactSubmergedHull(
 			ChunkAccess chunk,
 			LevelChunkSection[] sections,
 			int minY,
@@ -239,47 +446,11 @@ final class IceFloeBlockPlacer {
 			int surfaceY,
 			int wz,
 			int lz,
-			double edgeDist,
-			double gapThresh,
-			int style,
-			long seed,
+			int depth,
+			long colHash,
 			BlockPos.MutableBlockPos pos
 	) {
-		double inset = Math.max(0.0, edgeDist - gapThresh);
-		// Stożkowy kil głębszy pod środkiem wielokąta i spłycający się w stronę jego krawędzi
-		double centerNorm = Math.min(1.0, inset / 0.32);
-		double maxBaseKeel = style >= 5 ? 3.2 : (style >= 2 ? 2.4 : 1.8);
-		double baseKeel = centerNorm * maxBaseKeel;
-
-		// Poszarpane zwisające sople / podwodne stalaktyty lodowe
-		long colHash = seed ^ (wx * 0x9E3779B97F4A7C15L) ^ (wz * 0xBF58476D1CE4E5B9L);
-		colHash ^= colHash >>> 30;
-		colHash *= 0xBF58476D1CE4E5B9L;
-		colHash ^= colHash >>> 27;
-		double spikeRoll = (colHash & 0xFFFFL) / 65536.0;
-		double ridgeWave = 0.5 + 0.5 * Math.sin(wx * 0.72 + wz * 0.51) * Math.cos(wx * 0.43 - wz * 0.67);
-
-		int extraSpike = 0;
-		if (inset > 0.04) {
-			if (spikeRoll > 0.86) {
-				// Długi, wyrazisty sopel lodowy (+2..3 bloki)
-				extraSpike = ((colHash >>> 16) & 1L) != 0L ? 3 : 2;
-			} else if (spikeRoll > 0.64 || ridgeWave > 0.82) {
-				// Średni poszarpany sopel pod spodem (+1..2 bloki)
-				extraSpike = ((colHash >>> 17) & 1L) == 0L ? 1 : 2;
-			}
-		} else if (spikeRoll > 0.80) {
-			// Sporadyczny delikatny jednoblokowy ząb lodu w pobliżu krawędzi kry
-			extraSpike = 1;
-		}
-
-		int keelDepth = Math.min(6, (int) Math.floor(baseKeel + 0.35 * ridgeWave) + extraSpike);
-		if (keelDepth <= 0) {
-			return;
-		}
-
-		// Budowanie kilu w dół wyłącznie w blokach zawierających płyn (wodę)
-		for (int d = 1; d <= keelDepth; d++) {
+		for (int d = 1; d <= depth; d++) {
 			int wy = surfaceY - d;
 			if (wy <= minY + 1) {
 				break;
@@ -293,22 +464,48 @@ final class IceFloeBlockPlacer {
 				break;
 			}
 			BlockState existing = sec.getBlockState(lx, wy & 15, lz);
-			// Rozwijaj sople wyłącznie w dół w wodzie (nigdy nie wcinaj się w dno ani lity teren)
 			if (existing.getFluidState().isEmpty()) {
 				break;
 			}
-			BlockState iceState;
-			if (d == keelDepth && keelDepth >= 2) {
-				// Krystaliczna końcówka sopla z półprzezroczystego lodu lub niebieskiego lodu
-				iceState = ((colHash >>> 20) & 1L) == 0L ? ICE_STATE : BLUE_ICE_STATE;
-			} else if (d >= 2) {
-				iceState = BLUE_ICE_STATE;
-			} else {
-				iceState = ((colHash >>> 22) & 3L) == 0L ? BLUE_ICE_STATE : PACKED_ICE_STATE;
-			}
+			BlockState iceState = (d == depth && ((colHash >>> 16) & 1L) == 0L)
+					? ICE_STATE
+					: (d >= 2 || ((colHash >>> 18) & 1L) == 0L ? BLUE_ICE_STATE : PACKED_ICE_STATE);
 			pos.set(wx, wy, wz);
 			chunk.setBlockState(pos, iceState, 2);
 		}
+	}
+
+	private static void clearSnowAboveIfPresent(
+			ChunkAccess chunk,
+			LevelChunkSection[] sections,
+			int minSectionY,
+			int maxY,
+			int wx,
+			int lx,
+			int capY,
+			int wz,
+			int lz,
+			BlockPos.MutableBlockPos pos
+	) {
+		if (capY >= maxY) {
+			return;
+		}
+		int capSecIdx = (capY >> 4) - minSectionY;
+		if (capSecIdx < 0 || capSecIdx >= sections.length || sections[capSecIdx].hasOnlyAir()) {
+			return;
+		}
+		if (sections[capSecIdx].getBlockState(lx, capY & 15, lz).is(Blocks.SNOW)) {
+			pos.set(wx, capY, wz);
+			chunk.setBlockState(pos, AIR_STATE, 2);
+		}
+	}
+
+	private static long mixColHash(long seed, int wx, int wz) {
+		long h = seed ^ (wx * 0x9E3779B97F4A7C15L) ^ (wz * 0xBF58476D1CE4E5B9L);
+		h ^= h >>> 30;
+		h *= 0xBF58476D1CE4E5B9L;
+		h ^= h >>> 27;
+		return h;
 	}
 
 	/**
@@ -316,8 +513,7 @@ final class IceFloeBlockPlacer {
 	 * znajduje się stały ląd.
 	 *
 	 * <p>WAŻNE: Nie odczytujemy sąsiednich chunków, ponieważ podczas fazy {@code FEATURES} sąsiad mógł jeszcze nie
-	 * wykonać {@code LOCAL_MODIFICATIONS} (wyrzeźbienia rzeki w litym terenie) — odczyt nie-wyrzeźbionego sąsiada
-	 * widziałby tam lity grunt i tworzył siatkę 16×16 białych przegród lodowo-śnieżnych na granicach chunków!
+	 * wykonać {@code LOCAL_MODIFICATIONS} — odczyt sąsiada tworzyłby siatkę 16×16 na granicach chunków.
 	 */
 	static boolean isNearShoreInChunk(
 			LevelChunkSection sameSection,

@@ -18,11 +18,12 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 
 /**
- * Zbiera siatkę powierzchniową 22×22 (16×16 chunka + 3-blokowy margines) oraz maski stoków,
- * koron drzew, krawędzi klifów i granic śnieg/lód dla Etapu 2 wygładzania śniegu.
+ * Zbiera siatkę powierzchniową 28×28 (16×16 chunka + 6-blokowy margines) oraz maski stoków,
+ * koron drzew, krawędzi klifów, granic śnieg/lód i 3-blokowego fartucha śnieżnego na nagim lodzie
+ * dla Etapu 2 wygładzania śniegu.
  */
 final class SiaSnowSurfaceGrid {
-	static final int M = 3; // 3-blokowy margines (równy liczbie przebiegów = 100% bezszwowość granic 16x16)
+	static final int M = 6; // 6-blokowy margines (3 bloki na fartuch śniegu na lodzie + 3 przebiegi wygładzania = 100% bezszwowość granic 16x16)
 	static final int W = 16 + M * 2;
 
 	float[] h = new float[W * W];
@@ -33,6 +34,9 @@ final class SiaSnowSurfaceGrid {
 	final boolean[] canLowerSolid = new boolean[W * W];
 	final boolean[] isGlacierCol = new boolean[W * W];
 	final boolean[] isBareIceCol = new boolean[W * W];
+	final boolean[] canIceApron = new boolean[W * W];
+	final boolean[] iceApron = new boolean[W * W];
+	final float[] iceApronDist = new float[W * W];
 	final boolean[] glacierSnowSurface = new boolean[W * W];
 	final boolean[] isSheerCliffCol = new boolean[W * W];
 	final boolean[] snowZone = new boolean[W * W];
@@ -47,6 +51,7 @@ final class SiaSnowSurfaceGrid {
 	float[] canopyOpen;
 	float[] cliffEdge;
 	float[] iceBorderEdge;
+	float[] minAdjacentBareIceFloor;
 
 	private SiaSnowSurfaceGrid() {
 	}
@@ -147,6 +152,9 @@ final class SiaSnowSurfaceGrid {
 				boolean suppressSnow = (sample.isThrustCliff && !sample.hasSnowSurface) || sample.isCrevasse || sample.isMoraineStreak
 						|| sample.isMeltChannel || sample.isIcefall;
 				boolean hasSnowLayer = glacierBody && !suppressSnow && sample.hasSnowLayer;
+				boolean apronAllowed = glacierBody && !hasSnowLayer && !topIsFluidOrAir && !isFoliage
+						&& !sample.isSheerCliff && !sample.isThrustCliff && !sample.isCrevasse
+						&& !sample.isMeltChannel && !sample.isIcefall && !sample.isMoraineStreak;
 
 				// Dla marginesu sąsiednich chunków (!inCenter) wyznacz niezmienniczą wysokość lodowca z SIA
 				if (!inCenter && glacierBody) {
@@ -177,6 +185,7 @@ final class SiaSnowSurfaceGrid {
 						if (!hasSnowLayer) {
 							exactH = (int) Math.floor(analyticTop) + 1.0f;
 							g.isBareIceCol[idx] = true;
+							g.canIceApron[idx] = apronAllowed && solidState.getFluidState().isEmpty();
 						} else {
 							exactH = analyticTop + 1.0f;
 							g.canSmooth[idx] = true;
@@ -199,6 +208,7 @@ final class SiaSnowSurfaceGrid {
 				if (glacierBody && !hasSnowLayer) {
 					// Nagi lód (wygładzony już niezależnie w Etapie 1): usuń wyłącznie niechciany waniliowy naleśnik SNOW[1]
 					g.isBareIceCol[idx] = true;
+					g.canIceApron[idx] = apronAllowed && isBareIceMat;
 					if (isSnowLayer && existingLayers == 1 && (isBareIceMat || sample.isThrustCliff || sample.isSheerCliff || sample.isCrevasse)) {
 						if (inCenter) {
 							pos.set(wx, surfY, wz);
@@ -373,6 +383,34 @@ final class SiaSnowSurfaceGrid {
 			}
 		}
 
+		// Fartuch śnieżny na pierwszych 2-3 blokach nagiego lodu tuż przy czapie śnieżnej
+		for (int gz = 3; gz < W - 3; gz++) {
+			int row = gz * W;
+			for (int gx = 3; gx < W - 3; gx++) {
+				int idx = row + gx;
+				if (!g.canIceApron[idx]) continue;
+				float bestDistSq = 100.0f;
+				for (int dz = -3; dz <= 3; dz++) {
+					int nRow = (gz + dz) * W;
+					for (int dx = -3; dx <= 3; dx++) {
+						int dSq = dx * dx + dz * dz;
+						if (dSq == 0 || dSq > 10 || dSq >= bestDistSq) continue;
+						int nIdx = nRow + (gx + dx);
+						if (g.isGlacierCol[nIdx] && !g.isBareIceCol[nIdx] && g.canSmooth[nIdx]) {
+							bestDistSq = dSq;
+						}
+					}
+				}
+				if (bestDistSq <= 10.0f) {
+					g.iceApron[idx] = true;
+					g.iceApronDist[idx] = (float) Math.sqrt(bestDistSq);
+					if (gx >= M && gx < M + 16 && gz >= M && gz < M + 16) {
+						g.anySmoothable = true;
+					}
+				}
+			}
+		}
+
 		if (g.anySmoothable) {
 			g.computeMasks();
 		}
@@ -506,24 +544,31 @@ final class SiaSnowSurfaceGrid {
 		}
 
 		float[] iceBorderEdge = new float[W * W];
+		float[] minAdjacentBareIceFloor = new float[W * W];
 		for (int gz = 1; gz < W - 1; gz++) {
 			int row = gz * W;
 			for (int gx = 1; gx < W - 1; gx++) {
 				int idx = row + gx;
+				minAdjacentBareIceFloor[idx] = Float.NEGATIVE_INFINITY;
 				if (!isGlacierCol[idx] || isBareIceCol[idx] || !canSmooth[idx]) continue;
 				boolean touchesBareIce = false;
-				for (int dz = -1; dz <= 1 && !touchesBareIce; dz++) {
+				float maxSameLevelIce = Float.NEGATIVE_INFINITY;
+				for (int dz = -1; dz <= 1; dz++) {
 					int nRow = (gz + dz) * W;
 					for (int dx = -1; dx <= 1; dx++) {
 						if (dx == 0 && dz == 0) continue;
-						if (isBareIceCol[nRow + (gx + dx)]) {
+						int nIdx = nRow + (gx + dx);
+						if (isBareIceCol[nIdx]) {
 							touchesBareIce = true;
-							break;
+							if (origH[nIdx] <= origH[idx] + 0.125f && origH[nIdx] > maxSameLevelIce) {
+								maxSameLevelIce = origH[nIdx];
+							}
 						}
 					}
 				}
 				if (touchesBareIce) {
 					iceBorderEdge[idx] = 1.0f;
+					minAdjacentBareIceFloor[idx] = maxSameLevelIce;
 				}
 			}
 		}
@@ -533,5 +578,6 @@ final class SiaSnowSurfaceGrid {
 		this.canopyOpen = canopyOpen;
 		this.cliffEdge = cliffEdge;
 		this.iceBorderEdge = iceBorderEdge;
+		this.minAdjacentBareIceFloor = minAdjacentBareIceFloor;
 	}
 }

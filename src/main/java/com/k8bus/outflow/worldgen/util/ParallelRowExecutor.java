@@ -14,10 +14,16 @@ import java.util.function.IntConsumer;
  * (zero ryzyka zakleszczeń nawet przy pełnym obciążeniu C2ME).
  */
 public final class ParallelRowExecutor {
+	private static final class PoolThread extends Thread {
+		PoolThread(Runnable target, String name) {
+			super(target, name);
+		}
+	}
+
 	private static final int WORKER_THREADS = resolvePoolSize();
 	private static final AtomicInteger THREAD_SEQ = new AtomicInteger(1);
 	private static final ExecutorService WORKER_POOL = Executors.newFixedThreadPool(WORKER_THREADS, r -> {
-		Thread t = new Thread(r, "Outflow-Terrain-" + THREAD_SEQ.getAndIncrement());
+		Thread t = new PoolThread(r, "Outflow-Terrain-" + THREAD_SEQ.getAndIncrement());
 		t.setDaemon(true);
 		t.setPriority(Math.max(Thread.MIN_PRIORITY, Thread.NORM_PRIORITY - 1));
 		return t;
@@ -46,6 +52,11 @@ public final class ParallelRowExecutor {
 		return WORKER_THREADS;
 	}
 
+	/** Zwraca {@code true}, jeśli bieżący wątek należy do puli {@link #WORKER_POOL}. */
+	public static boolean isWorkerThread() {
+		return Thread.currentThread() instanceof PoolThread;
+	}
+
 	/**
 	 * Równolegle wykonuje niezależne zadania indeksowane {@code 0 .. rowCount - 1},
 	 * przy czym wątek wywołujący aktywnie uczestniczy w pobieraniu zadań.
@@ -58,7 +69,7 @@ public final class ParallelRowExecutor {
 			return;
 		}
 		int maxWorkers = workerThreads();
-		if (maxWorkers <= 1) {
+		if (maxWorkers <= 1 || isWorkerThread()) {
 			for (int idx = 0; idx < rowCount; idx++) {
 				rowTask.accept(idx);
 			}

@@ -147,6 +147,7 @@ final class SiaColumnEvaluator {
 		out.flowPhase = (hydBedInterp + (h00 * w00 + h10 * w10 + h01 * w01 + h11 * w11)) * 1.4f;
 
 		// Przypadek A: Granica czoła cielenia nad jeziorem — ostry, żłobiony pionowy klif 90° opadający do głębokiej wody
+		float calvingBlend = (cf00 * w00 + cf10 * w10 + cf01 * w01 + cf11 * w11) * 0.01f;
 		if (hasCalvingCorner && hasOpenLakeCorner && bestLakeW != SiaGlacierConfig.UNSET_LAKE) {
 			SiaCliffColumnEvaluator.evaluateCliffColumn(
 					field, wx, wz,
@@ -154,8 +155,8 @@ final class SiaColumnEvaluator {
 					w00, w10, w01, w11,
 					h00, h10, h01, h11,
 					s00, s10, s01, s11,
-					bedInterp, rockD, zoneVal, worldWaveA, worldWaveB,
-					bestLakeW, bestImpW, anyImpounded, out
+					bedInterp, rockD, zoneVal, strainVal, calvingBlend, isOverLake,
+					worldWaveA, worldWaveB, bestLakeW, bestImpW, anyImpounded, out
 			);
 			return;
 		}
@@ -185,7 +186,6 @@ final class SiaColumnEvaluator {
 		// Przypadek C: Gładki trzon lodowca i ściśle monotonicznie wygaszane czoło lądowe (bez uwypukleń nad pagórkami)
 		long worldSeed = field.worldSeed;
 		boolean allIceCorners = h00 > 0.0f && h10 > 0.0f && h01 > 0.0f && h11 > 0.0f;
-		float calvingBlend = (cf00 * w00 + cf10 * w10 + cf01 * w01 + cf11 * w11) * 0.01f;
 		float lakeLock = isOverLake ? 1.0f : WorldgenMath.clamp(calvingBlend * 1.6f, 0.0f, 1.0f);
 		float toeFade = (float) Math.pow(WorldgenMath.smoothstep(0.18, 2.45, hRaw), 0.80);
 		float effFactor = toeFade + (1.0f - toeFade) * lakeLock;
@@ -207,10 +207,7 @@ final class SiaColumnEvaluator {
 
 		// Górna niecka firnowa pozostaje zaśnieżona, a środkowy/dolny jęzor i zaokrąglone czoło odsłaniają czysty lód
 		// Płynne C2 wygaszanie śniegu na cienkim lądowym czole (bez twardego progu binarnego powodującego schodki śnieg/lód)
-		float landSnoutMask = isOverLake ? 0.0f : (1.0f - (float) WorldgenMath.smootherstep(0.08, 0.36, calvingBlend));
-		float snoutThinMask = 1.0f - (float) WorldgenMath.smootherstep(2.6, 7.6, hRaw);
-		float snoutZoneMask = 1.0f - (float) WorldgenMath.smootherstep(-0.08, 0.36, zoneVal);
-		float snoutSnowFade = 1.0f - landSnoutMask * snoutThinMask * snoutZoneMask;
+		float snoutSnowFade = computeSnoutSnowFade(isOverLake, calvingBlend, hRaw, zoneVal);
 		boolean isFirn = zoneVal >= 0.32f && snoutSnowFade > 0.5f;
 		out.isFirnField = isFirn;
 
@@ -325,39 +322,22 @@ final class SiaColumnEvaluator {
 			float swellMask = (float) WorldgenMath.smootherstep(2.4, 8.0, hRender)
 					* (1.0f - (float) WorldgenMath.smootherstep(0.35, 0.70, calvingBlend));
 			if (swellMask > 0.01f) {
-				double swWarpX = WorldgenMath.fastSin(wx * 0.021 + wz * 0.017 + ((worldSeed >>> 4) & 255)) * 9.5
-						+ WorldgenMath.fastCos(wx * 0.013 - wz * 0.025 + ((worldSeed >>> 12) & 255)) * 6.5;
-				double swWarpZ = WorldgenMath.fastCos(wx * 0.019 - wz * 0.022 + ((worldSeed >>> 8) & 255)) * 9.5
-						+ WorldgenMath.fastSin(wx * 0.024 + wz * 0.014 + ((worldSeed >>> 16) & 255)) * 6.5;
-				double uwx = wx + swWarpX;
-				double uwz = wz + swWarpZ;
-
-				double broadSwell = WorldgenMath.fastSin(uwx * 0.052 + uwz * 0.039 + ((worldSeed >>> 2) & 255)) * 0.56
-						+ WorldgenMath.fastCos(uwx * 0.033 - uwz * 0.058 + ((worldSeed >>> 14) & 255)) * 0.44;
-				double mesoHump = WorldgenMath.fastSin(uwx * 0.105 - uwz * 0.088 + ((worldSeed >>> 20) & 255)) * 0.58
-						+ WorldgenMath.fastCos(uwx * 0.082 + uwz * 0.118 + ((worldSeed >>> 26) & 255)) * 0.42;
-				double swellEnv = 0.58 + 0.62 * (0.5 + 0.5 * WorldgenMath.fastSin(wx * 0.014 - wz * 0.011 + ((worldSeed >>> 7) & 255)));
-
-				double ogiveEnv = 0.45 + 0.55 * (0.5 + 0.5 * WorldgenMath.fastSin(wx * 0.019 + wz * 0.015 + ((worldSeed >>> 18) & 255)));
-				float ogiveUndul = ogiveWave * (float) ogiveEnv * (0.55f + strainVal * 0.55f);
-
-				float glacialRelief = ((float) ((broadSwell * 1.75 + mesoHump * 0.78) * swellEnv) + ogiveUndul) * swellMask;
+				float reliefOut = computeGlacialRelief(wx, wz, worldSeed, ogiveWave, strainVal, swellMask);
 				float minSafeReliefY = Math.max(bedInterp + 1.25f,
 						bestLakeW != SiaGlacierConfig.UNSET_LAKE
 								? bestLakeW + (anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 2.0f)
 								: Float.NEGATIVE_INFINITY);
-				topYFloat = Math.max(minSafeReliefY, topYFloat + glacialRelief);
-				swellCrestSignal = (float) (broadSwell * 0.65 + mesoHump * 0.35);
+				topYFloat = Math.max(minSafeReliefY, topYFloat + reliefOut);
+				swellCrestSignal = computeSwellCrestSignal(wx, wz, worldSeed);
 			}
 		}
 
 		// Ciągłe, proporcjonalne do wysokości wyoblenie korony lodowca za ścianą cielenia (100% bezszwowe z Przypadkiem A)
 		if (hRender > 2.5f && (field.cliffBackDist[idx00] < 36 || field.cliffBackDist[idx10] < 36
 				|| field.cliffBackDist[idx01] < 36 || field.cliffBackDist[idx11] < 36)) {
-			double cArcWave = WorldgenMath.fastSin(wx * 0.048 + wz * 0.041 + ((worldSeed >>> 5) & 255)) * 0.065
-					+ WorldgenMath.fastCos(wx * 0.037 - wz * 0.052 + ((worldSeed >>> 14) & 255)) * 0.045;
+			float crownBackThreshold = SiaCliffColumnEvaluator.computeCrownBackThreshold(wx, wz, anyImpounded, worldSeed);
 			float distBackBroad = SiaBicubicSampler.sampleCliffBackDist(
-					field, idx00, idx10, idx01, idx11, w00, w10, w01, w11, 0.45f + (float) cArcWave
+					field, idx00, idx10, idx01, idx11, w00, w10, w01, w11, crownBackThreshold
 			);
 			float broadCrownDrop = SiaBicubicSampler.computeCliffCrownBroadDrop(
 					distBackBroad, Math.max(0.0f, hRender - 1.5f), wx, wz, worldSeed
@@ -464,16 +444,11 @@ final class SiaColumnEvaluator {
 		}
 
 		// Ciągła maska pokrywy śnieżnej z szerokim, nawiewowym pasem przejścia i wiatrowym wywiewaniem śniegu z wypukłych grzbietów
-		double spWarpX = WorldgenMath.fastSin(wx * 0.027 - wz * 0.021 + ((worldSeed >>> 17) & 255)) * 7.5;
-		double spWarpZ = WorldgenMath.fastCos(wx * 0.023 + wz * 0.029 + ((worldSeed >>> 25) & 255)) * 7.5;
-		double snowPatch = WorldgenMath.fastSin((wx + spWarpX) * 0.044 + (wz + spWarpZ) * 0.036 + ((worldSeed >>> 22) & 255)) * 0.14
-				+ WorldgenMath.fastCos((wx + spWarpX) * 0.024 - (wz + spWarpZ) * 0.031 + ((worldSeed >>> 28) & 255)) * 0.10
-				+ WorldgenMath.fastSin(wx * 0.092 - wz * 0.078 + ((worldSeed >>> 9) & 255)) * 0.05;
 		float snowSignal = zoneVal
 				+ ogiveWave * 0.10f
 				- swellCrestSignal * 0.14f
 				- strainVal * 0.14f
-				+ (float) snowPatch;
+				+ computeSnowPatch(wx, wz, worldSeed);
 		float snowCover = (isCrevasse || isThrustPrecipice) ? 0.0f
 				: (float) WorldgenMath.smoothstep(-0.22, 0.16, snowSignal) * crevasseLipFade * thrustShoulderSnowFade * snoutSnowFade;
 		boolean hasSnowLayer = !isCrevasse && !isThrustPrecipice && snowCover >= SiaGlacierConfig.SNOW_LAYER_MIN_COVER;
@@ -532,40 +507,35 @@ final class SiaColumnEvaluator {
 		// dzięki czemu nagi lód wygina się płynnie razem ze śniegiem bez skoków i schodów na granicy)
 		float bareWeight = 1.0f - (float) WorldgenMath.smootherstep(0.05, 0.45, snowCover);
 		if (bareWeight > 0.01f && !isCrevasse && !isThrustCliff && hRender >= 2.5f) {
-			double bWarpX = WorldgenMath.fastSin(wx * 0.041 - wz * 0.033 + ((worldSeed >>> 5) & 255)) * 4.5;
-			double bWarpZ = WorldgenMath.fastCos(wx * 0.037 + wz * 0.044 + ((worldSeed >>> 15) & 255)) * 4.5;
-			double hummock = WorldgenMath.fastSin((wx + bWarpX) * 0.125 + (wz + bWarpZ) * 0.095 + ((worldSeed >>> 6) & 255)) * 0.38
-					+ WorldgenMath.fastCos((wx + bWarpX) * 0.195 - (wz + bWarpZ) * 0.165 + ((worldSeed >>> 14) & 255)) * 0.24
-					+ WorldgenMath.fastSin(wx * 0.068 - wz * 0.082 + ((worldSeed >>> 24) & 255)) * 0.24;
+			float hummock = computeBareIceHummock(wx, wz, worldSeed);
 			float reliefAmp = bareWeight * (float) WorldgenMath.smootherstep(2.5, 6.5, hRender);
 			float minSafeBareY = Math.max(bedInterp + 1.25f,
 					bestLakeW != SiaGlacierConfig.UNSET_LAKE
 							? bestLakeW + (anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 2.0f)
 							: Float.NEGATIVE_INFINITY);
-			topYFloat = Math.max(minSafeBareY, topYFloat + (float) hummock * reliefAmp);
-			iceSurfaceBaseY = Math.max(minSafeBareY, iceSurfaceBaseY + (float) hummock * reliefAmp);
+			topYFloat = Math.max(minSafeBareY, topYFloat + hummock * reliefAmp);
+			iceSurfaceBaseY = Math.max(minSafeBareY, iceSurfaceBaseY + hummock * reliefAmp);
 		}
 		int topY;
 		int snowLayers;
 		float iceCoreTopYFloat;
 		int iceCoreTopY;
 		if (hasSnowLayer) {
-			// Wycentrowane przejście śnieg/lód: przy brzegu śniegu (snowCover -> 0.18) śnieg zrównuje się średnio
-			// z poziomem bloków nagiego lodu (topYFloat + 0.5) i zachowuje pełne warstwy 1..7 w całym pasie przejścia
-			float snowRamp = (float) WorldgenMath.smoothstep(SiaGlacierConfig.SNOW_LAYER_MIN_COVER, 0.70, snowCover);
+			// Warstwa śniegu leży zawsze >= poziomu nagiego lodu (Math.floor(topYFloat)); w etapie post-processingu
+			// może delikatnie wejść na 2-3 bloki nagiego lodu i zejść płynnie warstwami 1..7 do jego wysokości
 			float minSafeSnowY = Math.max(bedInterp + 1.0f,
 					bestLakeW != SiaGlacierConfig.UNSET_LAKE
 							? bestLakeW + (anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 2.0f)
 							: Float.NEGATIVE_INFINITY);
-			topYFloat = Math.max(minSafeSnowY, topYFloat - 0.50f * (1.0f - snowRamp));
+			topYFloat = Math.max(minSafeSnowY, topYFloat);
 			int totalEighths = Math.round(topYFloat * 8.0f);
 			topY = Math.floorDiv(totalEighths, 8);
 			snowLayers = totalEighths - topY * 8;
 
-			// Niezależna górna powierzchnia warstwy lodu (min. 2 bloki SNOW_BLOCK zapasu dla gładkiego wyrównania brzegu śniegu)
-			float baseSnowDepth = 2.0f + (zoneVal >= 0.32f ? 0.50f : 0.0f)
-					+ (float) WorldgenMath.smoothstep(SiaGlacierConfig.SNOW_LAYER_MIN_COVER, 0.96, snowCover) * 0.50f;
-			float rawIceF = Math.min(topYFloat - 2.0f, iceSurfaceBaseY - baseSnowDepth);
+			// Niezależna górna powierzchnia warstwy lodu: łagodne pogłębianie czapy śnieżnej od 1 bloku na skraju do 2.35..2.80 w głębi
+			float depthRamp = (float) WorldgenMath.smoothstep(SiaGlacierConfig.SNOW_LAYER_MIN_COVER, 0.72, snowCover);
+			float baseSnowDepth = 1.0f + depthRamp * (1.35f + (zoneVal >= 0.32f ? 0.45f : 0.0f));
+			float rawIceF = Math.min(topYFloat - 1.0f, iceSurfaceBaseY - baseSnowDepth);
 			float minIceF = Math.min(topY - 1.0f, bedInterp - 1.0f);
 			iceCoreTopYFloat = Math.max(minIceF, rawIceF);
 			iceCoreTopY = Math.min(topY - 1, (int) Math.floor(iceCoreTopYFloat));
@@ -578,8 +548,9 @@ final class SiaColumnEvaluator {
 
 		int iceBottomY = (int) Math.floor(bedInterp) - 1;
 		if (isOverLake && bestLakeW != SiaGlacierConfig.UNSET_LAKE) {
+			float cliffThresh = SiaCliffColumnEvaluator.computeCliffThreshold(wx, wz, anyImpounded, worldSeed);
 			float distBack = SiaBicubicSampler.sampleCliffBackDist(
-					field, idx00, idx10, idx01, idx11, w00, w10, w01, w11, 0.45f
+					field, idx00, idx10, idx01, idx11, w00, w10, w01, w11, cliffThresh
 			);
 			int keelBotY = SiaBicubicSampler.computeUnderwaterKeelBottomY(wx, wz, bestLakeW, distBack, worldSeed);
 			if (keelBotY > iceBottomY) {
@@ -605,5 +576,59 @@ final class SiaColumnEvaluator {
 		out.iceBottomY = iceBottomY;
 		out.snowCapLayers = snowLayers;
 		out.wallIntensity = (byte) Math.min(95, Math.max(8, Math.round(hRender * 3.0f)));
+	}
+
+	static float computeSnoutSnowFade(boolean isOverLake, float calvingBlend, float hRaw, float zoneVal) {
+		float landSnoutMask = isOverLake ? 0.0f : (1.0f - (float) WorldgenMath.smootherstep(0.08, 0.36, calvingBlend));
+		float snoutThinMask = 1.0f - (float) WorldgenMath.smootherstep(2.6, 7.6, hRaw);
+		float snoutZoneMask = 1.0f - (float) WorldgenMath.smootherstep(-0.08, 0.36, zoneVal);
+		return 1.0f - landSnoutMask * snoutThinMask * snoutZoneMask;
+	}
+
+	static float computeSwellCrestSignal(int wx, int wz, long worldSeed) {
+		double swWarpX = WorldgenMath.fastSin(wx * 0.021 + wz * 0.017 + ((worldSeed >>> 4) & 255)) * 9.5
+				+ WorldgenMath.fastCos(wx * 0.013 - wz * 0.025 + ((worldSeed >>> 12) & 255)) * 6.5;
+		double swWarpZ = WorldgenMath.fastCos(wx * 0.019 - wz * 0.022 + ((worldSeed >>> 8) & 255)) * 9.5
+				+ WorldgenMath.fastSin(wx * 0.024 + wz * 0.014 + ((worldSeed >>> 16) & 255)) * 6.5;
+		double uwx = wx + swWarpX;
+		double uwz = wz + swWarpZ;
+		double broadSwell = WorldgenMath.fastSin(uwx * 0.052 + uwz * 0.039 + ((worldSeed >>> 2) & 255)) * 0.56
+				+ WorldgenMath.fastCos(uwx * 0.033 - uwz * 0.058 + ((worldSeed >>> 14) & 255)) * 0.44;
+		double mesoHump = WorldgenMath.fastSin(uwx * 0.105 - uwz * 0.088 + ((worldSeed >>> 20) & 255)) * 0.58
+				+ WorldgenMath.fastCos(uwx * 0.082 + uwz * 0.118 + ((worldSeed >>> 26) & 255)) * 0.42;
+		return (float) (broadSwell * 0.65 + mesoHump * 0.35);
+	}
+
+	static float computeGlacialRelief(int wx, int wz, long worldSeed, float ogiveWave, float strainVal, float swellMask) {
+		double swWarpX = WorldgenMath.fastSin(wx * 0.021 + wz * 0.017 + ((worldSeed >>> 4) & 255)) * 9.5
+				+ WorldgenMath.fastCos(wx * 0.013 - wz * 0.025 + ((worldSeed >>> 12) & 255)) * 6.5;
+		double swWarpZ = WorldgenMath.fastCos(wx * 0.019 - wz * 0.022 + ((worldSeed >>> 8) & 255)) * 9.5
+				+ WorldgenMath.fastSin(wx * 0.024 + wz * 0.014 + ((worldSeed >>> 16) & 255)) * 6.5;
+		double uwx = wx + swWarpX;
+		double uwz = wz + swWarpZ;
+		double broadSwell = WorldgenMath.fastSin(uwx * 0.052 + uwz * 0.039 + ((worldSeed >>> 2) & 255)) * 0.56
+				+ WorldgenMath.fastCos(uwx * 0.033 - uwz * 0.058 + ((worldSeed >>> 14) & 255)) * 0.44;
+		double mesoHump = WorldgenMath.fastSin(uwx * 0.105 - uwz * 0.088 + ((worldSeed >>> 20) & 255)) * 0.58
+				+ WorldgenMath.fastCos(uwx * 0.082 + uwz * 0.118 + ((worldSeed >>> 26) & 255)) * 0.42;
+		double swellEnv = 0.58 + 0.62 * (0.5 + 0.5 * WorldgenMath.fastSin(wx * 0.014 - wz * 0.011 + ((worldSeed >>> 7) & 255)));
+		double ogiveEnv = 0.45 + 0.55 * (0.5 + 0.5 * WorldgenMath.fastSin(wx * 0.019 + wz * 0.015 + ((worldSeed >>> 18) & 255)));
+		float ogiveUndul = ogiveWave * (float) ogiveEnv * (0.55f + strainVal * 0.55f);
+		return ((float) ((broadSwell * 1.75 + mesoHump * 0.78) * swellEnv) + ogiveUndul) * swellMask;
+	}
+
+	static float computeSnowPatch(int wx, int wz, long worldSeed) {
+		double spWarpX = WorldgenMath.fastSin(wx * 0.027 - wz * 0.021 + ((worldSeed >>> 17) & 255)) * 7.5;
+		double spWarpZ = WorldgenMath.fastCos(wx * 0.023 + wz * 0.029 + ((worldSeed >>> 25) & 255)) * 7.5;
+		return (float) (WorldgenMath.fastSin((wx + spWarpX) * 0.044 + (wz + spWarpZ) * 0.036 + ((worldSeed >>> 22) & 255)) * 0.14
+				+ WorldgenMath.fastCos((wx + spWarpX) * 0.024 - (wz + spWarpZ) * 0.031 + ((worldSeed >>> 28) & 255)) * 0.10
+				+ WorldgenMath.fastSin(wx * 0.092 - wz * 0.078 + ((worldSeed >>> 9) & 255)) * 0.05);
+	}
+
+	static float computeBareIceHummock(int wx, int wz, long worldSeed) {
+		double bWarpX = WorldgenMath.fastSin(wx * 0.041 - wz * 0.033 + ((worldSeed >>> 5) & 255)) * 4.5;
+		double bWarpZ = WorldgenMath.fastCos(wx * 0.037 + wz * 0.044 + ((worldSeed >>> 15) & 255)) * 4.5;
+		return (float) (WorldgenMath.fastSin((wx + bWarpX) * 0.125 + (wz + bWarpZ) * 0.095 + ((worldSeed >>> 6) & 255)) * 0.38
+				+ WorldgenMath.fastCos((wx + bWarpX) * 0.195 - (wz + bWarpZ) * 0.165 + ((worldSeed >>> 14) & 255)) * 0.24
+				+ WorldgenMath.fastSin(wx * 0.068 - wz * 0.082 + ((worldSeed >>> 24) & 255)) * 0.24);
 	}
 }

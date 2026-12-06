@@ -205,7 +205,18 @@ final class SiaMorphologyBuilder {
 				float elevSignal = WorldgenMath.clamp((myS - (yElaArr[idx] + 2.0f)) / 18.0f, -1.0f, 1.0f);
 				zoneFull[idx] = WorldgenMath.clamp(mbSignal * 0.65f + elevSignal * 0.35f, -1.0f, 1.0f);
 
-				float surfSlope = len * (0.5f * SiaGlacierConfig.INV_CELL_SIZE);
+				// Nie traktuj pionowej ściany klifu nad otwartym jeziorem jako nachylenia powierzchni lodowca
+				boolean openLakeE = ice[idx + 1] <= 0.0f && lakeW[idx + 1] != SiaGlacierConfig.UNSET_LAKE;
+				boolean openLakeW = ice[idx - 1] <= 0.0f && lakeW[idx - 1] != SiaGlacierConfig.UNSET_LAKE;
+				boolean openLakeS = ice[idx + gridW] <= 0.0f && lakeW[idx + gridW] != SiaGlacierConfig.UNSET_LAKE;
+				boolean openLakeN = ice[idx - gridW] <= 0.0f && lakeW[idx - gridW] != SiaGlacierConfig.UNSET_LAKE;
+				float dSdx = (openLakeE && openLakeW) ? 0.0f
+						: (openLakeE ? (myS - sW) * SiaGlacierConfig.INV_CELL_SIZE
+						: (openLakeW ? (sE - myS) * SiaGlacierConfig.INV_CELL_SIZE : (sE - sW) * (0.5f * SiaGlacierConfig.INV_CELL_SIZE)));
+				float dSdz = (openLakeS && openLakeN) ? 0.0f
+						: (openLakeS ? (myS - sN) * SiaGlacierConfig.INV_CELL_SIZE
+						: (openLakeN ? (sS - myS) * SiaGlacierConfig.INV_CELL_SIZE : (sS - sN) * (0.5f * SiaGlacierConfig.INV_CELL_SIZE)));
+				float surfSlope = WorldgenMath.fastHypot(dSdx, dSdz);
 				float bedConvexStep = Math.max(0.0f, bed[idx] - meanSmall[idx]);
 				strainFull[idx] = WorldgenMath.clamp((surfSlope - 0.14f) * 2.4f + bedConvexStep * 0.08f, 0.0f, 1.0f);
 

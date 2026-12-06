@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.0.1-Beta.11
+
+### Volumetric 3D Sculpted Calving Glacier Cliffs & Serac Geometry
+- Added `SiaCliffProfile3D` and upgraded `SiaCliffColumnEvaluator` + `SiaChunkPlacer` to replace flat 90° lake-terminating glacier fronts with sculpted, translation-invariant 3D calving walls while preserving grounded underwater keels (`waterLevel - 2` and below) and impounded-basin dam safety (`cliffDamSafety = 0.35f`):
+  - **Waterline thermal undercut grottos (`cliffUndercutDepth`, `cliffUndercutArchH`):** arches carved into the calving face at `waterLevel` (deeper inside concave bays, braced beneath forward buttresses).
+  - **Forward overhanging serac ribs & suspended cornices (`findForwardOverhangBottomY`, `isCliffOverhang`, `cliffOverhangReach`):** ≥3-block ice overhangs projecting out ahead of the 2D calving threshold above open water, cleanly paired with dark meltwater/brash collars below.
+  - **Macro bays, vertical columnar fissures & calving scars:** jagged asymmetric calving silhouettes (`computeCliffThreshold`, `ribFactor`), mid-wall calving benches (`isCliffBench`), serrated crown serac teeth (`rimSeracEnv`), vertical wall fissures (`vertFissure`), diagonal concave calving scars (`diagScar`), and inclined strata ledges (`strataLedge`).
+
+### Realistic Two-Mode Angular Ice Floes
+- Redesigned `IceFloeVoronoiSampler` (`evalAngularVoronoi`) from rounded oval plates into sharp, angular fractured polygons (`MACRO_CELL_SIZE = 18.5`, `MEDIUM_CELL_SIZE = 9.5`, `SMALL_CELL_SIZE = 4.6`, tight corner radii `0.042–0.050 * cellSize`), `1.16×` anisotropic drift elongation, `edgeChipBlocks` serrated seams, and separated `macroEdgeDist` in `FloePlateSample`.
+- Split `IceFloePhase` and `IceFloeBlockPlacer` into three distinct surface water regimes:
+  - **Glacier Proglacial Lagoons (`Biomes.COLD_OCEAN`):** coherent `plumeField` drift plumes and dark open meltwater lanes (`applyGlacierLagoonColumn` paired with plume-weighted `SiaProglacialEvaluator` seeding), wet translucent `ICE`/`PACKED_ICE` brash collars, tilted/stepped `PACKED_ICE` + `BLUE_ICE` calving slabs (`+0..+2` blocks), sparse patchy windblown snow/firn (`44%+` bare sculpted glacial ice), compact `1–3`-block submerged hulls (`placeCompactSubmergedHull`), and submerged `BLUE_ICE`/`ICE` shelf collars (`placeSubmergedGlacialShelf`).
+  - **Non-Glacier Frozen Lakes (`FROZEN_OCEAN` & alpine/taiga lakes):** continuous flat fractured `ICE` sheet (`applyFrozenLakeColumn`, `placeFrozenLakePan`) cut by jagged open-water thermal leads and thaw polynyas, frosted `PACKED_ICE`/`BLUE_ICE` pressure seams, subtle frozen air-bubble frost streaks, sweeping directional `SNOW[1..4]` winddrifts on `BLUE_ICE` (satisfying `SnowLayerBlock.canSurvive`), and zero hanging underwater icicle needles.
+  - **Frozen Rivers (`Biomes.FROZEN_RIVER`):** clean angular river ice pans (`applyFrozenRiverColumn`, `placeRiverIcePan`) preserving open mid-channel flow alongside `subtleLakeShore` shoreline blending (`placeShallowShoreBlend`).
+
+### Lake Height Tile Caching & Multi-Core Worldgen Acceleration
+- Added `LakeHeightTileCache` (`CACHE` up to `4,096` `32×32`-cell tiles, single-flight `IN_FLIGHT` deduplication, multi-core `ParallelRowExecutor` batch pre-warming via `ensureTiles` and `ensureTilesForGrids`) with zero-cost bidirectional `8×8`-cell tile sharing between `LakeHeightTileCache` and `SiaTerrainTileCache`.
+- Parallelized `LakeWaterworksCache` uncached `3×3` neighbor grid warm-ups & Priority-Flood basin discovery, `LakeCandidateScanner` tile pre-warming, and `PetaRegionSolver` / `MegaRegionSolver` row-striped 2D prelim height and `CryoRegime` classification via `ParallelRowExecutor`, eliminating chunk-worker stalls during lake generation and initial world loading.
+
+## 0.0.1-Beta.10.1
+
+### Seamless Glacier Snow-to-Ice Transitions & Calving Rim Alignment
+- Extended Stage 2 snow smoothing in `SiaSnowSurfaceGrid` / `SiaSnowPostSmoother` to a `28×28` (`M = 6`) grid so `16×16` chunk borders remain 100% seamless while projecting a `2–3`-block tapered `SNOW[1..7]` apron (`dSq <= 10`) onto bare glacier ice (clamped strictly to `[iceH, iceH + 0.875 * distFade]`, upgrading underlying `Blocks.ICE` to `PACKED_ICE` so snow layers survive, and excluding sheer/thrust cliffs, crevasses, melt channels, icefalls, and moraine streaks).
+- Raised glacier snow-cap baselines so snow surfaces remain `>= Math.floor(topYFloat)` along bare-ice edges (`minAdjacentBareIceFloor`), preventing border snow blocks from dipping below adjacent exposed ice while preserving clean `1..7`-layer runoff ramps.
+- Fixed `1×1` border holes in `SiaIceLayerPostSmoother` by populating `hasSnowAbove` inside the `!inCenter` analytic halo and preventing exposed bare-ice smoothing passes from pulling down toward lower snow-buried ice cores (`!hasSnowAbove[idx] && hasSnowAbove[nIdx]`).
+- Unified Case A (`SiaCliffColumnEvaluator`) and Case C (`SiaColumnEvaluator`) snow-cover, relief, ogive, and bare-ice hummock formulas (sharing `computeGlacialRelief`, `computeSwellCrestSignal`, `computeSnowPatch`, `computeBareIceHummock`, and `computeSnoutSnowFade`), fixed `cliffReliefRamp` zeroing at the Case A/Case C seam, and switched `SiaMorphologyBuilder` `surfSlope` to one-sided differences along open calving drops so 8-block cell seams no longer appear behind calving cliffs.
+
+### GlacierWorks World Loading Progress Overlay
+- Added live SIA glacier generation progress tracking (`SiaGlacierField.calculatingGlacierworks` and `SiaGlacierField.currentGlacierworksStatus`) updated across solver stages in `SiaGlacierSolver` (*Screening alpine peaks...*, *Sampling alpine terrain...*, *Computing glacier mass balance...*, *Solving SIA ice flow...*, *Sculpting calving cliffs & ice-dammed lakes...*, *Building glacier morphology & 3D hydrology...*).
+- Updated `LevelLoadingScreenMixin` to display `Calculating GlacierWorks [<N> tasks]: <status>` in icy blue (`-5570561`) directly beneath `Calculating waterworks` during world generation/loading.
+
 ## 0.0.1-Beta.10
 
 ### Modular Configuration System & Scale Preset Auto-Detection
@@ -103,3 +134,55 @@
 - Expanded lake bed surface conversion to handle `podzol`, `coarse_dirt`, `rooted_dirt`, `mycelium`, `moss_block`, `pale_moss_block`, `mud`, `sand`, `red_sand`, `gravel`, and `clay` while keeping natural rock formations and badlands terracotta bands intact.
 - Preserved swamp biome water tint inside swamp/mangrove swamp lakes and matched sub-bed floor seals (`sandstone` in deserts, `terracotta` in badlands, `deepslate` below `Y=0`).
 - Tailored aquatic flora density (lily pads and seagrass) per biome theme.
+
+## 0.0.1-Alpha.7
+
+### New Watershed Priority-Flood Lake Engine
+- Replaced the chunk-local SDF lake prototypes from Alpha 6 with a **100% deterministic, regional 4-connected Watershed Priority-Flood lake engine** (`AlpineTarnFeature`): discovers natural valley basins directly from terrain density topography, merges sub-basins up to the lowest topographic spillover saddle (`spillY`), and eliminates circular/chunk-clipped silhouettes.
+- Built a multi-stage basin pipeline: coarse `66×66` regional terrain sampling, steepest-descent convergence to valley minima, `4`-connected Priority-Flood expansion (preventing diagonal leaks across narrow ridges), spillover saddle extraction, bilinear water-contour interpolation, and **`3×3` cross-grid deduplication** (`RAW_GRID_CACHE` / `RESOLVED_GRID_CACHE` with deterministic priority ranking) so massive cross-region valley lakes place seamlessly across grid boundaries.
+- Added watertight lake sculpting & surface adaptation: gentle interior deepening of shallow alpine/meadow basins without breaking natural shores, `1–2`-block shoreline interpolation patching, sub-bed cave floor sealing (`2–4` blocks beneath lakebeds), overhanging snow/powder-snow clearing above waterlines, `tarn_marker` (`alpine_tarn` POI) registration, water-biome assignment (`FROZEN_OCEAN` / `OCEAN` / `LUKEWARM_OCEAN`), and elevation-aware surface freezing with organic shoreline ice shelves.
+- Added deterministic early structure protection (`LakeStructureGuard` via `StructureMixin`, `StructureCheckMixin`, and `JigsawPlacerMixin`) querying cached lake grids during `STRUCTURE_STARTS` and `/locate` so villages and surface structures do not spawn flooded inside lakes.
+
+### Biome Ecology, Lithosphere Scale & 3D Solid-Rim Validation
+- **Biome-Aware Lake Ecology:** Lakes now adapt their density, size range, depth, and spacing to the biome (e.g. dotted smaller lakes in Taigas, deep glacial lakes in Alpine peaks without shallow snow puddles, classic spaced lakes in Forests/Plains, and rare deep canyon reservoirs in Badlands/Deserts) using a regional lake budget (`TAIGA`, `WETLAND_JUNGLE`, `ALPINE`, `TEMPERATE`, `TUNDRA`, `ARID`).
+- **Auto-Detected Lithosphere Preset:** Automatically switches to a mega-valley flood-fill scale (`1024×1024` regions, `8×8` cells, up to `~307k` blocks² per lake and `160`-block depth) when Lithosphere (mod or datapack) is present, while keeping a dedicated Vanilla preset (`512×512` regions, `4×4` cells, up to `~41.6k` blocks²).
+- **3D Solid-Rim Validation Improvements:** Probes enclosing basin rims in 3D down to basin depths to reject hollow sinkholes and cave overhangs, with better proportional cave tolerance for massive valley basins (`>= 80` cells) while still filtering leaky formations.
+
+### C2ME DFC Compatibility, Performance & Loading Progress
+- **C2ME DFC Compatibility & Massive Performance Fix:** Fixed density-function cache incompatibility with `c2me-opts-dfc` by attaching Minecraft's `NoiseChunk$Cache2D` directly to compiled density graphs — eliminating world-load hangs and computing full `1024×1024` Lithosphere regions in `~0.5–1.0s` alongside lock-free `FastHeightSampler` caching and single-flight `CompletableFuture` grid deduplication.
+- Added live `Calculating waterworks [<N> tasks]` progress reporting on the world loading screen (`LevelLoadingScreenMixin`).
+
+### Platform
+- Updated Fabric Loader requirement to `>=0.20.1` (Minecraft `26.2` / Java `25`).
+
+## 0.0.1-Alpha.6
+
+### Modular Hydrology, Cascades & Multi-Lobe Tarns
+- Refactored the monolithic Alpha 5 `AlpineTarnFeature` into dedicated modules (`OutflowWorldGen`, `AlpineTarnLocator`, `AlpineTarnBuilder`, `LakeCacheKey`, `LakeCenterData`) backed by `HydrologySim`, `SDFUtils` (`smoothstep`, `sdfCircle`, `smin`, `sdfMeanderingRiver`), and `NoiseCache` (`Outflow-LakeGrid-Worker` thread pool, neighbor grid prefetching via `AlpineTarnLocator.prefetchNeighbors`, and a `65,536`-entry `HEIGHT_CACHE`).
+- Added 3-phase gravitational drop descent (`16 → 8 → 4` blocks), proportional harmonic domain warping, `SDFUtils.smin` paternoster/multi-lobe lake merging, moraine rim sealing, 4-zone bathymetry (`SAND` → `GRAVEL`/`CLAY` → `CLAY`/`STONE` → `STONE`/`DEEPSLATE`), `6`-block cave floor sealing, aquatic flora, and cold shoreline freezing.
+- Added `WaterfallFeature` cascades (`SINGLE_COLUMN`, `DOUBLE_CASCADE`, `WIDE_CURTAIN`) with mossy cobblestone plunge pools anchored to `LakeCenterData.spillwayPos`.
+- Added volcanic caldera (`CalderaFeature`, `CalderaLocator`, `CalderaBuilder`) and mountain glacier lake (`GlacierLakeFeature`) prototypes to the codebase.
+
+### 3D Cliff Overhangs, Ice Floe Tuning & Cubic Sub-Chunk Foundation
+- Upgraded `CliffFacePhase` to an `18×18` 1-block neighbor-margin Euclidean height gradient with stratified cliff rock (`stone`, `andesite`, `tuff`, `deepslate` below `Y=0`) and 3D vertical wall overhang stripping (`isExposedOnVerticalWall`).
+- Tuned `IceFloePhase` fracture spacing (`CRACK_WIDTH = 0.18`, `SHORE_MARGIN = 2`) and broadened `OutflowWorldGen` feature placement across the Overworld (`BiomeSelectors.foundInOverworld()`).
+- Added the `cubic` 3D sub-chunk foundation (`CubePos`, `CubeAccess`, `ChunkSectionCubeAdapter`, `ProtoCube`, `Cube`, `SurfaceSection`) with `NoiseBasedChunkGeneratorMixin`, `LevelChunkSectionMixin`, and `CarvingContextMixin` to flag surface chunk sections for deeper basins.
+- Upgraded `LevelLoadingScreenMixin` to an animated RGB `Alpine Tarns Waterworks [<N> tasks]` + status line overlay.
+
+### Platform
+- Built for **Minecraft 26.2**, **Fabric Loader `>=0.19.3`**, **Fabric API `0.154.2+26.2`**, and **Java 25** (with updated `data/outflow/worldgen/` feature definitions).
+
+## 0.0.1-Alpha.5
+
+### Altitude-Unlocked Alpine Tarns
+- Introduced the first regional `512×512` grid alpine lake generator (`AlpineTarnFeature`, `LakeCenterData`, `LakeCacheKey`, Guava `LAKE_CACHE`), unlocking lake generation at any mountain altitude (breaking Minecraft's hardcoded `Y=63` limit).
+- Used radial raycasting (`radiusProfile`), smooth bathymetry depth shaping, and `OCEAN` / `FROZEN_OCEAN` biome injection paired with custom `outflow:alpine_tarn` biome, `TARN_MARKER` block, and `#minecraft:islake` POI (`outflow:alpine_tarn`) registrations.
+
+### Steep Rock Cliffs, Worley Ice Floes & Spring Cleanup
+- Implemented the built-in steep surface rule fix (`MC-258859`) via `SteepSlopeMixin` (`STEEP_THRESHOLD = 4`, `LazyXZConditionAccessor`) alongside `CliffFaceFeature` / `CliffFacePhase` (`STRIP_DEPTH = 8`) to strip soft topsoil on steep terrain and expose bare stone cliffs instead of dirt stairs.
+- Added `IceFloeFeature` / `IceFloePhase` generating polygonal Worley cellular ice floes (`CELL_SIZE = 6`, `CRACK_WIDTH = 0.16`, `SHORE_MARGIN = 3`) over frozen water surfaces.
+- Removed vanilla `minecraft:spring_water` springs (`FLUID_SPRINGS`) in mountain biomes via Fabric `BiomeModifications` in `Outflow`.
+
+### Client Loading Progress & Platform
+- Added `calculatingWaterworks` / `currentWaterworksStatus` tracking (*Scanning regional topography...*, *Simulating fluid raycasts...*, *Validating basin constraints...*) rendered on `LevelLoadingScreen` via `LevelLoadingScreenMixin`.
+- Built for **Minecraft 26.2**, **Fabric Loader `>=0.19.3`**, **Fabric API**, and **Java 25**.

@@ -1,7 +1,6 @@
 package com.k8bus.outflow.worldgen.lake;
 
 import com.k8bus.outflow.worldgen.feature.FastHeightSampler;
-import com.k8bus.outflow.worldgen.glacier.sia.SiaTerrainTileCache;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.util.RandomSource;
@@ -11,9 +10,9 @@ import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 
 /**
- * Etap 1 wykrywania jezior: równoległe próbkowanie zgrubnej siatki wysokości (66x66) z wykorzystaniem
- * współdzielonego cache'u kafelków {@link SiaTerrainTileCache}, wyszukiwanie lokalnych minimów
- * terenu oraz losowe uzupełnianie puli kandydatów (w tym wysokogórskich cyrków >= Y=98).
+ * Etap 1 wykrywania jezior: równoległe wygrzewanie kafelków wysokości {@link LakeHeightTileCache} (32x32 komórki),
+ * zgrubne skanowanie siatki (66x66), wyszukiwanie lokalnych minimów z pominięciem wnętrz płaskich równin
+ * oraz losowe uzupełnianie puli kandydatów (w tym wysokogórskich cyrków >= Y=98).
  */
 final class LakeCandidateScanner {
 	private LakeCandidateScanner() {
@@ -47,51 +46,22 @@ final class LakeCandidateScanner {
 		int[][] heightGrid = new int[padded][padded];
 
 		if (chunkGenerator instanceof NoiseBasedChunkGenerator) {
-			// Równoległe próbkowanie 66x66 wierszy z bezkosztowym odczytem kafelków SiaTerrainTileCache (100% bit-exact)
-			final int tileShift = SiaTerrainTileCache.TILE_CELLS_SHIFT + SiaTerrainTileCache.CELL_SHIFT;
-			SiaTerrainTileCache.runParallelRows(padded, i -> {
-				FastHeightSampler rowSampler = FastHeightSampler.forCurrentThread(chunkGenerator, heightAccessor, randomState);
-				int cx = gridCellOriginX + (i - 1) * stepCells;
-				int wx = cx << cellShift;
-				int tx = wx >> tileShift;
-				int lx = (wx >> SiaTerrainTileCache.CELL_SHIFT) & SiaTerrainTileCache.TILE_CELL_MASK;
-				boolean alignedX = (wx & 7) == 0;
-				int[] col = heightGrid[i];
-				int cachedTz = Integer.MIN_VALUE;
-				short[] cachedHeights = null;
-				for (int j = 0; j < padded; j++) {
-					int cz = gridCellOriginZ + (j - 1) * stepCells;
-					int wz = cz << cellShift;
-					if (alignedX && (wz & 7) == 0) {
-						int tz = wz >> tileShift;
-						if (tz != cachedTz) {
-							cachedHeights = SiaTerrainTileCache.tryGetCachedTileHeights(worldSeed, seaLevel, tx, tz);
-							cachedTz = tz;
-						}
-						if (cachedHeights != null) {
-							int lz = (wz >> SiaTerrainTileCache.CELL_SHIFT) & SiaTerrainTileCache.TILE_CELL_MASK;
-							col[j] = cachedHeights[(lz << SiaTerrainTileCache.TILE_CELLS_SHIFT) | lx];
-							continue;
-						}
-					}
-					col[j] = rowSampler.sampleHeight(wx, wz);
-				}
-			});
-			for (int i = 0; i < padded; i++) {
-				int cx = gridCellOriginX + (i - 1) * stepCells;
-				int[] col = heightGrid[i];
-				for (int j = 0; j < padded; j++) {
-					int cz = gridCellOriginZ + (j - 1) * stepCells;
-					heightCache.putKnownHeight(cx, cz, col[j]);
-				}
-			}
-		} else {
-			for (int i = 0; i < padded; i++) {
-				int cx = gridCellOriginX + (i - 1) * stepCells;
-				for (int j = 0; j < padded; j++) {
-					int cz = gridCellOriginZ + (j - 1) * stepCells;
-					heightGrid[i][j] = heightCache.getCellHeight(cx, cz, heightSampler);
-				}
+			// Wstępne wygrzanie rdzeniowych kafelków 32x32 tej siatki (natychmiastowy no-op, jeśli LakeWaterworksCache już wygrzał sąsiedztwo 3x3)
+			int tileX0 = gridCellOriginX >> LakeHeightTileCache.TILE_CELLS_SHIFT;
+			int tileZ0 = gridCellOriginZ >> LakeHeightTileCache.TILE_CELLS_SHIFT;
+			int tilesAxis = Math.max(1, gridCells >> LakeHeightTileCache.TILE_CELLS_SHIFT);
+			LakeHeightTileCache.ensureTiles(
+					heightAccessor, chunkGenerator, randomState, worldSeed, cellShift, seaLevel,
+					tileX0, tileZ0, tileX0 + tilesAxis - 1, tileZ0 + tilesAxis - 1
+			);
+		}
+
+		for (int i = 0; i < padded; i++) {
+			int cx = gridCellOriginX + (i - 1) * stepCells;
+			int[] col = heightGrid[i];
+			for (int j = 0; j < padded; j++) {
+				int cz = gridCellOriginZ + (j - 1) * stepCells;
+				col[j] = heightCache.getCellHeight(cx, cz, heightSampler);
 			}
 		}
 
@@ -99,14 +69,17 @@ final class LakeCandidateScanner {
 		for (int i = 1; i <= samples; i++) {
 			for (int j = 1; j <= samples; j++) {
 				int h = heightGrid[i][j];
-				if (h > 63 && h <= maxLakeY
-						&& h <= heightGrid[i - 1][j]
-						&& h <= heightGrid[i + 1][j]
-						&& h <= heightGrid[i][j - 1]
-						&& h <= heightGrid[i][j + 1]) {
-					int cx = gridCellOriginX + (i - 1) * stepCells;
-					int cz = gridCellOriginZ + (j - 1) * stepCells;
-					candidates.add(new int[]{cx, cz, h});
+				if (h > 63 && h <= maxLakeY) {
+					int hL = heightGrid[i - 1][j];
+					int hR = heightGrid[i + 1][j];
+					int hU = heightGrid[i][j - 1];
+					int hD = heightGrid[i][j + 1];
+					if (h <= hL && h <= hR && h <= hU && h <= hD
+							&& !(h == hL && h == hR && h == hU && h == hD)) {
+						int cx = gridCellOriginX + (i - 1) * stepCells;
+						int cz = gridCellOriginZ + (j - 1) * stepCells;
+						candidates.add(new int[]{cx, cz, h});
+					}
 				}
 			}
 		}
