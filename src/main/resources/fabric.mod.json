@@ -8,10 +8,10 @@
 		"K8bus"
 	],
 	"contact": {
-		"homepage": "https://fabricmc.net/",
-		"sources": "https://github.com/FabricMC/fabric-example-mod"
+		"homepage": "https://github.com/K8bus/outflow-0.0.1-Alpha.6",
+		"sources": "https://github.com/K8bus/outflow-0.0.1-Alpha.6"
 	},
-	"license": "CC0-1.0",
+	"license": "All Rights Reserved",
 	"icon": "assets/outflow/icon.png",
 	"environment": "*",
 	"accessWidener": "outflow.accesswidener",
