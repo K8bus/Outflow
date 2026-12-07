@@ -3,3 +3,8 @@
 /.vscode
 /bin
 /build
+/run
+*.log
+*.hprof
+.DS_Store
+Thumbs.db

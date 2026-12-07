@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.0
+
+### Angular Ice Floes, Icebergs & Frozen Water Regimes
+- Refined `IceFloeVoronoiSampler`, `IceFloePhase`, and `IceFloeBlockPlacer` to widen open-water channels (`edgeDist >= 0.098` in proglacial lagoons, winding `leadBand` thermal leads on frozen lakes, and clean mid-channel flow on frozen rivers), eliminating `1×1` slivers and concentric stepped "pyramid" slabs in favor of flat and single-step tilted `PACKED_ICE`/`BLUE_ICE` floes with compact `1–2` block underwater hulls and sparser windblown snow (~62% bare ice).
+- Refined `SiaIcebergSampler`, `SiaProglacialEvaluator`, and `SiaChunkPlacer` for asymmetric, weathered calved icebergs and growlers with wind-drifted snow caps.
+
+### Organic Shoreline Ice-Shove Ridges (`ICE_SHOVE_PLAINS`)
+- Overhauled `BasinGlacierColumnEvaluator`, `BasinGlacierPlacer`, and `BasinGlacierBlockPalette` to replace faceted Voronoi polygon blocks with continuous, curved shoreline pressure ridges and hummocks (`6.5–15` block shore band, `BLUE_ICE` veins and fracture seams, `1/8`-block `SNOW` layer caps, and `1–3` block underwater keels).
+
+### Modded Overworld Biome Support & Lake Discovery Fixes
+- Expanded Overworld feature injection (`ALPINE_TARN_PLACED`, `CLIFF_FACE_PLACED`, `ICE_FLOE_PLACED`) in `Outflow` from `BiomeSelectors.foundInOverworld()` to also include `BiomeTags.IS_OVERWORLD` and `ConventionalBiomeTags.IS_OVERWORLD`, paired with explicit `Level.OVERWORLD` dimension guards in `AlpineTarnFeature`, `CliffFaceFeature`, and `IceFloeFeature` — fixing chunk-cut lakes and missing features in late-injected modded biomes (e.g. **Nature's Spirit** / **Lithostitched** / **TerraBlender**).
+- Fixed flat valley-floor minimum scanning and shallow flat-bottom basin abort checks in `LakeCandidateScanner` and `LakeBasinDiscovery`.
+
+### Multi-Version Branches (`26.3`, `26.1.2`, `1.21.1`, `26.4-rc-1`)
+- Ported `0.1.0` to **Minecraft `26.1.2`**, **Minecraft `1.21.1`**, and **Minecraft `26.4-rc-1`** alongside `26.3` (`main`), including thread-local `FastHeightSampler` optimizations, `CachingBiomeResolver`, and **C2ME DFC** uncompiled `NoiseRouter` AST wiring via `RandomStateMixin` on `26.1.2`.
+
 ## 0.0.1-Beta.11
 
 ### Volumetric 3D Sculpted Calving Glacier Cliffs & Serac Geometry
