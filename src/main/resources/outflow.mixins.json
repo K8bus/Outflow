@@ -8,7 +8,8 @@
 		"LazyXZConditionAccessor",
 		"StructureMixin",
 		"StructureCheckMixin",
-		"JigsawPlacerMixin"
+		"JigsawPlacerMixin",
+		"RandomStateMixin"
 	],
 	"client": [
 		"LevelLoadingScreenMixin"

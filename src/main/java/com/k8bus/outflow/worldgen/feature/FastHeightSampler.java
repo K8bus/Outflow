@@ -2,9 +2,11 @@ package com.k8bus.outflow.worldgen.feature;
 
 import java.lang.ref.WeakReference;
 import java.util.Arrays;
+import net.minecraft.util.KeyDispatchDataCodec;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.DensityFunction;
+import net.minecraft.world.level.levelgen.DensityFunctions;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
@@ -22,8 +24,8 @@ import net.minecraft.world.level.levelgen.RandomState;
  * <ol>
  *   <li>Korzysta bezpośrednio ze związanych instancji {@link DensityFunction} z {@link RandomState#router()}
  *       oraz wielokrotnego użytku kontekstu {@link MutableFunctionContext} (zero alokacji na zapytanie).</li>
- *   <li>Wykorzystuje {@code NoiseRouter#preliminarySurfaceLevel} jako szybki estymator 2D do pomijania oceanów
- *       i wyznaczania bezpiecznego pułapu startowego ponad poszarpanymi szczytami.</li>
+ *   <li>Zastępuje liniowe skanowanie {@code FindTopSurface} o dużym zakresie pionowym (np. Lithosphere {@code 640..-64})
+ *       wyszukiwaniem binarnym oraz lokalnym buforowaniem węzłów {@code Cache2D}/{@code FlatCache}/{@code CacheOnce}.</li>
  *   <li>Wykonuje ciasne sondowanie w dół oraz wyszukiwanie binarne bezpośrednio na {@code finalDensity}.</li>
  * </ol>
  */
@@ -32,9 +34,13 @@ public final class FastHeightSampler {
 	private static final int DEFAULT_CELL_WIDTH = 4;
 	/** Domyślna wysokość komórki siatki szumu w pionie (w blokach). */
 	private static final int DEFAULT_CELL_HEIGHT = 8;
+	/** Tryby wyznaczania wstępnej wysokości 2D. */
+	private static final int PRELIM_MODE_DIRECT = 0;
+	private static final int PRELIM_MODE_FTS_BINARY = 1;
+	private static final int PRELIM_MODE_DEPTH_BINARY = 2;
 	/** Pamięć podręczna próbnika przypisana do bieżącego wątku. */
 	private static final ThreadLocal<CachedSampler> THREAD_CACHE = new ThreadLocal<>();
-	/** Rozmiar bezblokadowej pamięci podręcznej 3D (potęga dwójki, 16384 wpisy ≈ 160 KB na wątek roboczy). */
+	/** Rozmiar bezblokadowej pamięci podręcznej 2D/3D (potęga dwójki, 16384 wpisy ≈ 160 KB na wątek roboczy). */
 	private static final int HEIGHT_CACHE_SIZE = 1 << 14;
 	private static final int HEIGHT_CACHE_MASK = HEIGHT_CACHE_SIZE - 1;
 	private static final long EMPTY_KEY = Long.MIN_VALUE;
@@ -47,8 +53,14 @@ public final class FastHeightSampler {
 	private final RandomState fallbackRandomState;
 	/** Flaga określająca, czy aktywna jest szybka ścieżka oparta na funkcjach gęstości szumu. */
 	private final boolean useFastNoise;
-	/** Funkcja gęstości 2D wstępnej wysokości powierzchni terenu. */
+	/** Funkcja gęstości używana do wstępnej wysokości (FindTopSurface, jej wewnętrzna gęstość lub depth). */
 	private final DensityFunction prelimDensity;
+	/** Tryb obliczania wstępnej wysokości ({@link #PRELIM_MODE_DIRECT}, {@link #PRELIM_MODE_FTS_BINARY}, {@link #PRELIM_MODE_DEPTH_BINARY}). */
+	private final int prelimMode;
+	private final int prelimLower;
+	private final int prelimTopY;
+	private final int prelimStep;
+	private final int prelimSteps;
 	/** Funkcja gęstości 3D końcowej gęstości terenu ({@code finalDensity}). */
 	private final DensityFunction finalDensity;
 	/** Wielokrotnego użytku kontekst jednopunktowy (bezpieczny wyłącznie dla bieżącego wątku). */
@@ -61,6 +73,9 @@ public final class FastHeightSampler {
 	private final int cellWidth;
 	/** Pionowy krok komórki używany podczas sondowania terenu w dół. */
 	private final int cellHeight;
+	/** Bezblokadowa pamięć podręczna wstępnych wysokości 2D (wyłącznie dla bieżącego wątku!). */
+	private final long[] prelimCacheKeys;
+	private final short[] prelimCacheVals;
 	/** Bezblokadowa pamięć podręczna dokładnych wysokości 3D (wyłącznie dla bieżącego wątku!). */
 	private final long[] heightCacheKeys;
 	private final short[] heightCacheVals;
@@ -74,6 +89,11 @@ public final class FastHeightSampler {
 			RandomState fallbackRandomState,
 			boolean useFastNoise,
 			DensityFunction prelimDensity,
+			int prelimMode,
+			int prelimLower,
+			int prelimTopY,
+			int prelimStep,
+			int prelimSteps,
 			DensityFunction finalDensity,
 			int maxY,
 			int seaLevel,
@@ -85,6 +105,11 @@ public final class FastHeightSampler {
 		this.fallbackRandomState = fallbackRandomState;
 		this.useFastNoise = useFastNoise;
 		this.prelimDensity = prelimDensity;
+		this.prelimMode = prelimMode;
+		this.prelimLower = prelimLower;
+		this.prelimTopY = prelimTopY;
+		this.prelimStep = prelimStep;
+		this.prelimSteps = prelimSteps;
 		this.finalDensity = finalDensity;
 		this.maxY = maxY;
 		this.seaLevel = seaLevel;
@@ -92,11 +117,16 @@ public final class FastHeightSampler {
 		this.cellHeight = cellHeight;
 		if (useFastNoise) {
 			this.pointCtx = new MutableFunctionContext();
+			this.prelimCacheKeys = new long[HEIGHT_CACHE_SIZE];
+			Arrays.fill(this.prelimCacheKeys, EMPTY_KEY);
+			this.prelimCacheVals = new short[HEIGHT_CACHE_SIZE];
 			this.heightCacheKeys = new long[HEIGHT_CACHE_SIZE];
 			Arrays.fill(this.heightCacheKeys, EMPTY_KEY);
 			this.heightCacheVals = new short[HEIGHT_CACHE_SIZE];
 		} else {
 			this.pointCtx = null;
+			this.prelimCacheKeys = null;
+			this.prelimCacheVals = null;
 			this.heightCacheKeys = null;
 			this.heightCacheVals = null;
 		}
@@ -115,7 +145,11 @@ public final class FastHeightSampler {
 	) {
 		// Ścieżka awaryjna dla niestandardowych generatorów nieopartych na szumie
 		if (!(chunkGenerator instanceof NoiseBasedChunkGenerator noiseGen)) {
-			return new FastHeightSampler(chunkGenerator, level, randomState, false, null, null, level.getMaxY(), chunkGenerator.getSeaLevel(), 1, 1);
+			return new FastHeightSampler(
+					chunkGenerator, level, randomState, false,
+					null, PRELIM_MODE_DIRECT, 0, 0, 1, 0,
+					null, level.getMaxY(), chunkGenerator.getSeaLevel(), 1, 1
+			);
 		}
 
 		// Odczyt ograniczonego zakresu wysokości oraz parametrów siatki szumu
@@ -140,8 +174,70 @@ public final class FastHeightSampler {
 
 		// Odczyt wstępnej wysokości powierzchni oraz końcowej gęstości ze związanego NoiseRoutera w RandomState
 		NoiseRouter router = randomState.router();
-		DensityFunction prelimDensity = router.preliminarySurfaceLevel();
-		DensityFunction finalDensity = router.finalDensity();
+		DensityFunction wiredPrelim = router.preliminarySurfaceLevel();
+		DensityFunction capturedPrelim = ((Object) randomState instanceof OutflowRandomStateAccess access)
+				? access.outflow$getUncompiledPrelimSurface()
+				: null;
+
+		DensityFunction chosenPrelim = wiredPrelim;
+		int prelimMode = PRELIM_MODE_DIRECT;
+		int prelimLower = minY;
+		int prelimTopY = maxY;
+		int prelimStep = cellHeight;
+		int prelimSteps = 0;
+
+		DensityFunctions.FindTopSurface fts = findTopSurface(wiredPrelim);
+		if (fts == null && capturedPrelim != null) {
+			fts = findTopSurface(capturedPrelim);
+		}
+
+		if (fts != null) {
+			DensityFunction unwrappedUpper = unwrapMarkersAndHolders(fts.upperBound());
+			if (unwrappedUpper instanceof DensityFunctions.Constant upperConst) {
+				int step = Math.max(1, fts.cellHeight());
+				int lower = fts.lowerBound();
+				int topY = Math.floorDiv((int) Math.floor(upperConst.value()), step) * step;
+				int steps = topY > lower ? (topY - lower) / step : 0;
+				if (steps > 16) {
+					// Lithosphere (np. overlay_1.21.9: 640..-64 krok 8 = 88 iteracji): wyszukiwanie binarne + cache 2D
+					chosenPrelim = wrapColumnCaches(fts.density());
+					prelimMode = PRELIM_MODE_FTS_BINARY;
+					prelimLower = lower;
+					prelimTopY = topY;
+					prelimStep = step;
+					prelimSteps = steps;
+				} else {
+					chosenPrelim = wrapColumnCaches(fts);
+				}
+			} else {
+				chosenPrelim = wrapColumnCaches(fts);
+			}
+		} else {
+			// Fallback dla przypadków, gdy C2ME DFC skompilował FindTopSurface zanim RandomStateMixin go przechwycił
+			DensityFunctions.FindTopSurface rawFts = findTopSurface(generatorSettings.noiseRouter().preliminarySurfaceLevel());
+			if (rawFts != null && unwrapMarkersAndHolders(rawFts.upperBound()) instanceof DensityFunctions.Constant upperConst) {
+				int step = Math.max(1, rawFts.cellHeight());
+				int lower = rawFts.lowerBound();
+				int topY = Math.floorDiv((int) Math.floor(upperConst.value()), step) * step;
+				int steps = topY > lower ? (topY - lower) / step : 0;
+				if (steps > 16) {
+					DensityFunction depthFn = wrapColumnCaches(router.depth());
+					MutableFunctionContext probe = new MutableFunctionContext();
+					double dLow = depthFn.compute(probe.set(0, Math.max(minY, -40), 0));
+					double dHigh = depthFn.compute(probe.set(0, Math.min(maxY, topY), 0));
+					if (dLow > dHigh) {
+						chosenPrelim = depthFn;
+						prelimMode = PRELIM_MODE_DEPTH_BINARY;
+						prelimLower = lower;
+						prelimTopY = topY;
+						prelimStep = step;
+						prelimSteps = steps;
+					}
+				}
+			}
+		}
+
+		DensityFunction finalDensity = wrapColumnCaches(router.finalDensity());
 
 		// Nie przetrzymuj silnych referencji do ChunkGenerator/LevelHeightAccessor/RandomState w ThreadLocal
 		FastHeightSampler sampler = new FastHeightSampler(
@@ -149,7 +245,12 @@ public final class FastHeightSampler {
 				null,
 				null,
 				true,
-				prelimDensity,
+				chosenPrelim,
+				prelimMode,
+				prelimLower,
+				prelimTopY,
+				prelimStep,
+				prelimSteps,
 				finalDensity,
 				maxY,
 				seaLevel,
@@ -200,14 +301,64 @@ public final class FastHeightSampler {
 
 	/**
 	 * Ultraszybki estymator 2D wstępnej wysokości powierzchni (bez 3D raymarchingu gęstości).
-	 * Idealny do zgrubnej analizy hydrologii makroregionów i masywów lodowcowych.
+	 * Korzysta z buforowania w obrębie wątku oraz wyszukiwania binarnego dla dużych zakresów {@code FindTopSurface}.
 	 */
 	public int samplePrelimHeight(int qx, int qz) {
 		if (!useFastNoise) {
 			return fallbackGenerator.getBaseHeight(qx, qz, Heightmap.Types.WORLD_SURFACE_WG, fallbackLevel, fallbackRandomState);
 		}
-		int prelim = (int) prelimDensity.compute(pointCtx.set(qx, 0, qz));
-		return Math.min(maxY, prelim);
+		long key = (((long) qx) << 32) | (qz & 0xFFFFFFFFL);
+		long mix = key ^ (key >>> 33);
+		mix *= 0xff51afd7ed558ccdL;
+		mix ^= (mix >>> 33);
+		int slot = ((int) mix) & HEIGHT_CACHE_MASK;
+		if (prelimCacheKeys[slot] == key) {
+			return prelimCacheVals[slot];
+		}
+
+		int prelim = Math.min(maxY, computePrelimUncached(qx, qz));
+		prelimCacheKeys[slot] = key;
+		prelimCacheVals[slot] = (short) prelim;
+		return prelim;
+	}
+
+	private int computePrelimUncached(int qx, int qz) {
+		if (prelimMode == PRELIM_MODE_DIRECT) {
+			return (int) prelimDensity.compute(pointCtx.set(qx, 0, qz));
+		}
+		double threshold = prelimMode == PRELIM_MODE_DEPTH_BINARY ? 0.10 : 0.0;
+		if (prelimDensity.compute(pointCtx.set(qx, prelimTopY, qz)) > threshold) {
+			return prelimTopY;
+		}
+		int bottomY = prelimTopY - prelimSteps * prelimStep;
+		if (prelimDensity.compute(pointCtx.set(qx, bottomY, qz)) <= threshold) {
+			int safeCheckY = Math.min(prelimTopY, Math.max(bottomY, -40));
+			if (safeCheckY <= bottomY || prelimDensity.compute(pointCtx.set(qx, safeCheckY, qz)) <= threshold) {
+				return prelimLower;
+			}
+			int lo = 0;
+			int hi = (prelimTopY - safeCheckY) / prelimStep;
+			while (lo + 1 < hi) {
+				int mid = (lo + hi) >>> 1;
+				if (prelimDensity.compute(pointCtx.set(qx, prelimTopY - mid * prelimStep, qz)) > threshold) {
+					hi = mid;
+				} else {
+					lo = mid;
+				}
+			}
+			return prelimTopY - hi * prelimStep;
+		}
+		int lo = 0;
+		int hi = prelimSteps;
+		while (lo + 1 < hi) {
+			int mid = (lo + hi) >>> 1;
+			if (prelimDensity.compute(pointCtx.set(qx, prelimTopY - mid * prelimStep, qz)) > threshold) {
+				hi = mid;
+			} else {
+				lo = mid;
+			}
+		}
+		return prelimTopY - hi * prelimStep;
 	}
 
 	/**
@@ -256,7 +407,7 @@ public final class FastHeightSampler {
 	}
 
 	private int computeHeight3D(int qx, int qz) {
-		int prelim = (int) prelimDensity.compute(pointCtx.set(qx, 0, qz));
+		int prelim = samplePrelimHeight(qx, qz);
 
 		// Szybka ścieżka dla głębokich oraz przybrzeżnych oceanów leżących wyraźnie poniżej poziomu morza
 		if (prelim <= seaLevel - 20) {
@@ -336,6 +487,158 @@ public final class FastHeightSampler {
 			}
 		}
 		return lo + 1;
+	}
+
+	private static DensityFunctions.FindTopSurface findTopSurface(DensityFunction fn) {
+		DensityFunction unwrapped = unwrapMarkersAndHolders(fn);
+		return unwrapped instanceof DensityFunctions.FindTopSurface fts ? fts : null;
+	}
+
+	private static DensityFunction unwrapMarkersAndHolders(DensityFunction fn) {
+		for (int i = 0; i < 32 && fn != null; i++) {
+			if (fn instanceof DensityFunctions.MarkerOrMarked marker) {
+				fn = marker.wrapped();
+			} else if (fn instanceof DensityFunctions.HolderHolder holder && holder.function().isBound()) {
+				fn = holder.function().value();
+			} else {
+				break;
+			}
+		}
+		return fn;
+	}
+
+	/**
+	 * Zastępuje węzły {@code Cache2D}, {@code FlatCache} i {@code CacheOnce} lekkimi buforami
+	 * w obrębie wątku (poza {@code NoiseChunk} waniliowe markery nie wykonują żadnego cache'owania).
+	 */
+	private static DensityFunction wrapColumnCaches(DensityFunction fn) {
+		if (fn == null || !fn.getClass().getName().startsWith("net.minecraft.")) {
+			return fn;
+		}
+		try {
+			return fn.mapAll(node -> {
+				if (node instanceof DensityFunctions.MarkerOrMarked marker) {
+					DensityFunctions.Marker.Type type = marker.type();
+					if (type == DensityFunctions.Marker.Type.Cache2D
+							|| type == DensityFunctions.Marker.Type.FlatCache) {
+						return new ColumnCache2D(marker.wrapped());
+					}
+					if (type == DensityFunctions.Marker.Type.CacheOnce) {
+						return new PointCache3D(marker.wrapped());
+					}
+				}
+				return node;
+			});
+		} catch (Throwable ignored) {
+			return fn;
+		}
+	}
+
+	private static final class ColumnCache2D implements DensityFunction {
+		private final DensityFunction wrapped;
+		private int lastX;
+		private int lastZ;
+		private double lastValue;
+		private boolean hasValue;
+
+		ColumnCache2D(DensityFunction wrapped) {
+			this.wrapped = wrapped;
+		}
+
+		@Override
+		public double compute(FunctionContext ctx) {
+			int x = ctx.blockX();
+			int z = ctx.blockZ();
+			if (hasValue && lastX == x && lastZ == z) {
+				return lastValue;
+			}
+			double val = wrapped.compute(ctx);
+			lastX = x;
+			lastZ = z;
+			lastValue = val;
+			hasValue = true;
+			return val;
+		}
+
+		@Override
+		public void fillArray(double[] array, ContextProvider provider) {
+			provider.fillAllDirectly(array, this);
+		}
+
+		@Override
+		public DensityFunction mapAll(Visitor visitor) {
+			return visitor.apply(new ColumnCache2D(wrapped.mapAll(visitor)));
+		}
+
+		@Override
+		public double minValue() {
+			return wrapped.minValue();
+		}
+
+		@Override
+		public double maxValue() {
+			return wrapped.maxValue();
+		}
+
+		@Override
+		public KeyDispatchDataCodec<? extends DensityFunction> codec() {
+			return wrapped.codec();
+		}
+	}
+
+	private static final class PointCache3D implements DensityFunction {
+		private final DensityFunction wrapped;
+		private int lastX;
+		private int lastY;
+		private int lastZ;
+		private double lastValue;
+		private boolean hasValue;
+
+		PointCache3D(DensityFunction wrapped) {
+			this.wrapped = wrapped;
+		}
+
+		@Override
+		public double compute(FunctionContext ctx) {
+			int x = ctx.blockX();
+			int y = ctx.blockY();
+			int z = ctx.blockZ();
+			if (hasValue && lastX == x && lastY == y && lastZ == z) {
+				return lastValue;
+			}
+			double val = wrapped.compute(ctx);
+			lastX = x;
+			lastY = y;
+			lastZ = z;
+			lastValue = val;
+			hasValue = true;
+			return val;
+		}
+
+		@Override
+		public void fillArray(double[] array, ContextProvider provider) {
+			provider.fillAllDirectly(array, this);
+		}
+
+		@Override
+		public DensityFunction mapAll(Visitor visitor) {
+			return visitor.apply(new PointCache3D(wrapped.mapAll(visitor)));
+		}
+
+		@Override
+		public double minValue() {
+			return wrapped.minValue();
+		}
+
+		@Override
+		public double maxValue() {
+			return wrapped.maxValue();
+		}
+
+		@Override
+		public KeyDispatchDataCodec<? extends DensityFunction> codec() {
+			return wrapped.codec();
+		}
 	}
 
 	private static final class MutableFunctionContext implements DensityFunction.FunctionContext {
