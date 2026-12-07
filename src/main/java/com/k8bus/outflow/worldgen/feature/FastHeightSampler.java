@@ -2,9 +2,11 @@ package com.k8bus.outflow.worldgen.feature;
 
 import java.lang.ref.WeakReference;
 import java.util.Arrays;
+import net.minecraft.util.KeyDispatchDataCodec;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.DensityFunction;
+import net.minecraft.world.level.levelgen.DensityFunctions;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
@@ -159,8 +161,8 @@ public final class FastHeightSampler {
 
 		// Odczyt initialDensityWithoutJaggedness oraz końcowej gęstości ze związanego NoiseRoutera w RandomState
 		NoiseRouter router = randomState.router();
-		DensityFunction initialDensity = router.initialDensityWithoutJaggedness();
-		DensityFunction finalDensity = router.finalDensity();
+		DensityFunction initialDensity = wrapColumnCaches(router.initialDensityWithoutJaggedness());
+		DensityFunction finalDensity = wrapColumnCaches(router.finalDensity());
 
 		// Nie przetrzymuj silnych referencji do ChunkGenerator/LevelHeightAccessor/RandomState w ThreadLocal
 		FastHeightSampler sampler = new FastHeightSampler(
@@ -286,17 +288,48 @@ public final class FastHeightSampler {
 			return prelimCacheVals[slot];
 		}
 
-		int topY = maxY + 1;
-		int found = minY;
-		for (int y = topY; y >= minY; y -= prelimStep) {
-			if (initialDensity.compute(pointCtx.set(qx, y, qz)) > 0.390625) {
-				found = y;
-				break;
-			}
-		}
+		int found = computePrelimUncached(qx, qz);
 		prelimCacheKeys[slot] = key;
 		prelimCacheVals[slot] = (short) found;
 		return found;
+	}
+
+	private int computePrelimUncached(int qx, int qz) {
+		int topY = maxY + 1;
+		int steps = topY > minY ? (topY - minY) / prelimStep : 0;
+		if (steps <= 16) {
+			for (int y = topY; y >= minY; y -= prelimStep) {
+				if (initialDensity.compute(pointCtx.set(qx, y, qz)) > 0.390625) {
+					return y;
+				}
+			}
+			return minY;
+		}
+		if (initialDensity.compute(pointCtx.set(qx, topY, qz)) > 0.390625) {
+			return topY;
+		}
+		int safeBottomY = Math.min(topY, Math.max(minY, -40));
+		int maxIdx = (topY - safeBottomY) / prelimStep;
+		int alignedSafeY = topY - maxIdx * prelimStep;
+		if (maxIdx > 0 && initialDensity.compute(pointCtx.set(qx, alignedSafeY, qz)) > 0.390625) {
+			int lo = 0;
+			int hi = maxIdx;
+			while (lo + 1 < hi) {
+				int mid = (lo + hi) >>> 1;
+				if (initialDensity.compute(pointCtx.set(qx, topY - mid * prelimStep, qz)) > 0.390625) {
+					hi = mid;
+				} else {
+					lo = mid;
+				}
+			}
+			return topY - hi * prelimStep;
+		}
+		for (int y = alignedSafeY - prelimStep; y >= minY; y -= prelimStep) {
+			if (initialDensity.compute(pointCtx.set(qx, y, qz)) > 0.390625) {
+				return y;
+			}
+		}
+		return minY;
 	}
 
 	private int computeHeight3D(int qx, int qz) {
@@ -380,6 +413,140 @@ public final class FastHeightSampler {
 			}
 		}
 		return lo + 1;
+	}
+
+	/**
+	 * Zastępuje węzły {@code Cache2D}, {@code FlatCache} i {@code CacheOnce} lekkimi buforami
+	 * w obrębie wątku (poza {@code NoiseChunk} waniliowe markery nie wykonują żadnego cache'owania).
+	 */
+	private static DensityFunction wrapColumnCaches(DensityFunction fn) {
+		if (fn == null || !fn.getClass().getName().startsWith("net.minecraft.")) {
+			return fn;
+		}
+		try {
+			return fn.mapAll(node -> {
+				if (node instanceof DensityFunctions.MarkerOrMarked marker) {
+					DensityFunctions.Marker.Type type = marker.type();
+					if (type == DensityFunctions.Marker.Type.Cache2D
+							|| type == DensityFunctions.Marker.Type.FlatCache) {
+						return new ColumnCache2D(marker.wrapped());
+					}
+					if (type == DensityFunctions.Marker.Type.CacheOnce) {
+						return new PointCache3D(marker.wrapped());
+					}
+				}
+				return node;
+			});
+		} catch (Throwable ignored) {
+			return fn;
+		}
+	}
+
+	private static final class ColumnCache2D implements DensityFunction {
+		private final DensityFunction wrapped;
+		private int lastX;
+		private int lastZ;
+		private double lastValue;
+		private boolean hasValue;
+
+		ColumnCache2D(DensityFunction wrapped) {
+			this.wrapped = wrapped;
+		}
+
+		@Override
+		public double compute(FunctionContext ctx) {
+			int x = ctx.blockX();
+			int z = ctx.blockZ();
+			if (hasValue && lastX == x && lastZ == z) {
+				return lastValue;
+			}
+			double val = wrapped.compute(ctx);
+			lastX = x;
+			lastZ = z;
+			lastValue = val;
+			hasValue = true;
+			return val;
+		}
+
+		@Override
+		public void fillArray(double[] array, ContextProvider provider) {
+			provider.fillAllDirectly(array, this);
+		}
+
+		@Override
+		public DensityFunction mapAll(Visitor visitor) {
+			return visitor.apply(new ColumnCache2D(wrapped.mapAll(visitor)));
+		}
+
+		@Override
+		public double minValue() {
+			return wrapped.minValue();
+		}
+
+		@Override
+		public double maxValue() {
+			return wrapped.maxValue();
+		}
+
+		@Override
+		public KeyDispatchDataCodec<? extends DensityFunction> codec() {
+			return wrapped.codec();
+		}
+	}
+
+	private static final class PointCache3D implements DensityFunction {
+		private final DensityFunction wrapped;
+		private int lastX;
+		private int lastY;
+		private int lastZ;
+		private double lastValue;
+		private boolean hasValue;
+
+		PointCache3D(DensityFunction wrapped) {
+			this.wrapped = wrapped;
+		}
+
+		@Override
+		public double compute(FunctionContext ctx) {
+			int x = ctx.blockX();
+			int y = ctx.blockY();
+			int z = ctx.blockZ();
+			if (hasValue && lastX == x && lastY == y && lastZ == z) {
+				return lastValue;
+			}
+			double val = wrapped.compute(ctx);
+			lastX = x;
+			lastY = y;
+			lastZ = z;
+			lastValue = val;
+			hasValue = true;
+			return val;
+		}
+
+		@Override
+		public void fillArray(double[] array, ContextProvider provider) {
+			provider.fillAllDirectly(array, this);
+		}
+
+		@Override
+		public DensityFunction mapAll(Visitor visitor) {
+			return visitor.apply(new PointCache3D(wrapped.mapAll(visitor)));
+		}
+
+		@Override
+		public double minValue() {
+			return wrapped.minValue();
+		}
+
+		@Override
+		public double maxValue() {
+			return wrapped.maxValue();
+		}
+
+		@Override
+		public KeyDispatchDataCodec<? extends DensityFunction> codec() {
+			return wrapped.codec();
+		}
 	}
 
 	private static final class MutableFunctionContext implements DensityFunction.FunctionContext {
