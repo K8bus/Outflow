@@ -213,8 +213,8 @@ final class LakeBasinDiscovery {
 					break;
 				}
 
-				// Szybkie przerwanie na rozległych płaskich równinach o pomijalnej głębokości (<= 1 blok)
-				if (poppedCount >= profile.flatAbortCells && maxH <= curY + 1) {
+				// Szybkie przerwanie na rozległych płaskich równinach o zerowej głębokości misy
+				if (poppedCount >= profile.flatAbortCells && maxH <= curY) {
 					spillY = maxH;
 					break;
 				}

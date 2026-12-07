@@ -321,6 +321,21 @@ final class BasinGlacierPlacer {
 					chunk.setBlockState(mutablePos, iceBlock, 2);
 				}
 
+				if (sample.snowCapLayers > 0
+						&& sample.snowCapLayers < BasinGlacierBlockPalette.SNOW_LAYERS.length
+						&& topY + 1 < maxY) {
+					mutablePos.set(wx, topY, wz);
+					BlockState support = chunk.getBlockState(mutablePos);
+					if (support.is(Blocks.PACKED_ICE) || support.is(Blocks.ICE)) {
+						chunk.setBlockState(mutablePos, BasinGlacierBlockPalette.SNOW_BLOCK_STATE, 2);
+						support = BasinGlacierBlockPalette.SNOW_BLOCK_STATE;
+					}
+					if (ChunkColumnUtil.canSupportSnowLayer(chunk, mutablePos, support)) {
+						mutablePos.set(wx, topY + 1, wz);
+						chunk.setBlockState(mutablePos, BasinGlacierBlockPalette.SNOW_LAYERS[sample.snowCapLayers], 2);
+					}
+				}
+
 				placedAny = true;
 			}
 		}

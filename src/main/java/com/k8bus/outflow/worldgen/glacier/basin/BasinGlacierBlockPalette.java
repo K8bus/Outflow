@@ -207,7 +207,10 @@ final class BasinGlacierBlockPalette {
 
 		if (grounded) {
 			if (y == topY) {
-				if (sample.isFluteRecess || sample.isCrevasse) {
+				if (sample.isFluteRecess) {
+					return BLUE_ICE_STATE;
+				}
+				if (sample.isCrevasse) {
 					return r4 == 0 ? BLUE_ICE_STATE : PACKED_ICE_STATE;
 				}
 				return SNOW_BLOCK_STATE;
@@ -225,17 +228,13 @@ final class BasinGlacierBlockPalette {
 			return BLUE_ICE_STATE;
 		}
 		if (sample.isFluteRecess) {
-			if (y == waterLevel) return ICE_STATE;
-			return r4 == 0 ? BLUE_ICE_STATE : (r4 == 1 ? ICE_STATE : PACKED_ICE_STATE);
+			return y == waterLevel ? ICE_STATE : BLUE_ICE_STATE;
 		}
 		if (y == topY) {
 			if (sample.isCrevasse) {
 				return r4 == 0 ? BLUE_ICE_STATE : PACKED_ICE_STATE;
 			}
 			return SNOW_BLOCK_STATE;
-		}
-		if (y == waterLevel) {
-			return r4 == 0 ? BLUE_ICE_STATE : PACKED_ICE_STATE;
 		}
 		return r4 == 0 ? BLUE_ICE_STATE : PACKED_ICE_STATE;
 	}

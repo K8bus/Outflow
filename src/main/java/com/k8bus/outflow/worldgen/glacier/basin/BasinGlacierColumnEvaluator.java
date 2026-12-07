@@ -355,160 +355,93 @@ public final class BasinGlacierColumnEvaluator {
 			BasinGlacierColumnSample out
 	) {
 		int waterLevel = plan.lake.waterLevel;
-		if (basinWeight < 0.04) {
+		if (basinWeight < 0.20) {
 			return;
 		}
-		// Nigdy nie zasypuj wysokich suchych pagórków ponad taflą zamarzniętego jeziora
-		if (interpH > waterLevel + 4.5 && basinCorners < 4) {
+		// Trzymamy torosy przy samej linii wody — nigdy nie wspinamy się na suche zalesione zbocza
+		boolean inWaterContour = basinCorners == 4 || (basinWeight >= 0.42 && interpH <= waterLevel + 0.5);
+		if (!inWaterContour && (interpH > waterLevel + 1.4 || basinWeight < 0.30)) {
 			return;
 		}
 
 		// Zgodność normalnej tego odcinka brzegu z regionalnym kierunkiem naporu lodu z MegaRegion
 		double pushAlign = edgeNormalX * plan.pushDirX + edgeNormalZ * plan.pushDirZ;
 		double angle = Math.atan2(wz - plan.centroidZ, wx - plan.centroidX);
-		double arcWave = Math.sin(angle * 2.0 + plan.arcPhaseOffset) * 0.40
-				+ Math.cos(angle * 3.0 - plan.arcPhaseOffset * 1.3) * 0.25
+		double arcWave = Math.sin(angle * 2.0 + plan.arcPhaseOffset) * 0.38
+				+ Math.cos(angle * 3.0 - plan.arcPhaseOffset * 1.3) * 0.24
 				+ Math.sin(angle * 5.0 + plan.arcPhaseOffset * 0.7) * 0.14;
 
-		double rawStrength = (pushAlign * 0.72 + 0.28) + arcWave * 0.48;
-		float arcStrength = (float) WorldgenMath.smoothstep(0.14, 0.78, rawStrength);
-		if (arcStrength <= 0.03f) {
+		double rawStrength = (pushAlign * 0.74 + 0.26) + arcWave * 0.44;
+		float arcStrength = (float) WorldgenMath.smoothstep(0.18, 0.80, rawStrength);
+		if (arcStrength <= 0.04f) {
 			return;
 		}
 
-		// Czy kolumna leży w konturze wody jeziora czy już na lądowym brzegu (shore lip)
-		boolean inWaterContour = basinCorners == 4 || (basinWeight >= 0.35 && interpH <= waterLevel + 0.5);
 		double relX = wx - plan.centroidX;
 		double relZ = wz - plan.centroidZ;
 		out.flowProj = (float) (relX * plan.pushDirX + relZ * plan.pushDirZ);
 
-		// Siatka wielokątów Woronoja współdzielona z IceFloePhase:
-		// każda kra dostaje JEDNĄ stałą, płaską wysokość liczoną w swoim środku (cellCenterX, cellCenterZ),
-		// dzięki czemu płyty schodkowo pną się coraz wyżej ku brzegowi z wyraźnymi szczelinami między nimi!
+		// Wąski, naturalny pas spiętrzeń brzegowych (max ~15 bloków w głąb jeziora)
+		float rampLen = Math.min(15.0f, Math.max(6.5f, plan.shoveRampLength * 0.52f)) * (0.78f + 0.24f * arcStrength);
+		double rimWarp = Math.sin(wx * 0.14 - wz * 0.11 + plan.arcPhaseOffset) * 1.65
+				+ Math.cos(wx * 0.23 + wz * 0.19 - plan.arcPhaseOffset * 0.7) * 0.85;
+		double effRimDist = Math.max(0.0, distFromRim + rimWarp);
+		if (effRimDist > rampLen) {
+			return;
+		}
+
+		// Ciągłe, organiczne grzbiety i muldy naporu lodu zamiast płaskich kafelków Woronoja
+		double crestMod = 0.78
+				+ 0.22 * Math.sin(wx * 0.085 - wz * 0.072 + plan.arcPhaseOffset)
+				+ 0.14 * Math.cos(wx * 0.17 + wz * 0.14 - plan.arcPhaseOffset * 1.2);
+		float peakH = Math.min(4.2f, plan.wallHeight * 0.76f) * arcStrength * (float) crestMod;
+		if (peakH < 0.85f) {
+			return;
+		}
+
+		float t = (float) Math.max(0.0, Math.min(1.0, 1.0 - effRimDist / Math.max(3.0, rampLen)));
+		// Krzywa spiętrzenia: szczyt tuż przy linii brzegu (t ~ 0.82), łagodny spadek w stronę lądu i jeziora
+		float shoreTaper = inWaterContour ? 1.0f : (float) WorldgenMath.smoothstep(0.30, 0.56, basinWeight);
+		double pressureHummock = 0.72
+				+ 0.28 * Math.sin(effRimDist * 0.75 + Math.sin(wx * 0.16 + wz * 0.13) * 1.4)
+				+ 0.16 * Math.cos(wx * 0.29 - wz * 0.24 + plan.arcPhaseOffset);
+		float continuousHeight = peakH * (float) Math.pow(t, 1.40) * shoreTaper * (float) Math.max(0.35, pressureHummock);
+		if (continuousHeight < 0.35f) {
+			return;
+		}
+
+		// Subtelna siatka pęknięć tylko dla tekstury niebieskiego/zbitego lodu w grzbiecie (nie tnie wysokości na wielokąty)
 		FloePlateSample plate = out.plateScratch;
 		IceFloeVoronoiSampler.sampleFloePlate(wx, wz, plan.worldSeed, plate);
+		boolean isFractureSeam = plate.edgeDist < 0.072;
+		double icePatchWave = 0.50
+				+ 0.30 * Math.sin(wx * 0.13 + wz * 0.09 + ((plan.lakeSeed >>> 8) & 255))
+				+ 0.20 * Math.cos(wx * 0.24 - wz * 0.19);
+		boolean isExposedBlueIce = icePatchWave > 0.62 || (t > 0.45 && t < 0.78 && pressureHummock > 0.92);
 
-		// Próbkujemy odległość od brzegu i kierunek naporu w ŚRODKU TEJ KRY, żeby cała miała płaski wierzch!
-		double cPx = plate.cellCenterX;
-		double cPz = plate.cellCenterZ;
-		float rCenter = samplePlanSignedRimDist(plan, cPx, cPz);
-		double cAngle = Math.atan2(cPz - plan.centroidZ, cPx - plan.centroidX);
-		double cArcWave = Math.sin(cAngle * 2.0 + plan.arcPhaseOffset) * 0.40
-				+ Math.cos(cAngle * 3.0 - plan.arcPhaseOffset * 1.3) * 0.25
-				+ Math.sin(cAngle * 5.0 + plan.arcPhaseOffset * 0.7) * 0.14;
-		float[] cNorm = out.normScratch;
-		samplePlanEdgeNormal(plan, cPx, cPz, cNorm);
-		double cPushAlign = cNorm[0] * plan.pushDirX + cNorm[1] * plan.pushDirZ;
-		float cArcStrength = (float) WorldgenMath.smoothstep(0.14, 0.78, (cPushAlign * 0.72 + 0.28) + cArcWave * 0.48);
-		if (cArcStrength <= 0.05f) {
-			return;
+		int exactEighths = Math.max(1, Math.round(continuousHeight * 8.0f));
+		int fullBlocks = exactEighths >> 3;
+		int remEighths = exactEighths & 7;
+		if (isFractureSeam && fullBlocks >= 1) {
+			fullBlocks = Math.max(0, fullBlocks - 1);
+			remEighths = 0;
 		}
-
-		float rampLen = plan.shoveRampLength * (0.75f + 0.30f * cArcStrength);
-		if (rCenter > rampLen) {
+		if (fullBlocks == 0 && remEighths < 3) {
 			return;
-		}
-		// Trzymamy spiętrzone kry ściśle wewnątrz basenu + na bezpośrednim pasie brzegu
-		if (!inWaterContour && basinWeight < 0.10) {
-			return;
-		}
-
-		double broadCrest = 0.88
-				+ 0.15 * Math.sin(cPx * 0.045 - cPz * 0.052 + plan.arcPhaseOffset)
-				+ 0.09 * Math.cos(cPx * 0.088 + cPz * 0.071);
-		float peakH = plan.wallHeight * cArcStrength * (float) broadCrest;
-		if (peakH < 1.3f) {
-			return;
-		}
-
-		// Postęp rampy t: 0.0 daleko na tafli jeziora -> 1.0 na samym grzbiecie spiętrzenia przy brzegu
-		float t = Math.max(0.0f, Math.min(1.0f, 1.0f - (Math.max(0.0f, rCenter) / Math.max(2.0f, rampLen))));
-		float rampCurve = 0.20f * t + 0.80f * (float) Math.pow(t, 1.45);
-		// Delikatna losowość per kra, żeby sąsiednie płyty układały się na wyraźnych stopniach (+1, +2, +3, +4...)
-		float cellJitter = ((((plate.cellHash >>> 16) & 0xFFL) / 255.0f) - 0.45f) * (0.85f + 0.55f * t);
-		float rawSlabHeight = peakH * rampCurve + cellJitter;
-		if (rawSlabHeight < 0.95f) {
-			// Zostawiamy otwartą taflę dla IceFloePhase, który wyrenderuje zwykłe płaskie kry!
-			return;
-		}
-
-		double gapThresh = t < 0.35f ? 0.105 : 0.085;
-		boolean isPlateSeam = plate.edgeDist < gapThresh;
-		boolean isPlateIceRim = plate.edgeDist < gapThresh + 0.085;
-		boolean isBareIceSlab = ((plate.cellHash >>> 48) & 7L) < 3L;
-		if (isPlateSeam && t < 0.30f && inWaterContour) {
-			return;
-		}
-
-		int slabBlocksAbove = Math.max(1, Math.round(rawSlabHeight));
-		if (isPlateSeam) {
-			slabBlocksAbove = Math.max(1, slabBlocksAbove - 1);
 		}
 
 		boolean shoreLip = !inWaterContour;
-
 		out.hasIce = true;
 		out.isShoreLip = shoreLip;
 		out.isSheerFace = shoreLip;
-		out.isFluteRecess = isPlateSeam || isPlateIceRim;
-		out.isCrevasse = isBareIceSlab;
+		out.isFluteRecess = isFractureSeam;
+		out.isCrevasse = isExposedBlueIce;
 		out.overhangUndercutHeight = 0;
-		out.faceDist = Math.max(0.0f, rCenter);
-		out.iceTopY = waterLevel + slabBlocksAbove;
-		out.snowCapLayers = 0;
-		double inset = Math.max(0.0, plate.edgeDist - gapThresh);
-		double centerNorm = Math.min(1.0, inset / 0.30);
-		long spikeHash = WorldgenMath.mix64(plan.worldSeed ^ (wx * 0x9E3779B97F4A7C15L) ^ (wz * 0xBF58476D1CE4E5B9L));
-		double spikeRoll = (spikeHash & 0xFFFFL) / 65536.0;
-		int extraSpike = spikeRoll > 0.85 ? 3 : (spikeRoll > 0.62 ? 2 : (spikeRoll > 0.42 ? 1 : 0));
-		int dynamicKeel = Math.min(6, Math.max(1, (int) Math.round(centerNorm * (1.8 + slabBlocksAbove * 0.45)) + extraSpike));
-		out.iceBottomY = waterLevel - dynamicKeel;
-		out.wallIntensity = (byte) Math.min(100, Math.max(12, Math.round((slabBlocksAbove / Math.max(1.0f, plan.wallHeight)) * 85.0f)));
-	}
-
-	/** Interpoluje dwuliniowo odległość punktu {@code (wx, wz)} od brzegu basenu jeziora (w blokach). */
-	private static float samplePlanSignedRimDist(BasinGlacierPlan plan, double wx, double wz) {
-		LakeBasinData lake = plan.lake;
-		double gxF = wx / (1 << lake.cellShift) - lake.cellMinX;
-		double gzF = wz / (1 << lake.cellShift) - lake.cellMinZ;
-		int gx0 = (int) Math.floor(gxF);
-		int gz0 = (int) Math.floor(gzF);
-		if (gx0 < 0 || gx0 + 1 >= lake.gridW || gz0 < 0 || gz0 + 1 >= lake.gridH) {
-			return 0.0f;
-		}
-		double fx = gxF - gx0;
-		double fz = gzF - gz0;
-		int idx00 = gz0 * lake.gridW + gx0;
-		int idx01 = idx00 + lake.gridW;
-		double d0 = plan.distFromRimBlocks[idx00] + (plan.distFromRimBlocks[idx00 + 1] - plan.distFromRimBlocks[idx00]) * fx;
-		double d1 = plan.distFromRimBlocks[idx01] + (plan.distFromRimBlocks[idx01 + 1] - plan.distFromRimBlocks[idx01]) * fx;
-		return (float) (d0 + (d1 - d0) * fz);
-	}
-
-	/** Interpoluje dwuliniowo i normalizuje wygładzoną normalną brzegową w punkcie {@code (wx, wz)} do tablicy {@code outNorm}. */
-	private static void samplePlanEdgeNormal(BasinGlacierPlan plan, double wx, double wz, float[] outNorm) {
-		LakeBasinData lake = plan.lake;
-		double gxF = wx / (1 << lake.cellShift) - lake.cellMinX;
-		double gzF = wz / (1 << lake.cellShift) - lake.cellMinZ;
-		int gx0 = Math.max(0, Math.min(lake.gridW - 2, (int) Math.floor(gxF)));
-		int gz0 = Math.max(0, Math.min(lake.gridH - 2, (int) Math.floor(gzF)));
-		double fx = Math.max(0.0, Math.min(1.0, gxF - gx0));
-		double fz = Math.max(0.0, Math.min(1.0, gzF - gz0));
-		int idx00 = gz0 * lake.gridW + gx0;
-		int idx01 = idx00 + lake.gridW;
-		double nx0 = plan.edgeNormalX[idx00] + (plan.edgeNormalX[idx00 + 1] - plan.edgeNormalX[idx00]) * fx;
-		double nx1 = plan.edgeNormalX[idx01] + (plan.edgeNormalX[idx01 + 1] - plan.edgeNormalX[idx01]) * fx;
-		double nz0 = plan.edgeNormalZ[idx00] + (plan.edgeNormalZ[idx00 + 1] - plan.edgeNormalZ[idx00]) * fx;
-		double nz1 = plan.edgeNormalZ[idx01] + (plan.edgeNormalZ[idx01 + 1] - plan.edgeNormalZ[idx01]) * fx;
-		float nx = (float) (nx0 + (nx1 - nx0) * fz);
-		float nz = (float) (nz0 + (nz1 - nz0) * fz);
-		float len = (float) Math.hypot(nx, nz);
-		if (len > 1.0e-4f) {
-			outNorm[0] = nx / len;
-			outNorm[1] = nz / len;
-		} else {
-			outNorm[0] = plan.pushDirX;
-			outNorm[1] = plan.pushDirZ;
-		}
+		out.faceDist = (float) effRimDist;
+		out.iceTopY = waterLevel + fullBlocks;
+		out.snowCapLayers = isExposedBlueIce || isFractureSeam ? 0 : remEighths;
+		int keelDepth = Math.min(3, Math.max(1, (int) Math.round(t * 1.8 + fullBlocks * 0.35)));
+		out.iceBottomY = waterLevel - keelDepth;
+		out.wallIntensity = (byte) Math.min(100, Math.max(12, Math.round((continuousHeight / Math.max(1.0f, plan.wallHeight)) * 85.0f)));
 	}
 }

@@ -475,6 +475,9 @@ final class SiaChunkPlacer {
 							if (topWS > clearFloor) {
 								ChunkColumnUtil.clearSoftCoverAbove(chunk, sections, minSectionY, wx, lx, wz, lz, topWS, clearFloor, mutablePos);
 							}
+							double snowDrift = 0.50
+									+ 0.30 * WorldgenMath.fastSin(wx * 0.085 + wz * 0.062 + ((worldSeed >>> 5) & 255))
+									+ 0.20 * WorldgenMath.fastCos(wx * 0.064 - wz * 0.095 + ((worldSeed >>> 13) & 255));
 							for (int y = bBot; y <= bTop; y++) {
 								long bh = WorldgenMath.mix64(worldSeed ^ (wx * 73856093L) ^ (wz * 19349663L) ^ (y * 83492791L));
 								int r4 = (int) (bh & 3L);
@@ -485,35 +488,30 @@ final class SiaChunkPlacer {
 									} else if (y == waterLevel) {
 										state = r4 == 0 ? SiaBlockPalette.BLUE_ICE_STATE
 												: (r4 == 1 ? SiaBlockPalette.ICE_STATE : SiaBlockPalette.PACKED_ICE_STATE);
-									} else if (y == bTop && sample.snowCapLayers == 0) {
-										state = r4 == 0 ? SiaBlockPalette.SNOW_BLOCK_STATE : SiaBlockPalette.PACKED_ICE_STATE;
 									} else {
-										state = r4 == 0 ? SiaBlockPalette.ICE_STATE : SiaBlockPalette.PACKED_ICE_STATE;
+										state = r4 == 0 ? SiaBlockPalette.BLUE_ICE_STATE : SiaBlockPalette.PACKED_ICE_STATE;
 									}
 								} else {
 									if (y < waterLevel) {
 										state = SiaBlockPalette.BLUE_ICE_STATE;
 									} else if (y == waterLevel) {
 										state = r4 == 0 ? SiaBlockPalette.BLUE_ICE_STATE : SiaBlockPalette.PACKED_ICE_STATE;
-									} else if (y == bTop && bTop >= waterLevel + 2) {
-										state = r4 == 0 ? SiaBlockPalette.PACKED_ICE_STATE : SiaBlockPalette.SNOW_BLOCK_STATE;
+									} else if (y == bTop && bTop >= waterLevel + 3 && snowDrift > 0.60) {
+										state = SiaBlockPalette.SNOW_BLOCK_STATE;
 									} else {
-										state = (y == waterLevel + 1 && r4 == 0) ? SiaBlockPalette.BLUE_ICE_STATE : SiaBlockPalette.PACKED_ICE_STATE;
+										state = (y <= waterLevel + 1 && r4 == 0) ? SiaBlockPalette.BLUE_ICE_STATE : SiaBlockPalette.PACKED_ICE_STATE;
 									}
 								}
 								mutablePos.set(wx, y, wz);
 								chunk.setBlockState(mutablePos, state, 2);
 							}
-							if (bTop >= waterLevel + 1 && sample.snowCapLayers > 0 && sample.snowCapLayers < SiaBlockPalette.SNOW_LAYERS.length && bTop + 1 < maxY) {
+							if (bTop >= waterLevel + 2 && snowDrift > 0.62 && bTop + 1 < maxY && !sample.isGrowler) {
 								mutablePos.set(wx, bTop, wz);
 								BlockState support = chunk.getBlockState(mutablePos);
-								if (support.is(Blocks.PACKED_ICE) || support.is(Blocks.ICE) || support.is(Blocks.POWDER_SNOW)) {
-									chunk.setBlockState(mutablePos, SiaBlockPalette.SNOW_BLOCK_STATE, 2);
-									support = SiaBlockPalette.SNOW_BLOCK_STATE;
-								}
 								if (ChunkColumnUtil.canSupportSnowLayer(chunk, mutablePos, support)) {
+									int layers = snowDrift > 0.84 ? 3 : (snowDrift > 0.72 ? 2 : 1);
 									mutablePos.set(wx, bTop + 1, wz);
-									chunk.setBlockState(mutablePos, SiaBlockPalette.SNOW_LAYERS[sample.snowCapLayers], 2);
+									chunk.setBlockState(mutablePos, SiaBlockPalette.SNOW_LAYERS[layers], 2);
 								}
 							}
 							ChunkColumnUtil.setBiomeColumnUpwardsFast(

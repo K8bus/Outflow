@@ -214,27 +214,28 @@ public final class IceFloePhase {
 				+ 0.22 * Math.cos(ccx * 0.011 - ccz * 0.027 + ((seed >>> 8) & 255))
 				+ 0.08 * Math.sin(ccx * 0.041 + ccz * 0.036);
 
-		double sizeGapScale = plate.sizeClass == 0 ? 0.56 : (plate.sizeClass == 1 ? 0.84 : 1.02);
+		// Zbliżone współczynniki dla małych/średnich/dużych kier gwarantują kanały >= ~1.9 bloku bez szwów 1x1
+		double sizeGapScale = plate.sizeClass == 0 ? 0.94 : (plate.sizeClass == 1 ? 0.98 : 1.04);
 		boolean plateDropped;
 		double gapThresh;
 
-		if (plumeField < 0.27) {
-			// Ciemne kanały otwartej wody roztopowej z rzadkimi samotnymi krami (preferowane większe odłamy)
-			double keepProb = plate.sizeClass == 0 ? 0.16 : (0.28 + plumeField * 1.10);
-			gapThresh = Math.max(0.065, (0.145 + (0.27 - plumeField) * 0.18 + cellGapJitter) * sizeGapScale);
+		if (plumeField < 0.34) {
+			// Ciemne kanały otwartej wody roztopowej z wyraźnie rozdzielonymi wyspami lodu (bez drobnicy 1x1)
+			double keepProb = plate.sizeClass == 0 ? 0.08 : (0.20 + plumeField * 0.72);
+			gapThresh = Math.max(0.118, (0.150 + (0.34 - plumeField) * 0.14 + cellGapJitter * 0.65) * sizeGapScale);
 			plateDropped = cellRand > keepProb;
-		} else if (plumeField < 0.58) {
-			// Przejściowe smugi dryfu: wyraźne zgrupowania kanciastych płyt i drobnego brash ice
-			double t = (plumeField - 0.27) / 0.31;
-			double keepProb = plate.sizeClass == 0 ? (0.42 + t * 0.36) : (0.64 + t * 0.26);
-			double baseGap = (0.105 - t * 0.045) + (leadWave - 0.5) * 0.055 + cellGapJitter;
-			gapThresh = Math.max(0.038, baseGap * sizeGapScale);
+		} else if (plumeField < 0.66) {
+			// Przejściowe smugi dryfu: rozdzielone skupiska płyt i średnich kier z czystą wodą pomiędzy nimi
+			double t = (plumeField - 0.34) / 0.32;
+			double keepProb = plate.sizeClass == 0 ? (0.22 + t * 0.24) : (0.42 + t * 0.26);
+			double baseGap = (0.132 - t * 0.022) + (leadWave - 0.5) * 0.036 + cellGapJitter * 0.55;
+			gapThresh = Math.max(0.106, baseGap * sizeGapScale);
 			plateDropped = cellRand > keepProb;
 		} else {
-			// Gęsty jęzor cielenia: ciasno zbite płyty i gruz lodowy przedzielone wąskimi pęknięciami ciemnej wody
-			double keepProb = plate.sizeClass == 0 ? 0.86 : 0.94;
-			double baseGap = 0.045 + Math.max(0.0, leadWave - 0.48) * 0.050 + Math.max(0.0, cellGapJitter * 0.4);
-			gapThresh = Math.max(0.032, baseGap * sizeGapScale);
+			// Gęstszy jęzor dryfu przy lodowcu: wyraźnie rozdzielone płyty z czystymi kanałami >= 2 bloki
+			double keepProb = plate.sizeClass == 0 ? 0.50 : 0.74;
+			double baseGap = 0.106 + Math.max(0.0, leadWave - 0.48) * 0.038 + Math.max(0.0, cellGapJitter * 0.35);
+			gapThresh = Math.max(0.100, baseGap * sizeGapScale);
 			plateDropped = cellRand > keepProb;
 		}
 
@@ -250,7 +251,7 @@ public final class IceFloePhase {
 				chunk.setBlockState(pos, IceFloeBlockPlacer.WATER_STATE, 2);
 
 				// Podwodna półka niebieskiego lodu bezpośrednio na obwodzie ocalałych większych kier lodowcowych
-				if (!plateDropped && plate.sizeClass >= 1 && plate.edgeDist >= gapThresh - 0.068) {
+				if (!plateDropped && plate.sizeClass >= 1 && plate.edgeDist >= gapThresh - 0.055) {
 					IceFloeBlockPlacer.placeSubmergedGlacialShelf(
 							chunk, sections, minY, minSectionY, wx, lx, y, wz, lz, plate.cellHash, pos
 					);
@@ -263,7 +264,7 @@ public final class IceFloePhase {
 			return;
 		}
 
-		boolean isOuterRim = plate.edgeDist < gapThresh + 0.095;
+		boolean isOuterRim = plate.edgeDist < gapThresh + 0.115;
 		IceFloeBlockPlacer.placeGlacialLagoonFloe(
 				chunk, sections, minY, minSectionY, maxY, wx, lx, y, wz, lz,
 				plate, gapThresh, isOuterRim, waterBelow, seed, pos
@@ -272,7 +273,7 @@ public final class IceFloePhase {
 
 	/**
 	 * Zamarznięte jezioro bez lodowca ({@code FROZEN_OCEAN} i jeziora górskie/tajgowe):
-	 * zwarta, spękana tafla lodu jeziornego pocięta ostrymi szczelinami termicznymi,
+	 * zwarta, spękana tafla lodu jeziornego pocięta wyraźnymi szczelinami termicznymi (bez dziur 1x1),
 	 * białymi szwami spiętrzeń oraz szerokimi jęzorami nawianego śniegu.
 	 */
 	private static void applyFrozenLakeColumn(
@@ -300,36 +301,42 @@ public final class IceFloePhase {
 			long seed,
 			BlockPos.MutableBlockPos pos
 	) {
-		double thawField = 0.52
+		double thawField = 0.54
 				+ 0.28 * Math.sin(ccx * 0.015 - ccz * 0.012 + ((seed >>> 4) & 255))
 				+ 0.22 * Math.cos(ccx * 0.010 + ccz * 0.019 + ((seed >>> 12) & 255));
+
+		// Długie, kręte pasmo spękań termicznych zamiast zamkniętej sieci wielokątów Woronoja
+		double leadBand = 0.50
+				+ 0.34 * Math.sin(wx * 0.028 - wz * 0.041 + ((seed >>> 14) & 255))
+				+ 0.16 * Math.cos(wx * 0.068 + wz * 0.049 + ((seed >>> 22) & 255));
 
 		boolean openWater;
 		double activeGapThresh;
 		boolean isPressureSeam;
 
-		if (thawField < 0.22) {
-			// Lokalna płonia / oczko odmarzania na jeziorze: luźne, płaskie kry o ostrych brzegach
-			double keepProb = 0.44 + thawField * 1.40;
-			activeGapThresh = Math.max(0.048, (0.082 + cellGapJitter) * (plate.sizeClass == 0 ? 0.72 : 1.0));
+		if (thawField < 0.28) {
+			// Otwarta płonia / zatoka odmarzania: wyraźnie rozdzielone wyspy lodu na otwartej wodzie
+			double keepProb = plate.sizeClass == 0 ? 0.12 : (0.26 + thawField * 1.15);
+			activeGapThresh = Math.max(0.118, (0.135 + cellGapJitter * 0.5) * (plate.sizeClass == 0 ? 0.94 : 1.0));
 			openWater = cellRand > keepProb || plate.edgeDist < activeGapThresh;
 			isPressureSeam = !openWater && plate.edgeDist < activeGapThresh + 0.055;
-		} else if (thawField < 0.46) {
-			// Strefa popękana: wyraźne główne pęknięcia + część spękań wewnętrznych otwierających się w wodę
-			double macroLeadThresh = 0.068 + Math.max(0.0, leadWave - 0.35) * 0.065;
-			double internalCrackThresh = (leadWave > 0.46 ? 0.046 : 0.0) * (plate.sizeClass == 0 ? 0.75 : 1.0);
-			activeGapThresh = Math.max(macroLeadThresh, internalCrackThresh);
-			boolean openMacro = plate.macroEdgeDist < macroLeadThresh;
-			boolean openInternal = internalCrackThresh > 0.0 && plate.edgeDist < internalCrackThresh;
-			boolean pocketDrop = leadWave > 0.84 && cellRand > 0.74;
-			openWater = openMacro || openInternal || pocketDrop;
-			isPressureSeam = !openWater && plate.edgeDist < 0.065;
-		} else {
-			// Zwarta zamarznięta tafla jeziora: głównie długie, ostre szczeliny makroskopowe i zamarznięte szwy między płytami
-			double macroLeadThresh = 0.028 + Math.max(0.0, leadWave - 0.38) * 0.072;
+		} else if (thawField < 0.50) {
+			// Strefa spękań w pasmach dryfu: otwieramy głównie pasma leadBand (bez zamkniętej siatki wielokątów)
+			boolean inLeadCorridor = leadBand > 0.55;
+			double macroLeadThresh = inLeadCorridor ? (0.108 + (leadBand - 0.55) * 0.085) : 0.0;
 			activeGapThresh = macroLeadThresh;
-			openWater = plate.macroEdgeDist < macroLeadThresh;
-			isPressureSeam = !openWater && plate.edgeDist < 0.062;
+			boolean openMacro = macroLeadThresh > 0.0 && plate.macroEdgeDist < macroLeadThresh;
+			boolean bayDrop = leadBand > 0.66 && cellRand > 0.48;
+			openWater = openMacro || bayDrop;
+			isPressureSeam = !openWater && plate.edgeDist < 0.072;
+		} else {
+			// Zwarta zamarznięta tafla jeziora: pojedyncze szerokie kanały tam gdzie pasmo bardzo silne, reszta lita z szwami
+			double macroLeadThresh = leadBand > 0.78 ? (0.112 + (leadBand - 0.78) * 0.095) : 0.0;
+			activeGapThresh = macroLeadThresh;
+			boolean openMacro = macroLeadThresh > 0.0 && plate.macroEdgeDist < macroLeadThresh;
+			boolean pocketDrop = leadBand > 0.86 && cellRand > 0.58;
+			openWater = openMacro || pocketDrop;
+			isPressureSeam = !openWater && plate.edgeDist < 0.068;
 		}
 
 		if (openWater) {
@@ -349,8 +356,7 @@ public final class IceFloePhase {
 			return;
 		}
 
-		boolean isCrackEdge = plate.macroEdgeDist < activeGapThresh + 0.055
-				|| (thawField < 0.46 && plate.edgeDist < activeGapThresh + 0.048);
+		boolean isCrackEdge = activeGapThresh > 0.0 && plate.macroEdgeDist < activeGapThresh + 0.055;
 		IceFloeBlockPlacer.placeFrozenLakePan(
 				chunk, sections, minY, minSectionY, maxY, wx, lx, y, wz, lz,
 				plate, isCrackEdge, isPressureSeam, waterBelow, seed, pos
@@ -358,7 +364,7 @@ public final class IceFloePhase {
 	}
 
 	/**
-	 * Zamarznięta rzeka ({@code FROZEN_RIVER}): płaskie, kanciaste kry rzeczne z otwartym nurtem pośrodku.
+	 * Zamarznięta rzeka ({@code FROZEN_RIVER}): płaskie kry rzeczne z czystym, otwartym nurtem pośrodku.
 	 */
 	private static void applyFrozenRiverColumn(
 			ChunkAccess chunk,
@@ -381,14 +387,12 @@ public final class IceFloePhase {
 			double leadWave,
 			BlockPos.MutableBlockPos pos
 	) {
-		double gapThresh = 0.095 + Math.max(0.0, leadWave - 0.40) * 0.09 + Math.max(0.0, cellGapJitter * 0.6);
+		double gapThresh = 0.112 + Math.max(0.0, leadWave - 0.40) * 0.085 + Math.max(0.0, cellGapJitter * 0.5);
 		if (plate.sizeClass == 0) {
-			gapThresh *= 0.72;
+			gapThresh *= 0.92;
 		}
-		boolean openWater = (waterBelow && cellRand > 0.78) || plate.edgeDist < gapThresh;
-		if (waterBelow && !openWater && plate.edgeDist < gapThresh + 0.065) {
-			openWater = true;
-		}
+		double effectiveGap = waterBelow ? Math.max(gapThresh, 0.135) : Math.max(gapThresh, 0.104);
+		boolean openWater = (waterBelow && cellRand > 0.72) || plate.edgeDist < effectiveGap;
 
 		if (openWater) {
 			boolean nearLand = IceFloeBlockPlacer.isNearShoreInChunk(section, minX, minZ, wx, y, wz);
@@ -407,7 +411,7 @@ public final class IceFloePhase {
 			return;
 		}
 
-		boolean isOuterRim = plate.edgeDist < gapThresh + 0.11;
+		boolean isOuterRim = plate.edgeDist < effectiveGap + 0.11;
 		IceFloeBlockPlacer.placeRiverIcePan(
 				chunk, sections, minSectionY, maxY, wx, lx, y, wz, lz, plate.cellHash, isOuterRim, pos
 		);

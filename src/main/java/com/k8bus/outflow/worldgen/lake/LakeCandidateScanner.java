@@ -69,17 +69,14 @@ final class LakeCandidateScanner {
 		for (int i = 1; i <= samples; i++) {
 			for (int j = 1; j <= samples; j++) {
 				int h = heightGrid[i][j];
-				if (h > 63 && h <= maxLakeY) {
-					int hL = heightGrid[i - 1][j];
-					int hR = heightGrid[i + 1][j];
-					int hU = heightGrid[i][j - 1];
-					int hD = heightGrid[i][j + 1];
-					if (h <= hL && h <= hR && h <= hU && h <= hD
-							&& !(h == hL && h == hR && h == hU && h == hD)) {
-						int cx = gridCellOriginX + (i - 1) * stepCells;
-						int cz = gridCellOriginZ + (j - 1) * stepCells;
-						candidates.add(new int[]{cx, cz, h});
-					}
+				if (h > 63 && h <= maxLakeY
+						&& h <= heightGrid[i - 1][j]
+						&& h <= heightGrid[i + 1][j]
+						&& h <= heightGrid[i][j - 1]
+						&& h <= heightGrid[i][j + 1]) {
+					int cx = gridCellOriginX + (i - 1) * stepCells;
+					int cz = gridCellOriginZ + (j - 1) * stepCells;
+					candidates.add(new int[]{cx, cz, h});
 				}
 			}
 		}

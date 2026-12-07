@@ -59,39 +59,42 @@ final class SiaProglacialEvaluator {
 			out.isBrashApron = true;
 		}
 
-		// 2. Wyrzeźbione oderwane góry lodowe ze zwężającymi się podwodnymi kilami z niebieskiego lodu (4,5..68 bloków)
-		if (distInFront >= 4.5f && distInFront <= 68.0f && waterDepth >= 3.2f) {
+		// 2. Wyrzeźbione oderwane góry lodowe ze zwężającymi się podwodnymi kilami z niebieskiego lodu (4,5..54 bloków)
+		if (distInFront >= 4.5f && distInFront <= 54.0f && waterDepth >= 3.4f) {
 			SiaIcebergSampler.sampleCalvedIceberg(
 					wx, wz, worldSeed ^ 0x1CEBE46L, distInFront,
-					Math.min(28.0f, Math.max(10.0f, cliffScale)), waterLevel, bedInterp, out
+					Math.min(24.0f, Math.max(9.0f, cliffScale)), waterLevel, bedInterp, out
 			);
 		}
 
-		// 3. Mniejsze, świeżo odłamane spójne bryły lodu (growlery) oddalone min. 4,2 bloku od ściany (4,2..30 bloków)
-		if (!out.isIceberg && distInFront >= 4.2f && distInFront <= 30.0f && waterDepth >= 1.8f) {
+		// 3. Mniejsze, świeżo odłamane spójne bryły lodu (growlery) oddalone min. 4,2 bloku od ściany (4,2..22 bloków)
+		if (!out.isIceberg && distInFront >= 4.2f && distInFront <= 22.0f && waterDepth >= 2.0f) {
 			SiaIcebergSampler.sampleFloatingGrowlers(
 					wx, wz, worldSeed ^ 0x6401E4L, distInFront, waterLevel, bedInterp, out
 			);
 		}
 
-		// 4. Dryfujące kanciaste kry i smugi gruzu lodowego dla IceFloePhase (6,0..172 bloków)
-		// Zasiewamy pełniejsze płyty (edgeDist >= 0.014) ułożone w spójne jęzory dryfu,
-		// dzięki czemu IceFloePhase może samodzielnie wyrzeźbić mokre krawędzie i podwodne półki błękitnego lodu.
-		if (!out.isIceberg && !out.isGrowler && distInFront >= 6.0f && distInFront <= 172.0f && waterDepth >= 2.2f) {
+		// 4. Dryfujące wyspy i skupiska kier lodowych dla IceFloePhase (6,0..148 bloków)
+		// Zasiewamy wyłącznie płyty oddzielone szerokim kanałem wody (edgeDist >= 0.098),
+		// eliminując sub-blokowe szwy 1x1 oraz luźne piksele na otwartej wodzie.
+		if (!out.isIceberg && !out.isGrowler && distInFront >= 6.0f && distInFront <= 148.0f && waterDepth >= 2.2f) {
 			FloePlateSample plate = out.floeScratch;
 			IceFloeVoronoiSampler.sampleFloePlate(wx, wz, worldSeed, plate);
-			if (plate.edgeDist >= 0.014) {
+			if (plate.edgeDist >= 0.098) {
 				float plateDist = SiaBicubicSampler.sampleProglacialDistPadded(
 						field, plate.cellCenterX, plate.cellCenterZ, distInFront
 				);
-				if (plateDist >= 5.5f && plateDist <= 172.0f) {
+				if (plateDist >= 5.5f && plateDist <= 148.0f) {
 					double ccx = plate.cellCenterX;
 					double ccz = plate.cellCenterZ;
 					double plume = 0.50
 							+ 0.30 * Math.sin(ccx * 0.024 + ccz * 0.014 + ((worldSeed >>> 6) & 255))
 							+ 0.20 * Math.cos(ccx * 0.012 - ccz * 0.029 + ((worldSeed >>> 14) & 255));
-					double distKeep = 1.0 - WorldgenMath.smoothstep(48.0, 168.0, plateDist);
-					float keepProb = WorldgenMath.clamp((float) (distKeep * (0.62 + 0.56 * plume)), 0.0f, 0.96f);
+					if (plate.sizeClass == 0 && (plume < 0.36 || plateDist > 82.0f)) {
+						return;
+					}
+					double distKeep = 1.0 - WorldgenMath.smoothstep(42.0, 145.0, plateDist);
+					float keepProb = WorldgenMath.clamp((float) (distKeep * (0.44 + 0.44 * plume)), 0.0f, 0.80f);
 					double plateRoll = ((WorldgenMath.mix64(plate.cellHash ^ 0x51AF10EL) >>> 16) & 0xFFFFL) / 65536.0;
 					if (plateRoll < keepProb) {
 						out.seedFloeIce = true;
