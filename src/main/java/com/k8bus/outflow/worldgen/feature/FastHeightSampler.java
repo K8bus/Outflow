@@ -2,6 +2,8 @@ package com.k8bus.outflow.worldgen.feature;
 
 import java.lang.ref.WeakReference;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import net.minecraft.util.KeyDispatchDataCodec;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -172,12 +174,17 @@ public final class FastHeightSampler {
 			return cached.sampler;
 		}
 
-		// Odczyt wstępnej wysokości powierzchni oraz końcowej gęstości ze związanego NoiseRoutera w RandomState
+		// Odczyt wstępnej wysokości powierzchni oraz końcowej gęstości (preferując czyste AST przed kompilacją C2ME DFC)
 		NoiseRouter router = randomState.router();
-		DensityFunction wiredPrelim = router.preliminarySurfaceLevel();
 		DensityFunction capturedPrelim = ((Object) randomState instanceof OutflowRandomStateAccess access)
 				? access.outflow$getUncompiledPrelimSurface()
 				: null;
+		DensityFunction capturedFinal = ((Object) randomState instanceof OutflowRandomStateAccess access)
+				? access.outflow$getUncompiledFinalDensity()
+				: null;
+		DensityFunction wiredPrelim = capturedPrelim != null ? capturedPrelim : router.preliminarySurfaceLevel();
+		DensityFunction rawFinal = capturedFinal != null ? capturedFinal : router.finalDensity();
+		Map<DensityFunction, DensityFunction> cacheDedup = new HashMap<>();
 
 		DensityFunction chosenPrelim = wiredPrelim;
 		int prelimMode = PRELIM_MODE_DIRECT;
@@ -187,8 +194,8 @@ public final class FastHeightSampler {
 		int prelimSteps = 0;
 
 		DensityFunctions.FindTopSurface fts = findTopSurface(wiredPrelim);
-		if (fts == null && capturedPrelim != null) {
-			fts = findTopSurface(capturedPrelim);
+		if (fts == null && wiredPrelim != router.preliminarySurfaceLevel()) {
+			fts = findTopSurface(router.preliminarySurfaceLevel());
 		}
 
 		if (fts != null) {
@@ -200,20 +207,20 @@ public final class FastHeightSampler {
 				int steps = topY > lower ? (topY - lower) / step : 0;
 				if (steps > 16) {
 					// Lithosphere (np. overlay_1.21.9: 640..-64 krok 8 = 88 iteracji): wyszukiwanie binarne + cache 2D
-					chosenPrelim = wrapColumnCaches(fts.density());
+					chosenPrelim = wrapColumnCaches(fts.density(), cacheDedup);
 					prelimMode = PRELIM_MODE_FTS_BINARY;
 					prelimLower = lower;
 					prelimTopY = topY;
 					prelimStep = step;
 					prelimSteps = steps;
 				} else {
-					chosenPrelim = wrapColumnCaches(fts);
+					chosenPrelim = wrapColumnCaches(fts, cacheDedup);
 				}
 			} else {
-				chosenPrelim = wrapColumnCaches(fts);
+				chosenPrelim = wrapColumnCaches(fts, cacheDedup);
 			}
 		} else {
-			// Fallback dla przypadków, gdy C2ME DFC skompilował FindTopSurface zanim RandomStateMixin go przechwycił
+			// Fallback dla przypadków, gdy zewn. mod skompilował FindTopSurface zanim RandomStateMixin go przechwycił
 			DensityFunctions.FindTopSurface rawFts = findTopSurface(generatorSettings.noiseRouter().preliminarySurfaceLevel());
 			if (rawFts != null && unwrapMarkersAndHolders(rawFts.upperBound()) instanceof DensityFunctions.Constant upperConst) {
 				int step = Math.max(1, rawFts.cellHeight());
@@ -221,7 +228,7 @@ public final class FastHeightSampler {
 				int topY = Math.floorDiv((int) Math.floor(upperConst.value()), step) * step;
 				int steps = topY > lower ? (topY - lower) / step : 0;
 				if (steps > 16) {
-					DensityFunction depthFn = wrapColumnCaches(router.depth());
+					DensityFunction depthFn = wrapColumnCaches(router.depth(), cacheDedup);
 					MutableFunctionContext probe = new MutableFunctionContext();
 					double dLow = depthFn.compute(probe.set(0, Math.max(minY, -40), 0));
 					double dHigh = depthFn.compute(probe.set(0, Math.min(maxY, topY), 0));
@@ -237,7 +244,7 @@ public final class FastHeightSampler {
 			}
 		}
 
-		DensityFunction finalDensity = wrapColumnCaches(router.finalDensity());
+		DensityFunction finalDensity = wrapColumnCaches(rawFinal, cacheDedup);
 
 		// Nie przetrzymuj silnych referencji do ChunkGenerator/LevelHeightAccessor/RandomState w ThreadLocal
 		FastHeightSampler sampler = new FastHeightSampler(
@@ -509,9 +516,10 @@ public final class FastHeightSampler {
 
 	/**
 	 * Zastępuje węzły {@code Cache2D}, {@code FlatCache} i {@code CacheOnce} lekkimi buforami
-	 * w obrębie wątku (poza {@code NoiseChunk} waniliowe markery nie wykonują żadnego cache'owania).
+	 * w obrębie wątku (poza {@code NoiseChunk} waniliowe markery nie wykonują żadnego cache'owania),
+	 * współdzieląc instancje buforów pomiędzy wspólnymi poddrzewami {@code prelim} i {@code finalDensity}.
 	 */
-	private static DensityFunction wrapColumnCaches(DensityFunction fn) {
+	private static DensityFunction wrapColumnCaches(DensityFunction fn, Map<DensityFunction, DensityFunction> dedup) {
 		if (fn == null || !fn.getClass().getName().startsWith("net.minecraft.")) {
 			return fn;
 		}
@@ -520,11 +528,25 @@ public final class FastHeightSampler {
 				if (node instanceof DensityFunctions.MarkerOrMarked marker) {
 					DensityFunctions.Marker.Type type = marker.type();
 					if (type == DensityFunctions.Marker.Type.Cache2D
-							|| type == DensityFunctions.Marker.Type.FlatCache) {
-						return new ColumnCache2D(marker.wrapped());
-					}
-					if (type == DensityFunctions.Marker.Type.CacheOnce) {
-						return new PointCache3D(marker.wrapped());
+							|| type == DensityFunctions.Marker.Type.FlatCache
+							|| type == DensityFunctions.Marker.Type.CacheOnce) {
+						try {
+							DensityFunction existing = dedup.get(node);
+							if (existing != null) {
+								return existing;
+							}
+						} catch (Throwable ignored) {
+						}
+						DensityFunction cached = type == DensityFunctions.Marker.Type.CacheOnce
+								? new PointCache3D(marker.wrapped())
+								: new ColumnCache2D(marker.wrapped());
+						if (dedup.size() < 512) {
+							try {
+								dedup.put(node, cached);
+							} catch (Throwable ignored) {
+							}
+						}
+						return cached;
 					}
 				}
 				return node;
