@@ -93,4 +93,4 @@ Built `.jar` artifacts are written to `build/libs/`.
 **All Rights Reserved** — see [LICENSE](LICENSE).
 
 > *Jak chcesz uzyc kodu napisz do mnie.*  
-> *(If you want to use this code, please contact me via [GitHub](https://github.com/K8bus/outflow-0.0.1-Alpha.6).)*
+> *(If you want to use this code, please contact me via [Discord](https://discord.gg/CJ783YRr8f).)*
