@@ -6,6 +6,7 @@ import com.k8bus.outflow.worldgen.glacier.sia.SiaGlacierField;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.feature.Feature;
@@ -34,6 +35,9 @@ public final class IceFloeFeature implements Feature {
 	 */
 	@Override
 	public boolean place(WorldGenLevel level, ChunkGenerator chunkGenerator, RandomSource random, BlockPos origin) {
+		if (!Level.OVERWORLD.equals(level.getLevel().dimension())) {
+			return false;
+		}
 		int chunkX = origin.getX() >> 4;
 		int chunkZ = origin.getZ() >> 4;
 		if (OutflowConfig.features().iceFloesEnabled) {

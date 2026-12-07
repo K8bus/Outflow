@@ -8,11 +8,14 @@ import com.k8bus.outflow.worldgen.lake.AlpineTarnFeature;
 import com.k8bus.outflow.worldgen.region.OutflowRegionCommand;
 import com.k8bus.outflow.worldgen.region.OutflowRegions;
 import java.util.Set;
+import java.util.function.Predicate;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
+import net.fabricmc.fabric.api.biome.v1.BiomeSelectionContext;
 import net.fabricmc.fabric.api.biome.v1.BiomeSelectors;
 import net.fabricmc.fabric.api.biome.v1.ModificationPhase;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.tag.convention.v2.ConventionalBiomeTags;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -89,10 +92,13 @@ public class Outflow implements ModInitializer {
 		Registry.register(BuiltInRegistries.FEATURE_TYPE, id("cliff_face"), CliffFaceFeature.CODEC);
 		Registry.register(BuiltInRegistries.FEATURE_TYPE, id("ice_floe"), IceFloeFeature.CODEC);
 
-		// Dodanie cech moda do biomów Overworldu na odpowiednich etapach dekoracji
-		BiomeModifications.addFeature(BiomeSelectors.foundInOverworld(), GenerationStep.Decoration.LOCAL_MODIFICATIONS, ALPINE_TARN_PLACED);
-		BiomeModifications.addFeature(BiomeSelectors.foundInOverworld(), GenerationStep.Decoration.LOCAL_MODIFICATIONS, CLIFF_FACE_PLACED);
-		BiomeModifications.addFeature(BiomeSelectors.foundInOverworld(), GenerationStep.Decoration.TOP_LAYER_MODIFICATION, ICE_FLOE_PLACED);
+		// Dodanie cech moda do wszystkich biomów Overworldu (w tym dodawanych przez Lithostitched/TerraBlender, np. Nature's Spirit)
+		Predicate<BiomeSelectionContext> overworldBiomes = BiomeSelectors.foundInOverworld()
+				.or(BiomeSelectors.tag(BiomeTags.IS_OVERWORLD))
+				.or(BiomeSelectors.tag(ConventionalBiomeTags.IS_OVERWORLD));
+		BiomeModifications.addFeature(overworldBiomes, GenerationStep.Decoration.LOCAL_MODIFICATIONS, ALPINE_TARN_PLACED);
+		BiomeModifications.addFeature(overworldBiomes, GenerationStep.Decoration.LOCAL_MODIFICATIONS, CLIFF_FACE_PLACED);
+		BiomeModifications.addFeature(overworldBiomes, GenerationStep.Decoration.TOP_LAYER_MODIFICATION, ICE_FLOE_PLACED);
 
 		// Usunięcie waniliowych źródeł wody w biomach górskich, aby nie zakłócały hydrologii moda
 		if (OutflowConfig.main().removeMountainWaterSprings) {

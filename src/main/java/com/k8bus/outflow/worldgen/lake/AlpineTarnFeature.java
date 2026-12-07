@@ -19,6 +19,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -53,7 +54,11 @@ public final class AlpineTarnFeature implements Feature {
 	 */
 	@Override
 	public boolean place(WorldGenLevel level, ChunkGenerator chunkGenerator, RandomSource random, BlockPos origin) {
-		RandomState randomState = ((ServerLevel) level.getLevel()).getChunkSource().randomState();
+		ServerLevel serverLevel = level.getLevel();
+		if (!Level.OVERWORLD.equals(serverLevel.dimension())) {
+			return false;
+		}
+		RandomState randomState = serverLevel.getChunkSource().randomState();
 		RegistryAccess registryAccess = level.registryAccess();
 		long seed = level.getSeed();
 		BasinProfile profile = BasinProfileResolver.resolveProfile(registryAccess, seed);

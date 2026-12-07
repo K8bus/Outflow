@@ -4,6 +4,7 @@ import com.k8bus.outflow.config.OutflowConfig;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -32,7 +33,7 @@ public final class CliffFaceFeature implements Feature {
 	 */
 	@Override
 	public boolean place(WorldGenLevel level, ChunkGenerator chunkGenerator, RandomSource random, BlockPos origin) {
-		if (!OutflowConfig.features().cliffFaceEnabled) {
+		if (!Level.OVERWORLD.equals(level.getLevel().dimension()) || !OutflowConfig.features().cliffFaceEnabled) {
 			return false;
 		}
 		ChunkAccess chunk = level.getChunk(origin);
