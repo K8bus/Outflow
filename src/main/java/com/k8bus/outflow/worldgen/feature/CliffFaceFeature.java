@@ -1,6 +1,7 @@
 package com.k8bus.outflow.worldgen.feature;
 
 import com.k8bus.outflow.config.OutflowConfig;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
@@ -23,7 +24,7 @@ public final class CliffFaceFeature extends Feature<NoneFeatureConfiguration> {
 	 */
 	@Override
 	public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> context) {
-		if (!OutflowConfig.features().cliffFaceEnabled) {
+		if (!Level.OVERWORLD.equals(context.level().getLevel().dimension()) || !OutflowConfig.features().cliffFaceEnabled) {
 			return false;
 		}
 		ChunkAccess chunk = context.level().getChunk(context.origin());

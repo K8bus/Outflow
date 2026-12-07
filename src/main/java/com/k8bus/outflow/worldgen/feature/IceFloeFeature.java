@@ -4,6 +4,7 @@ import com.k8bus.outflow.config.OutflowConfig;
 import com.k8bus.outflow.worldgen.feature.icefloe.IceFloePhase;
 import com.k8bus.outflow.worldgen.glacier.sia.SiaGlacierField;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
@@ -28,6 +29,9 @@ public final class IceFloeFeature extends Feature<NoneFeatureConfiguration> {
 	@Override
 	public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> context) {
 		WorldGenLevel level = context.level();
+		if (!Level.OVERWORLD.equals(level.getLevel().dimension())) {
+			return false;
+		}
 		BlockPos origin = context.origin();
 		int chunkX = origin.getX() >> 4;
 		int chunkZ = origin.getZ() >> 4;
