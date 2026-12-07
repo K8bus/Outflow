@@ -1,29 +1,20 @@
 package com.k8bus.outflow.worldgen.feature;
 
 import com.k8bus.outflow.config.OutflowConfig;
-import com.mojang.serialization.MapCodec;
-import net.minecraft.core.BlockPos;
-import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.chunk.ChunkAccess;
-import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.feature.Feature;
+import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
+import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
 
 /**
  * Cecha generowania świata (feature) uruchamiająca etap odsłaniania skalnych ścian klifów w chunku.
  */
-public final class CliffFaceFeature implements Feature {
+public final class CliffFaceFeature extends Feature<NoneFeatureConfiguration> {
 	/** Pojedyncza współdzielona instancja cechy (singleton). */
 	public static final CliffFaceFeature INSTANCE = new CliffFaceFeature();
-	/** Kodek serializacji zwracający zawsze instancję {@link #INSTANCE} (brak dodatkowej konfiguracji). */
-	public static final MapCodec<CliffFaceFeature> CODEC = MapCodec.unit(INSTANCE);
 
-	/**
-	 * Zwraca kodek używany do serializacji i deserializacji tej cechy.
-	 */
-	@Override
-	public MapCodec<CliffFaceFeature> codec() {
-		return CODEC;
+	private CliffFaceFeature() {
+		super(NoneFeatureConfiguration.CODEC);
 	}
 
 	/**
@@ -31,11 +22,11 @@ public final class CliffFaceFeature implements Feature {
 	 * o ile opcja {@code features.cliffFaceEnabled} jest włączona w konfiguracji.
 	 */
 	@Override
-	public boolean place(WorldGenLevel level, ChunkGenerator chunkGenerator, RandomSource random, BlockPos origin) {
+	public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> context) {
 		if (!OutflowConfig.features().cliffFaceEnabled) {
 			return false;
 		}
-		ChunkAccess chunk = level.getChunk(origin);
+		ChunkAccess chunk = context.level().getChunk(context.origin());
 		CliffFacePhase.apply(chunk);
 		return true;
 	}

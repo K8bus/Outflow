@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.Holder;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import com.k8bus.outflow.worldgen.feature.CachingBiomeResolver;
 
 /**
  * Odkrywanie i budowa planów samodzielnych lodowców dolinnych (bez powiązanego basenu jeziora)
@@ -51,7 +51,7 @@ final class StandaloneGlacierDiscovery {
 		int minZ = profile.macroMinBlock(macroZ);
 		int macroSize = profile.macroSize;
 
-		BiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+		CachingBiomeResolver biomeResolver = CachingBiomeResolver.create(ctx.chunkGenerator().getBiomeSource(), ctx.randomState());
 		FastHeightSampler heightSampler = FastHeightSampler.forCurrentThread(
 				ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 		);

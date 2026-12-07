@@ -119,8 +119,9 @@ final class StructureGlacierRelocator {
 
 			// Wstępny test 3: szybka kontrola biomu przed kosztowniejszym uruchomieniem findValidGenerationPoint
 			if (!undergroundStep) {
-				if (!context.validBiome().test(context.biomeResolver().getNoiseBiome(
-						QuartPos.fromBlock(candX), QuartPos.fromBlock(centerY), QuartPos.fromBlock(candZ)
+				if (!context.validBiome().test(context.biomeSource().getNoiseBiome(
+						QuartPos.fromBlock(candX), QuartPos.fromBlock(centerY), QuartPos.fromBlock(candZ),
+						context.randomState().sampler()
 				))) {
 					continue;
 				}
@@ -153,8 +154,6 @@ final class StructureGlacierRelocator {
 					context.registryAccess(),
 					context.chunkGenerator(),
 					context.biomeSource(),
-					context.climateSampler(),
-					context.biomeResolver(),
 					context.randomState(),
 					context.structureTemplateManager(),
 					candRandom,

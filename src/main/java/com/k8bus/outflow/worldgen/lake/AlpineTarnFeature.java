@@ -12,7 +12,6 @@ import com.k8bus.outflow.worldgen.river.outflow.OutflowRiverData;
 import com.k8bus.outflow.worldgen.river.outflow.OutflowRiverSystem;
 import com.k8bus.outflow.worldgen.river.regional.RegionalRiver;
 import com.k8bus.outflow.worldgen.river.regional.RegionalRiverSystem;
-import com.mojang.serialization.MapCodec;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -26,24 +25,19 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.feature.Feature;
+import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
+import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
 
 /**
  * Główna cecha generowania świata (Feature) odpowiedzialna za orkiestrację umieszczania w chunkach
  * wykrytych niecek jezior, lodowców dolinowych i pól lodowcowych SIA oraz rzek odpływowych i regionalnych.
  */
-public final class AlpineTarnFeature implements Feature {
+public final class AlpineTarnFeature extends Feature<NoneFeatureConfiguration> {
 	/** Singleton cechy rejestrowany w rejestrze cech Minecrafta. */
 	public static final AlpineTarnFeature INSTANCE = new AlpineTarnFeature();
-	/** Kodek jednostkowy zwracający zawsze instancję {@link #INSTANCE}. */
-	public static final MapCodec<AlpineTarnFeature> CODEC = MapCodec.unit(INSTANCE);
 
 	private AlpineTarnFeature() {
-	}
-
-	/** Zwraca jednostkowy kodek cechy wymagany przez interfejs {@link Feature}. */
-	@Override
-	public MapCodec<AlpineTarnFeature> codec() {
-		return CODEC;
+		super(NoneFeatureConfiguration.CODEC);
 	}
 
 	/**
@@ -52,7 +46,11 @@ public final class AlpineTarnFeature implements Feature {
 	 * wały piętrzenia lodu, lodowce dolinowe, pola lodowcowe SIA oraz rzeki odpływowe i regionalne.
 	 */
 	@Override
-	public boolean place(WorldGenLevel level, ChunkGenerator chunkGenerator, RandomSource random, BlockPos origin) {
+	public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> context) {
+		WorldGenLevel level = context.level();
+		ChunkGenerator chunkGenerator = context.chunkGenerator();
+		RandomSource random = context.random();
+		BlockPos origin = context.origin();
 		RandomState randomState = ((ServerLevel) level.getLevel()).getChunkSource().randomState();
 		RegistryAccess registryAccess = level.registryAccess();
 		long seed = level.getSeed();

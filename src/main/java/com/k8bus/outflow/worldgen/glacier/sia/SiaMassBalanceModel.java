@@ -7,7 +7,7 @@ import com.k8bus.outflow.worldgen.util.WorldgenMath;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import com.k8bus.outflow.worldgen.feature.CachingBiomeResolver;
 import net.minecraft.world.level.biome.Biomes;
 
 /**
@@ -36,7 +36,7 @@ final class SiaMassBalanceModel {
 	static boolean passesAlpinePreScreen(
 			MegaRegion mega,
 			FastHeightSampler heightSampler,
-			BiomeResolver biomeResolver,
+			CachingBiomeResolver biomeResolver,
 			int originBlockX,
 			int originBlockZ,
 			int spanBlocks,

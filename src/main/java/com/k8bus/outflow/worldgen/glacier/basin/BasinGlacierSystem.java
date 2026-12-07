@@ -17,7 +17,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import com.k8bus.outflow.worldgen.feature.CachingBiomeResolver;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -78,7 +78,7 @@ public final class BasinGlacierSystem {
 	public static CryoRegime classifyBasinRegime(
 			RegionPos.RegionContext ctx,
 			MegaRegion mega,
-			BiomeResolver biomeResolver,
+			CachingBiomeResolver biomeResolver,
 			FastHeightSampler heightSampler,
 			Holder<Biome> centerBiome,
 			LakeBasinData lake,

@@ -8,7 +8,7 @@ import com.k8bus.outflow.worldgen.region.RegionProfile;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import com.k8bus.outflow.worldgen.feature.CachingBiomeResolver;
 import net.minecraft.world.level.biome.Biomes;
 
 /**
@@ -46,7 +46,7 @@ public final class CryoRegimeClassifier {
 	public static CryoRegime classifyBasinRegime(
 			RegionPos.RegionContext ctx,
 			MegaRegion mega,
-			BiomeResolver biomeResolver,
+			CachingBiomeResolver biomeResolver,
 			FastHeightSampler heightSampler,
 			Holder<Biome> centerBiome,
 			LakeBasinData lake,

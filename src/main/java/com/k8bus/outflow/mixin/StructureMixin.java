@@ -14,7 +14,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeSource;
-import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.structure.Structure;
@@ -44,7 +43,6 @@ public class StructureMixin {
 			RegistryAccess registryAccess,
 			ChunkGenerator chunkGenerator,
 			BiomeSource biomeSource,
-			Climate.Sampler climateSampler,
 			RandomState randomState,
 			StructureTemplateManager templateManager,
 			long seed,
@@ -58,7 +56,7 @@ public class StructureMixin {
 		// Jeśli struktura lub wymiar nie podlegają ochronie, wykonaj oryginalną generację bez narzutu
 		if (!LakeStructureGuard.shouldProtectStructure(self, chunkGenerator, dimension)) {
 			return original.call(
-					holder, dimension, registryAccess, chunkGenerator, biomeSource, climateSampler,
+					holder, dimension, registryAccess, chunkGenerator, biomeSource,
 					randomState, templateManager, seed, chunkPos, references, heightAccessor, validBiome
 			);
 		}
@@ -68,7 +66,7 @@ public class StructureMixin {
 		);
 		try {
 			StructureStart start = original.call(
-					holder, dimension, registryAccess, chunkGenerator, biomeSource, climateSampler,
+					holder, dimension, registryAccess, chunkGenerator, biomeSource,
 					randomState, templateManager, seed, chunkPos, references, heightAccessor, validBiome
 			);
 			// Końcowa walidacja: odrzuć wygenerowaną strukturę, jeśli jej obszar koliduje z jeziorem

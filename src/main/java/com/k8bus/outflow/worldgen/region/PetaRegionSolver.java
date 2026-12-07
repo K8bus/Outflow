@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import com.k8bus.outflow.worldgen.feature.CachingBiomeResolver;
 
 /**
  * 5-etapowy solver kontynentalny poziomu {@link PetaRegion}:
@@ -83,7 +83,7 @@ final class PetaRegionSolver {
 		// Etap 2: Równoległa klasyfikacja CryoRegime i wyznaczenie kontynentalnego zasilania opadami/lodem
 		int oceanCellCount = 0;
 		if (stripes <= 1) {
-			BiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+			CachingBiomeResolver biomeResolver = CachingBiomeResolver.create(ctx.chunkGenerator().getBiomeSource(), ctx.randomState());
 			oceanCellCount = classifyBiomeRows(0, side, side, halo, cellShift, cellSize, minBlockX, minBlockZ,
 					seaLevel, biomeResolver, minPrelimY, meanPrelimY, hasOceanSubSample,
 					regime, localWaterYield, localIceYield);
@@ -92,7 +92,7 @@ final class PetaRegionSolver {
 			ParallelRowExecutor.runParallelRows(stripes, stripe -> {
 				int z0 = (stripe * side) / stripes;
 				int z1 = ((stripe + 1) * side) / stripes;
-				BiomeResolver stripeBiome = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+				CachingBiomeResolver stripeBiome = CachingBiomeResolver.create(ctx.chunkGenerator().getBiomeSource(), ctx.randomState());
 				stripeOceanCounts[stripe] = classifyBiomeRows(z0, z1, side, halo, cellShift, cellSize,
 						minBlockX, minBlockZ, seaLevel, stripeBiome, minPrelimY, meanPrelimY,
 						hasOceanSubSample, regime, localWaterYield, localIceYield);
@@ -282,7 +282,7 @@ final class PetaRegionSolver {
 			int minBlockX,
 			int minBlockZ,
 			int seaLevel,
-			BiomeResolver biomeResolver,
+			CachingBiomeResolver biomeResolver,
 			short[] minPrelimY,
 			short[] meanPrelimY,
 			boolean[] hasOceanSubSample,

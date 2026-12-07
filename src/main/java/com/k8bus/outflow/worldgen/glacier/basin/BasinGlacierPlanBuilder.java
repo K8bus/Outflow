@@ -9,7 +9,7 @@ import com.k8bus.outflow.worldgen.util.WorldgenMath;
 import java.util.Arrays;
 import net.minecraft.core.Holder;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import com.k8bus.outflow.worldgen.feature.CachingBiomeResolver;
 
 /**
  * Budowniczy kompletnego {@link BasinGlacierPlan} dla niecki jeziornej ({@link CryoRegime#GLACIAL_WALL}
@@ -162,7 +162,7 @@ final class BasinGlacierPlanBuilder {
 			heightSampler = FastHeightSampler.forCurrentThread(
 					ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 			);
-			BiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+			CachingBiomeResolver biomeResolver = CachingBiomeResolver.create(ctx.chunkGenerator().getBiomeSource(), ctx.randomState());
 			int seaLevel = heightSampler.getSeaLevel();
 
 			// 3a. Kierunek najniższego siodła na krawędzi niecki (naturalny wylot doliny)

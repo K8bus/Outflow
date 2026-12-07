@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.core.Holder;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import com.k8bus.outflow.worldgen.feature.CachingBiomeResolver;
 
 /**
  * 6-etapowy solver zlewniowy poziomu {@link MegaRegion} z integracją kontynentalnych portali {@link PetaRegion}:
@@ -82,14 +82,14 @@ final class MegaRegionSolver {
 
 		// Etap 2: Równoległa klasyfikacja CryoRegime oraz wyznaczenie lokalnego dopływu opadów wody i akumulacji lodu
 		if (stripes <= 1) {
-			BiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+			CachingBiomeResolver biomeResolver = CachingBiomeResolver.create(ctx.chunkGenerator().getBiomeSource(), ctx.randomState());
 			classifyBiomeRows(0, side, side, halo, cellShift, halfCell, minBlockX, minBlockZ, seaLevel,
 					biomeResolver, prelimY, regime, localWaterYield, localIceYield);
 		} else {
 			ParallelRowExecutor.runParallelRows(stripes, stripe -> {
 				int z0 = (stripe * side) / stripes;
 				int z1 = ((stripe + 1) * side) / stripes;
-				BiomeResolver stripeBiome = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+				CachingBiomeResolver stripeBiome = CachingBiomeResolver.create(ctx.chunkGenerator().getBiomeSource(), ctx.randomState());
 				classifyBiomeRows(z0, z1, side, halo, cellShift, halfCell, minBlockX, minBlockZ, seaLevel,
 						stripeBiome, prelimY, regime, localWaterYield, localIceYield);
 			});
@@ -338,7 +338,7 @@ final class MegaRegionSolver {
 			int minBlockX,
 			int minBlockZ,
 			int seaLevel,
-			BiomeResolver biomeResolver,
+			CachingBiomeResolver biomeResolver,
 			short[] prelimY,
 			byte[] regime,
 			float[] localWaterYield,

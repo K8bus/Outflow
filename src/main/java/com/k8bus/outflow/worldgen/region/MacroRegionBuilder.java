@@ -19,7 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.Holder;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import com.k8bus.outflow.worldgen.feature.CachingBiomeResolver;
 
 /**
  * Konstruktor {@link MacroRegion}: łączy nadrzędny {@link MegaRegion}, rozwiązane jeziora i ich reżimy,
@@ -70,7 +70,7 @@ final class MacroRegionBuilder {
 				? MacroRegion.EMPTY_LAKE_GLACIERS
 				: new BasinGlacierPlan[lakes.length];
 		if (lakes.length > 0) {
-			BiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+			CachingBiomeResolver biomeResolver = CachingBiomeResolver.create(ctx.chunkGenerator().getBiomeSource(), ctx.randomState());
 			FastHeightSampler heightSampler = FastHeightSampler.forCurrentThread(
 					ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 			);
@@ -401,7 +401,7 @@ final class MacroRegionBuilder {
 	 * Zwraca górne ograniczenie temperatury zamarzania, gdy jezioro jest otoczone zimą, lub {@link Float#POSITIVE_INFINITY}.
 	 */
 	private static float computeWinterEnclosureTempCap(
-			BiomeResolver biomeResolver,
+			CachingBiomeResolver biomeResolver,
 			LakeBasinData lake
 	) {
 		int cx = (lake.minBlockX + lake.maxBlockX) >> 1;

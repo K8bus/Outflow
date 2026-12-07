@@ -23,7 +23,9 @@ import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.levelgen.GenerationStep;
+import net.minecraft.world.level.levelgen.feature.ConfiguredFeature;
 import net.minecraft.world.level.levelgen.feature.Feature;
+import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,23 +45,23 @@ public class Outflow implements ModInitializer {
 	public static Block TARN_MARKER;
 
 	/** Instancja cechy generującej jeziora wysokogórskie (alpejskie stawy). */
-	public static final Feature ALPINE_TARN_FEATURE = AlpineTarnFeature.INSTANCE;
+	public static final Feature<NoneFeatureConfiguration> ALPINE_TARN_FEATURE = AlpineTarnFeature.INSTANCE;
 	/** Klucz skonfigurowanej cechy jeziora wysokogórskiego. */
-	public static final ResourceKey<Feature> ALPINE_TARN_CONFIGURED = ResourceKey.create(Registries.FEATURE, id("alpine_tarn_lake"));
+	public static final ResourceKey<ConfiguredFeature<?, ?>> ALPINE_TARN_CONFIGURED = ResourceKey.create(Registries.CONFIGURED_FEATURE, id("alpine_tarn_lake"));
 	/** Klucz umieszczanej cechy jeziora wysokogórskiego w biomach. */
 	public static final ResourceKey<PlacedFeature> ALPINE_TARN_PLACED = ResourceKey.create(Registries.PLACED_FEATURE, id("alpine_tarn_lake"));
 
 	/** Instancja cechy generującej strome ściany skalne i klify. */
-	public static final Feature CLIFF_FACE_FEATURE = CliffFaceFeature.INSTANCE;
+	public static final Feature<NoneFeatureConfiguration> CLIFF_FACE_FEATURE = CliffFaceFeature.INSTANCE;
 	/** Klucz skonfigurowanej cechy ścian skalnych. */
-	public static final ResourceKey<Feature> CLIFF_FACE_CONFIGURED = ResourceKey.create(Registries.FEATURE, id("cliff_face"));
+	public static final ResourceKey<ConfiguredFeature<?, ?>> CLIFF_FACE_CONFIGURED = ResourceKey.create(Registries.CONFIGURED_FEATURE, id("cliff_face"));
 	/** Klucz umieszczanej cechy ścian skalnych w biomach. */
 	public static final ResourceKey<PlacedFeature> CLIFF_FACE_PLACED = ResourceKey.create(Registries.PLACED_FEATURE, id("cliff_face"));
 
 	/** Instancja cechy generującej kry lodowe na powierzchni wody. */
-	public static final Feature ICE_FLOE_FEATURE = IceFloeFeature.INSTANCE;
+	public static final Feature<NoneFeatureConfiguration> ICE_FLOE_FEATURE = IceFloeFeature.INSTANCE;
 	/** Klucz skonfigurowanej cechy kier lodowych. */
-	public static final ResourceKey<Feature> ICE_FLOE_CONFIGURED = ResourceKey.create(Registries.FEATURE, id("ice_floe"));
+	public static final ResourceKey<ConfiguredFeature<?, ?>> ICE_FLOE_CONFIGURED = ResourceKey.create(Registries.CONFIGURED_FEATURE, id("ice_floe"));
 	/** Klucz umieszczanej cechy kier lodowych w biomach. */
 	public static final ResourceKey<PlacedFeature> ICE_FLOE_PLACED = ResourceKey.create(Registries.PLACED_FEATURE, id("ice_floe"));
 
@@ -84,10 +86,10 @@ public class Outflow implements ModInitializer {
 				1
 		);
 
-		// Rejestracja kodeków niestandardowych typów cech generacji terenu
-		Registry.register(BuiltInRegistries.FEATURE_TYPE, id("alpine_tarn_lake"), AlpineTarnFeature.CODEC);
-		Registry.register(BuiltInRegistries.FEATURE_TYPE, id("cliff_face"), CliffFaceFeature.CODEC);
-		Registry.register(BuiltInRegistries.FEATURE_TYPE, id("ice_floe"), IceFloeFeature.CODEC);
+		// Rejestracja niestandardowych cech generacji terenu
+		Registry.register(BuiltInRegistries.FEATURE, id("alpine_tarn_lake"), ALPINE_TARN_FEATURE);
+		Registry.register(BuiltInRegistries.FEATURE, id("cliff_face"), CLIFF_FACE_FEATURE);
+		Registry.register(BuiltInRegistries.FEATURE, id("ice_floe"), ICE_FLOE_FEATURE);
 
 		// Dodanie cech moda do biomów Overworldu na odpowiednich etapach dekoracji
 		BiomeModifications.addFeature(BiomeSelectors.foundInOverworld(), GenerationStep.Decoration.LOCAL_MODIFICATIONS, ALPINE_TARN_PLACED);

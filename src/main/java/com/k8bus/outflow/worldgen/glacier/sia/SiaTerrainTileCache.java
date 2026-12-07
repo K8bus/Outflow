@@ -17,14 +17,14 @@ import java.util.function.IntConsumer;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import com.k8bus.outflow.worldgen.feature.CachingBiomeResolver;
 import net.minecraft.world.level.biome.Biomes;
 
 /**
  * Współdzielona, wielowątkowa i deduplikowana pamięć podręczna kafelków terenu oraz klimatu biomów
  * ({@code 32x32} komórki SIA = {@code 256x256} bloków w rozdzielczości 8-blokowej) dla {@link SiaGlacierField}.
  *
- * <p>Eliminuje powtórne próbkowanie {@link FastHeightSampler} i {@link BiomeResolver} na szerokich,
+ * <p>Eliminuje powtórne próbkowanie {@link FastHeightSampler} i {@link CachingBiomeResolver} na szerokich,
  * nakładających się marginesach halo sąsiednich regionów {@link MacroRegion} (oszczędność 60–75% próbek 3D)
  * oraz równolegle oblicza brakujące kafelki na współdzielonej puli wątków {@link ParallelRowExecutor}.
  */
@@ -214,7 +214,7 @@ public final class SiaTerrainTileCache {
 				FastHeightSampler sampler = FastHeightSampler.forCurrentThread(
 						ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 				);
-				BiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+				CachingBiomeResolver biomeResolver = CachingBiomeResolver.create(ctx.chunkGenerator().getBiomeSource(), ctx.randomState());
 				computeAndComplete(owned.get(0), sampler, biomeResolver);
 			} else {
 				final List<PendingTile> batch = owned;
@@ -291,7 +291,7 @@ public final class SiaTerrainTileCache {
 		FastHeightSampler sampler = FastHeightSampler.forCurrentThread(
 				ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 		);
-		BiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+		CachingBiomeResolver biomeResolver = CachingBiomeResolver.create(ctx.chunkGenerator().getBiomeSource(), ctx.randomState());
 		while (idx < size) {
 			computeAndComplete(batch.get(idx), sampler, biomeResolver);
 			idx = cursor.getAndIncrement();
@@ -301,7 +301,7 @@ public final class SiaTerrainTileCache {
 	private static void computeAndComplete(
 			PendingTile pending,
 			FastHeightSampler heightSampler,
-			BiomeResolver biomeResolver
+			CachingBiomeResolver biomeResolver
 	) {
 		TileKey key = pending.key;
 		try {
@@ -321,7 +321,7 @@ public final class SiaTerrainTileCache {
 			int tileZ,
 			int seaLevel,
 			FastHeightSampler heightSampler,
-			BiomeResolver biomeResolver
+			CachingBiomeResolver biomeResolver
 	) {
 		short[] heights = new short[TILE_AREA];
 		float[] temps = new float[TILE_AREA];

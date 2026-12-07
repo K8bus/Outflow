@@ -15,7 +15,7 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import com.k8bus.outflow.worldgen.feature.CachingBiomeResolver;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
@@ -152,7 +152,7 @@ final class OutflowRiverPathfinder {
 		}
 
 		FastHeightSampler sampler = FastHeightSampler.forCurrentThread(chunkGenerator, heightAccessor, randomState);
-		BiomeResolver biomeResolver = chunkGenerator.getBiomeSource().createCachingResolver(randomState);
+		CachingBiomeResolver biomeResolver = CachingBiomeResolver.create(chunkGenerator.getBiomeSource(), randomState);
 
 		int maxGoals = targetLakes.size() * 2 + 24;
 		int[] goalCx = new int[maxGoals];

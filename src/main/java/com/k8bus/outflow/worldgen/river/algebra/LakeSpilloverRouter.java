@@ -12,7 +12,7 @@ import java.util.List;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import com.k8bus.outflow.worldgen.feature.CachingBiomeResolver;
 import net.minecraft.world.level.biome.Biomes;
 
 /**
@@ -30,7 +30,7 @@ public final class LakeSpilloverRouter {
 			RegionalRiver[] megaRivers,
 			SolvedDrainageNetwork net,
 			FastHeightSampler heightSampler,
-			BiomeResolver biomeResolver,
+			CachingBiomeResolver biomeResolver,
 			long worldSeed,
 			boolean isLitho,
 			int seaLevel,

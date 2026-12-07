@@ -13,7 +13,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import com.k8bus.outflow.worldgen.feature.CachingBiomeResolver;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 
@@ -68,7 +68,7 @@ final class LakeBasinDiscovery {
 		RandomSource rand = RandomSource.create(regionSeed);
 
 		FastHeightSampler heightSampler = FastHeightSampler.forCurrentThread(chunkGenerator, heightAccessor, randomState);
-		BiomeResolver biomeResolver = chunkGenerator.getBiomeSource().createCachingResolver(randomState);
+		CachingBiomeResolver biomeResolver = CachingBiomeResolver.create(chunkGenerator.getBiomeSource(), randomState);
 		int seaLevel = heightSampler.getSeaLevel();
 		LakeHeightCache heightCache = new LakeHeightCache(
 				profile == BasinProfile.MEGA ? 16384 : 8192,

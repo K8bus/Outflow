@@ -4,34 +4,27 @@ import java.lang.ref.WeakReference;
 import java.util.Arrays;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.chunk.ChunkGenerator;
-import net.minecraft.world.level.levelgen.Aquifer;
+import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.NoiseRouter;
 import net.minecraft.world.level.levelgen.NoiseSettings;
 import net.minecraft.world.level.levelgen.RandomState;
-import net.minecraft.world.level.levelgen.densityfunction.DensityFunction;
-import net.minecraft.world.level.levelgen.densityfunction.DensitySampler;
-import net.minecraft.world.level.levelgen.densityfunction.DensitySamplerSet;
-import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 
 /**
- * Szybki próbnik wysokości powierzchni terenu dla {@link NoiseBasedChunkGenerator} (Minecraft 26.3+).
+ * Szybki próbnik wysokości powierzchni terenu dla {@link NoiseBasedChunkGenerator} (Minecraft 26.1 / 1.21.1).
  *
  * <p>Standardowa metoda {@code ChunkGenerator.getBaseHeight} dla każdego pojedynczego zapytania {@code (x, z)}
- * tworzy pełny obiekt {@code DensityVolume} oraz {@code NoiseChunk} obejmujący całą wysokość świata.
+ * tworzy pełną kolumnę szumu obejmującą całą wysokość świata.
  *
  * <p>Zamiast tego niniejszy próbnik:
  * <ol>
- *   <li>Korzysta z buforowanego dla wątku kontekstu {@link SamplerContext} związanego ze skompilowanymi
- *       instancjami {@link DensitySampler} z {@link RandomState}, dzięki czemu współdzielone węzły grafu DAG
- *       i pamięci podręczne szumu 2D są obliczane tylko raz.</li>
- *   <li>Wykorzystuje {@code Aquifer.Config#surfaceLevel} (z zapasowym {@code NoiseRouter#chunkSurfaceLevel})
- *       jako szybki estymator 2D do błyskawicznego pomijania oceanów i wyznaczania bezpiecznego pułapu startowego
- *       ponad poszarpanymi szczytami (w tym z modyfikacji Lithosphere).</li>
- *   <li>Wykonuje ciasne sondowanie w dół oraz wyszukiwanie binarne bezpośrednio na {@code finalDensity}
- *       bez żadnych alokacji na pojedyncze zapytanie.</li>
+ *   <li>Korzysta bezpośrednio ze związanych instancji {@link DensityFunction} z {@link RandomState#router()}
+ *       oraz wielokrotnego użytku kontekstu {@link MutableFunctionContext} (zero alokacji na zapytanie).</li>
+ *   <li>Wykorzystuje {@code NoiseRouter#preliminarySurfaceLevel} jako szybki estymator 2D do pomijania oceanów
+ *       i wyznaczania bezpiecznego pułapu startowego ponad poszarpanymi szczytami.</li>
+ *   <li>Wykonuje ciasne sondowanie w dół oraz wyszukiwanie binarne bezpośrednio na {@code finalDensity}.</li>
  * </ol>
  */
 public final class FastHeightSampler {
@@ -54,10 +47,12 @@ public final class FastHeightSampler {
 	private final RandomState fallbackRandomState;
 	/** Flaga określająca, czy aktywna jest szybka ścieżka oparta na funkcjach gęstości szumu. */
 	private final boolean useFastNoise;
-	/** Związany próbnik 2D wstępnej wysokości powierzchni terenu. */
-	private final DensitySampler.Bound prelimSampler;
-	/** Związany próbnik 3D końcowej gęstości terenu ({@code finalDensity}). */
-	private final DensitySampler.Bound finalDensitySampler;
+	/** Funkcja gęstości 2D wstępnej wysokości powierzchni terenu. */
+	private final DensityFunction prelimDensity;
+	/** Funkcja gęstości 3D końcowej gęstości terenu ({@code finalDensity}). */
+	private final DensityFunction finalDensity;
+	/** Wielokrotnego użytku kontekst jednopunktowy (bezpieczny wyłącznie dla bieżącego wątku). */
+	private final MutableFunctionContext pointCtx;
 	/** Maksymalna współrzędna {@code Y} próbkowanego zakresu wysokości. */
 	private final int maxY;
 	/** Poziom morza skonfigurowany w generatorze. */
@@ -78,8 +73,8 @@ public final class FastHeightSampler {
 			LevelHeightAccessor fallbackLevel,
 			RandomState fallbackRandomState,
 			boolean useFastNoise,
-			DensitySampler.Bound prelimSampler,
-			DensitySampler.Bound finalDensitySampler,
+			DensityFunction prelimDensity,
+			DensityFunction finalDensity,
 			int maxY,
 			int seaLevel,
 			int cellWidth,
@@ -89,17 +84,19 @@ public final class FastHeightSampler {
 		this.fallbackLevel = fallbackLevel;
 		this.fallbackRandomState = fallbackRandomState;
 		this.useFastNoise = useFastNoise;
-		this.prelimSampler = prelimSampler;
-		this.finalDensitySampler = finalDensitySampler;
+		this.prelimDensity = prelimDensity;
+		this.finalDensity = finalDensity;
 		this.maxY = maxY;
 		this.seaLevel = seaLevel;
 		this.cellWidth = cellWidth;
 		this.cellHeight = cellHeight;
 		if (useFastNoise) {
+			this.pointCtx = new MutableFunctionContext();
 			this.heightCacheKeys = new long[HEIGHT_CACHE_SIZE];
 			Arrays.fill(this.heightCacheKeys, EMPTY_KEY);
 			this.heightCacheVals = new short[HEIGHT_CACHE_SIZE];
 		} else {
+			this.pointCtx = null;
 			this.heightCacheKeys = null;
 			this.heightCacheVals = null;
 		}
@@ -141,17 +138,10 @@ public final class FastHeightSampler {
 			return cached.sampler;
 		}
 
-		// Związanie funkcji gęstości wstępnej powierzchni oraz końcowej gęstości z buforowanym SamplerContext
-		NoiseRouter router = generatorSettings.noiseRouter();
-		DensityFunction rawPrelim = generatorSettings.aquifers()
-				.map(Aquifer.Config::surfaceLevel)
-				.orElse(router.chunkSurfaceLevel());
-		DensityFunction rawFinal = router.finalDensity();
-
-		SamplerContext samplerContext = SamplerContext.builder().enableCaches().build();
-		DensitySamplerSet samplers = randomState.samplersWithContext(samplerContext);
-		DensitySampler.Bound prelimSampler = samplers.get(rawPrelim);
-		DensitySampler.Bound finalDensitySampler = samplers.get(rawFinal);
+		// Odczyt wstępnej wysokości powierzchni oraz końcowej gęstości ze związanego NoiseRoutera w RandomState
+		NoiseRouter router = randomState.router();
+		DensityFunction prelimDensity = router.preliminarySurfaceLevel();
+		DensityFunction finalDensity = router.finalDensity();
 
 		// Nie przetrzymuj silnych referencji do ChunkGenerator/LevelHeightAccessor/RandomState w ThreadLocal
 		FastHeightSampler sampler = new FastHeightSampler(
@@ -159,8 +149,8 @@ public final class FastHeightSampler {
 				null,
 				null,
 				true,
-				prelimSampler,
-				finalDensitySampler,
+				prelimDensity,
+				finalDensity,
 				maxY,
 				seaLevel,
 				cellWidth,
@@ -205,7 +195,7 @@ public final class FastHeightSampler {
 		if (!useFastNoise) {
 			return true;
 		}
-		return finalDensitySampler.sampleValue(qx, y, qz) > 0.0f;
+		return sampleFinal(qx, y, qz) > 0.0;
 	}
 
 	/**
@@ -216,7 +206,7 @@ public final class FastHeightSampler {
 		if (!useFastNoise) {
 			return fallbackGenerator.getBaseHeight(qx, qz, Heightmap.Types.WORLD_SURFACE_WG, fallbackLevel, fallbackRandomState);
 		}
-		int prelim = (int) prelimSampler.sampleValue(qx, 0, qz);
+		int prelim = (int) prelimDensity.compute(pointCtx.set(qx, 0, qz));
 		return Math.min(maxY, prelim);
 	}
 
@@ -261,18 +251,22 @@ public final class FastHeightSampler {
 				Math.floorDiv(wz + (cellWidth >> 1), cellWidth) * cellWidth);
 	}
 
+	private double sampleFinal(int x, int y, int z) {
+		return finalDensity.compute(pointCtx.set(x, y, z));
+	}
+
 	private int computeHeight3D(int qx, int qz) {
-		int prelim = (int) prelimSampler.sampleValue(qx, 0, qz);
+		int prelim = (int) prelimDensity.compute(pointCtx.set(qx, 0, qz));
 
 		// Szybka ścieżka dla głębokich oraz przybrzeżnych oceanów leżących wyraźnie poniżej poziomu morza
 		if (prelim <= seaLevel - 20) {
-			if (finalDensitySampler.sampleValue(qx, seaLevel, qz) <= 0.0f) {
+			if (sampleFinal(qx, seaLevel, qz) <= 0.0) {
 				return seaLevel;
 			}
 		} else if (prelim <= seaLevel - 10) {
-			if (finalDensitySampler.sampleValue(qx, seaLevel, qz) <= 0.0f
-					&& finalDensitySampler.sampleValue(qx, seaLevel + 16, qz) <= 0.0f
-					&& finalDensitySampler.sampleValue(qx, seaLevel + 32, qz) <= 0.0f) {
+			if (sampleFinal(qx, seaLevel, qz) <= 0.0
+					&& sampleFinal(qx, seaLevel + 16, qz) <= 0.0
+					&& sampleFinal(qx, seaLevel + 32, qz) <= 0.0) {
 				return seaLevel;
 			}
 		}
@@ -284,16 +278,16 @@ public final class FastHeightSampler {
 		int skyPad = prelim >= seaLevel + 16 ? 160 : (prelim >= seaLevel ? 96 : 56);
 		int rawStart = Math.floorDiv(prelim + skyPad, cellHeight) * cellHeight;
 		int startY = Math.max(seaLevel, Math.min(maxY, rawStart));
-		float d = finalDensitySampler.sampleValue(qx, startY, qz);
+		double d = sampleFinal(qx, startY, qz);
 
-		if (d > 0.0f) {
+		if (d > 0.0) {
 			// Nadal wewnątrz wyjątkowo wysokiego szczytu -> wspinaj się w górę aż do otwartego nieba
 			int solidY = startY;
 			int airY = startY;
 			int upStep = cellHeight * 2;
 			while (airY < maxY) {
 				int nextY = Math.min(maxY, airY + upStep);
-				if (finalDensitySampler.sampleValue(qx, nextY, qz) <= 0.0f) {
+				if (sampleFinal(qx, nextY, qz) <= 0.0) {
 					airY = nextY;
 					break;
 				}
@@ -317,7 +311,7 @@ public final class FastHeightSampler {
 		while (y > seaLevel) {
 			int step = y > highThreshold ? skyStep : (y > fineThreshold ? coarseStep : cellHeight);
 			y = Math.max(seaLevel, y - step);
-			if (finalDensitySampler.sampleValue(qx, y, qz) > 0.0f) {
+			if (sampleFinal(qx, y, qz) > 0.0) {
 				return binarySearchSurface(qx, qz, y, airY);
 			}
 			airY = y;
@@ -335,13 +329,41 @@ public final class FastHeightSampler {
 		int hi = airY;
 		while (hi - lo > 1) {
 			int mid = lo + ((hi - lo) >> 1);
-			if (finalDensitySampler.sampleValue(qx, mid, qz) > 0.0f) {
+			if (sampleFinal(qx, mid, qz) > 0.0) {
 				lo = mid;
 			} else {
 				hi = mid;
 			}
 		}
 		return lo + 1;
+	}
+
+	private static final class MutableFunctionContext implements DensityFunction.FunctionContext {
+		private int blockX;
+		private int blockY;
+		private int blockZ;
+
+		MutableFunctionContext set(int x, int y, int z) {
+			this.blockX = x;
+			this.blockY = y;
+			this.blockZ = z;
+			return this;
+		}
+
+		@Override
+		public int blockX() {
+			return blockX;
+		}
+
+		@Override
+		public int blockY() {
+			return blockY;
+		}
+
+		@Override
+		public int blockZ() {
+			return blockZ;
+		}
 	}
 
 	/**
