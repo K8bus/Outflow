@@ -6,10 +6,12 @@
 		"ExampleMixin",
 		"SteepSlopeMixin",
 		"LazyXZConditionAccessor",
-		"LevelLoadingScreenMixin",
 		"StructureMixin",
 		"StructureCheckMixin",
 		"JigsawPlacerMixin"
+	],
+	"client": [
+		"LevelLoadingScreenMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1
