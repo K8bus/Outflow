@@ -1,5 +1,6 @@
 package com.k8bus.outflow.worldgen.feature;
 
+import com.k8bus.outflow.worldgen.util.ChunkColumnUtil;
 import com.k8bus.outflow.config.OutflowConfig;
 
 import java.util.function.Predicate;
@@ -58,9 +59,9 @@ public final class CliffFacePhase {
 
 		int minX = chunk.getPos().getMinBlockX();
 		int minZ = chunk.getPos().getMinBlockZ();
-		int minY = chunk.getMinY();
-		int maxY = chunk.getMaxY();
-		int minSectionY = chunk.getMinSectionY();
+		int minY = chunk.getMinBuildHeight();
+		int maxY = chunk.getMaxBuildHeight();
+		int minSectionY = chunk.getMinSection();
 
 		// Jednorazowa inicjalizacja mapy OCEAN_FLOOR, a następnie bezpośredni odczyt (pomija powietrze, wodę i warstwy śniegu w O(1))
 		chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, 0, 0);
@@ -140,7 +141,7 @@ public final class CliffFacePhase {
 			}
 			BlockState state = section.getBlockState(lx, y & 15, lz);
 			if (!state.isAir() && !state.is(Blocks.WATER) && !state.is(Blocks.ICE) && !state.is(Blocks.SNOW)) {
-				if (state.isSolidRender() || isSoftTopsoil(state)) {
+				if (ChunkColumnUtil.isSolidRender(state) || isSoftTopsoil(state)) {
 					return y;
 				}
 			}
@@ -198,7 +199,7 @@ public final class CliffFacePhase {
 			BlockState state = section.getBlockState(lx, y & 15, lz);
 			if (isSoftTopsoil(state)) {
 				pos.set(wx, y, wz);
-				chunk.setBlockState(pos, cliffBlock(y), 2);
+				chunk.setBlockState(pos, cliffBlock(y), false);
 			} else if (!state.isAir()) {
 				break;
 			}

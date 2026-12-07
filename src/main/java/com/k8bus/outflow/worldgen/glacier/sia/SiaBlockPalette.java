@@ -220,7 +220,6 @@ final class SiaBlockPalette {
 				|| state.is(Blocks.PODZOL)
 				|| state.is(Blocks.MYCELIUM)
 				|| state.is(Blocks.MOSS_BLOCK)
-				|| state.is(Blocks.PALE_MOSS_BLOCK)
 				|| state.is(Blocks.MUD);
 	}
 

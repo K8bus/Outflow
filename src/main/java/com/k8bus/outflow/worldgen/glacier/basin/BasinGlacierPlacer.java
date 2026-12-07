@@ -48,11 +48,11 @@ final class BasinGlacierPlacer {
 			RandomSource random
 	) {
 		int waterLevel = plan.baseLevel;
-		Registry<Biome> biomeRegistry = level.registryAccess().lookupOrThrow(Registries.BIOME);
+		Registry<Biome> biomeRegistry = level.registryAccess().registryOrThrow(Registries.BIOME);
 		// COLD_OCEAN nadaje wodzie w jeziorze proglacjalnym ciemny, arktyczny odcień
-		Holder.Reference<Biome> lagoonBiome = biomeRegistry.getOrThrow(Biomes.COLD_OCEAN);
+		Holder.Reference<Biome> lagoonBiome = biomeRegistry.getHolderOrThrow(Biomes.COLD_OCEAN);
 		// FROZEN_PEAKS zapewnia opady śniegu i alpejski klimat na wierzchu lodowca dolinnego
-		Holder.Reference<Biome> glacierBiome = biomeRegistry.getOrThrow(Biomes.FROZEN_PEAKS);
+		Holder.Reference<Biome> glacierBiome = biomeRegistry.getHolderOrThrow(Biomes.FROZEN_PEAKS);
 		long[] writtenBiomeQuarts = new long[sections.length];
 
 		List<BoundingBox> structureBoxes = SiaGlacierField.collectNearbyStructureBoxes(
@@ -128,7 +128,7 @@ final class BasinGlacierPlacer {
 							chunk.setBlockState(
 									mutablePos,
 									y == waterLevel ? BasinGlacierBlockPalette.WATER_STATE : BasinGlacierBlockPalette.AIR_STATE,
-									2
+									false
 							);
 							continue;
 						}
@@ -137,7 +137,7 @@ final class BasinGlacierPlacer {
 								wx, y, wz, bottomY, waterLevel, topY, wallSpan, sample, plan.lakeSeed
 						);
 						mutablePos.set(wx, y, wz);
-						chunk.setBlockState(mutablePos, iceBlock, 2);
+						chunk.setBlockState(mutablePos, iceBlock, false);
 					}
 					// Malujemy biom FROZEN_PEAKS od spodu lodowca aż po górę świata (spójny śnieg, mgła i sprawdzenia biomu)
 					ChunkColumnUtil.setBiomeColumnUpwardsFast(sections, minSectionY, writtenBiomeQuarts, bx, bottomY, bz, glacierBiome);
@@ -150,12 +150,12 @@ final class BasinGlacierPlacer {
 						BlockState support = chunk.getBlockState(mutablePos);
 						if (support.is(Blocks.PACKED_ICE) || support.is(Blocks.ICE)
 								|| support.is(Blocks.POWDER_SNOW) || support.is(BlockTags.DIRT)) {
-							chunk.setBlockState(mutablePos, BasinGlacierBlockPalette.SNOW_BLOCK_STATE, 2);
+							chunk.setBlockState(mutablePos, BasinGlacierBlockPalette.SNOW_BLOCK_STATE, false);
 							support = BasinGlacierBlockPalette.SNOW_BLOCK_STATE;
 						}
 						if (ChunkColumnUtil.canSupportSnowLayer(chunk, mutablePos, support)) {
 							mutablePos.set(wx, topY + 1, wz);
-							chunk.setBlockState(mutablePos, BasinGlacierBlockPalette.SNOW_LAYERS[sample.snowCapLayers], 2);
+							chunk.setBlockState(mutablePos, BasinGlacierBlockPalette.SNOW_LAYERS[sample.snowCapLayers], false);
 						}
 					}
 					placedAny = true;
@@ -184,7 +184,7 @@ final class BasinGlacierPlacer {
 							state = BasinGlacierBlockPalette.WATER_STATE;
 						}
 						mutablePos.set(wx, y, wz);
-						chunk.setBlockState(mutablePos, state, 2);
+						chunk.setBlockState(mutablePos, state, false);
 					}
 					// Malujemy biom jeziora proglacjalnego od dna aż po górę świata
 					ChunkColumnUtil.setBiomeColumnUpwardsFast(sections, minSectionY, writtenBiomeQuarts, bx, floorY, bz, lagoonBiome);
@@ -195,7 +195,7 @@ final class BasinGlacierPlacer {
 					chunk.setBlockState(
 							mutablePos,
 							BasinGlacierBlockPalette.selectProglacialLagoonBed(wx, wz, floorY, waterDepth, plan.lakeSeed),
-							2
+							false
 					);
 					sealSubFloor(chunk, sections, minSectionY, minY, wx, lx, wz, lz, floorY, mutablePos);
 
@@ -208,7 +208,7 @@ final class BasinGlacierPlacer {
 									wx, y, wz, waterLevel, bTop, sample, plan.lakeSeed
 							);
 							mutablePos.set(wx, y, wz);
-							chunk.setBlockState(mutablePos, state, 2);
+							chunk.setBlockState(mutablePos, state, false);
 						}
 						if (sample.snowCapLayers > 0
 								&& sample.snowCapLayers < BasinGlacierBlockPalette.SNOW_LAYERS.length
@@ -217,18 +217,18 @@ final class BasinGlacierPlacer {
 							BlockState support = chunk.getBlockState(mutablePos);
 							if (support.is(Blocks.PACKED_ICE) || support.is(Blocks.ICE)
 									|| support.is(Blocks.POWDER_SNOW)) {
-								chunk.setBlockState(mutablePos, BasinGlacierBlockPalette.SNOW_BLOCK_STATE, 2);
+								chunk.setBlockState(mutablePos, BasinGlacierBlockPalette.SNOW_BLOCK_STATE, false);
 								support = BasinGlacierBlockPalette.SNOW_BLOCK_STATE;
 							}
 							if (ChunkColumnUtil.canSupportSnowLayer(chunk, mutablePos, support)) {
 								mutablePos.set(wx, bTop + 1, wz);
-								chunk.setBlockState(mutablePos, BasinGlacierBlockPalette.SNOW_LAYERS[sample.snowCapLayers], 2);
+								chunk.setBlockState(mutablePos, BasinGlacierBlockPalette.SNOW_LAYERS[sample.snowCapLayers], false);
 							}
 						}
 					} else if (sample.isShoreBoulder && groundY <= waterLevel) {
 						BlockState stone = BasinGlacierBlockPalette.selectShoreBoulderBlock(wx, wz, plan.lakeSeed);
 						mutablePos.set(wx, waterLevel, wz);
-						chunk.setBlockState(mutablePos, stone, 2);
+						chunk.setBlockState(mutablePos, stone, false);
 					}
 					placedAny = true;
 				}
@@ -318,7 +318,7 @@ final class BasinGlacierPlacer {
 							wx, y, wz, baseAnchor, waterLevel, topY, grounded, sample, plan.lakeSeed
 					);
 					mutablePos.set(wx, y, wz);
-					chunk.setBlockState(mutablePos, iceBlock, 2);
+					chunk.setBlockState(mutablePos, iceBlock, false);
 				}
 
 				if (sample.snowCapLayers > 0
@@ -327,12 +327,12 @@ final class BasinGlacierPlacer {
 					mutablePos.set(wx, topY, wz);
 					BlockState support = chunk.getBlockState(mutablePos);
 					if (support.is(Blocks.PACKED_ICE) || support.is(Blocks.ICE)) {
-						chunk.setBlockState(mutablePos, BasinGlacierBlockPalette.SNOW_BLOCK_STATE, 2);
+						chunk.setBlockState(mutablePos, BasinGlacierBlockPalette.SNOW_BLOCK_STATE, false);
 						support = BasinGlacierBlockPalette.SNOW_BLOCK_STATE;
 					}
 					if (ChunkColumnUtil.canSupportSnowLayer(chunk, mutablePos, support)) {
 						mutablePos.set(wx, topY + 1, wz);
-						chunk.setBlockState(mutablePos, BasinGlacierBlockPalette.SNOW_LAYERS[sample.snowCapLayers], 2);
+						chunk.setBlockState(mutablePos, BasinGlacierBlockPalette.SNOW_LAYERS[sample.snowCapLayers], false);
 					}
 				}
 
@@ -365,9 +365,9 @@ final class BasinGlacierPlacer {
 			int subY = floorY - d;
 			if (subY <= minY) break;
 			BlockState state = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, subY, lz);
-			if (!state.isSolidRender() || !state.getFluidState().isEmpty() || state.is(Blocks.POWDER_SNOW)) {
+			if (!ChunkColumnUtil.isSolidRender(state) || !state.getFluidState().isEmpty() || state.is(Blocks.POWDER_SNOW)) {
 				mutablePos.set(wx, subY, wz);
-				chunk.setBlockState(mutablePos, rock, 2);
+				chunk.setBlockState(mutablePos, rock, false);
 				solid = 0;
 			} else if (++solid >= 2) {
 				break;

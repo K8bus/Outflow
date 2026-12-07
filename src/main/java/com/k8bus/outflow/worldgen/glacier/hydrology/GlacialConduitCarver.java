@@ -209,7 +209,7 @@ final class GlacialConduitCarver {
 		if (dist > effRad) {
 			if (dist <= effRad + 1.15f) {
 				pos.set(wx, topIceY, wz);
-				chunk.setBlockState(pos, BLUE_ICE_STATE, 2);
+				chunk.setBlockState(pos, BLUE_ICE_STATE, false);
 				return true;
 			}
 			return false;
@@ -229,15 +229,15 @@ final class GlacialConduitCarver {
 			BlockState st = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y, lz);
 			if (!st.isAir()) {
 				pos.set(wx, y, wz);
-				chunk.setBlockState(pos, AIR_STATE, 2);
+				chunk.setBlockState(pos, AIR_STATE, false);
 			}
 		}
 		for (int y = waterY; y > floorY; y--) {
 			pos.set(wx, y, wz);
-			chunk.setBlockState(pos, WATER_STATE, 2);
+			chunk.setBlockState(pos, WATER_STATE, false);
 		}
 		pos.set(wx, floorY, wz);
-		chunk.setBlockState(pos, BLUE_ICE_STATE, 2);
+		chunk.setBlockState(pos, BLUE_ICE_STATE, false);
 		return true;
 	}
 
@@ -287,20 +287,20 @@ final class GlacialConduitCarver {
 			int waterTopY = floorY + (u < 0.65f ? 1 : 0);
 			for (int y = floorY; y <= ceilY; y++) {
 				pos.set(wx, y, wz);
-				chunk.setBlockState(pos, y <= waterTopY ? WATER_STATE : AIR_STATE, 2);
+				chunk.setBlockState(pos, y <= waterTopY ? WATER_STATE : AIR_STATE, false);
 			}
 			if (floorY - 1 > minY) {
 				BlockState below = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, floorY - 1, lz);
 				if (isGlacierIce(below) || below.isAir()) {
 					pos.set(wx, floorY - 1, wz);
-					chunk.setBlockState(pos, BLUE_ICE_STATE, 2);
+					chunk.setBlockState(pos, BLUE_ICE_STATE, false);
 				}
 			}
 			if (!isMoulin && ceilY + 1 < maxY) {
 				BlockState above = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, ceilY + 1, lz);
 				if (isGlacierIce(above)) {
 					pos.set(wx, ceilY + 1, wz);
-					chunk.setBlockState(pos, BLUE_ICE_STATE, 2);
+					chunk.setBlockState(pos, BLUE_ICE_STATE, false);
 				}
 			}
 			return true;
@@ -310,7 +310,7 @@ final class GlacialConduitCarver {
 				BlockState st = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y, lz);
 				if (isGlacierIce(st)) {
 					pos.set(wx, y, wz);
-					chunk.setBlockState(pos, BLUE_ICE_STATE, 2);
+					chunk.setBlockState(pos, BLUE_ICE_STATE, false);
 					touched = true;
 				}
 			}
@@ -371,20 +371,20 @@ final class GlacialConduitCarver {
 							wx, wz, Math.max(0.04f, shieldsGrainD),
 							false, false, false, false, true, u > 0.72f, false, STONE_STATE
 					);
-			chunk.setBlockState(pos, bedMat, 2);
+			chunk.setBlockState(pos, bedMat, false);
 			if (bedY - 2 > minY && ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, bedY - 2, lz).isAir()) {
 				pos.set(wx, bedY - 2, wz);
-				chunk.setBlockState(pos, STONE_STATE, 2);
+				chunk.setBlockState(pos, STONE_STATE, false);
 			}
 
 			for (int y = bedY; y <= ceilY; y++) {
 				pos.set(wx, y, wz);
-				chunk.setBlockState(pos, y <= waterTopY ? WATER_STATE : AIR_STATE, 2);
+				chunk.setBlockState(pos, y <= waterTopY ? WATER_STATE : AIR_STATE, false);
 			}
 
 			if (ceilY + 1 < maxY && isGlacierIce(ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, ceilY + 1, lz))) {
 				pos.set(wx, ceilY + 1, wz);
-				chunk.setBlockState(pos, isSupercooled ? ICE_STATE : BLUE_ICE_STATE, 2);
+				chunk.setBlockState(pos, isSupercooled ? ICE_STATE : BLUE_ICE_STATE, false);
 			}
 			return true;
 		} else {
@@ -394,7 +394,7 @@ final class GlacialConduitCarver {
 				BlockState st = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y, lz);
 				if (isGlacierIce(st)) {
 					pos.set(wx, y, wz);
-					chunk.setBlockState(pos, wallIce, 2);
+					chunk.setBlockState(pos, wallIce, false);
 					touched = true;
 				}
 			}
@@ -427,7 +427,7 @@ final class GlacialConduitCarver {
 			if (isGlacierIce(st)) {
 				return false;
 			}
-			if (st.isSolidRender() && !st.is(BlockTags.LOGS) && !st.is(BlockTags.LEAVES)) {
+			if (ChunkColumnUtil.isSolidRender(st) && !st.is(BlockTags.LOGS) && !st.is(BlockTags.LEAVES)) {
 				origTop = st;
 				break;
 			}
@@ -451,22 +451,22 @@ final class GlacialConduitCarver {
 				BlockState cur = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y, lz);
 				if (!cur.isAir() && !cur.is(Blocks.WATER)) {
 					pos.set(wx, y, wz);
-					chunk.setBlockState(pos, AIR_STATE, 2);
+					chunk.setBlockState(pos, AIR_STATE, false);
 				}
 			}
 			for (int y = waterY; y > bedY; y--) {
 				pos.set(wx, y, wz);
-				chunk.setBlockState(pos, WATER_STATE, 2);
+				chunk.setBlockState(pos, WATER_STATE, false);
 			}
 			BlockState bedMat = RiverbedMaterialPalette.pickShieldsRiverbedState(
 					wx, wz, Math.max(0.008f, shieldsGrainD),
 					false, false, false, false, true, u > 0.70f, false, STONE_STATE
 			);
 			pos.set(wx, bedY, wz);
-			chunk.setBlockState(pos, bedMat, 2);
-			if (bedY - 1 > minY && !ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, bedY - 1, lz).isSolidRender()) {
+			chunk.setBlockState(pos, bedMat, false);
+			if (bedY - 1 > minY && !ChunkColumnUtil.isSolidRender(ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, bedY - 1, lz))) {
 				pos.set(wx, bedY - 1, wz);
-				chunk.setBlockState(pos, STONE_STATE, 2);
+				chunk.setBlockState(pos, STONE_STATE, false);
 			}
 			return true;
 		} else if (dist <= effRad + 2.2f && groundY <= waterY + 3) {
@@ -477,7 +477,7 @@ final class GlacialConduitCarver {
 					BlockState cur = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y, lz);
 					if (!cur.isAir() && !cur.is(Blocks.WATER)) {
 						pos.set(wx, y, wz);
-						chunk.setBlockState(pos, AIR_STATE, 2);
+						chunk.setBlockState(pos, AIR_STATE, false);
 					}
 				}
 				groundY = targetBankY;
@@ -486,7 +486,7 @@ final class GlacialConduitCarver {
 					wx, wz, origTop, false, false, false, true, false
 			);
 			pos.set(wx, groundY, wz);
-			chunk.setBlockState(pos, bankMat, 2);
+			chunk.setBlockState(pos, bankMat, false);
 			return true;
 		}
 		return false;

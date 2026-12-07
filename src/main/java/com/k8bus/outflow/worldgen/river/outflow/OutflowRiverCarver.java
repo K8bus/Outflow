@@ -63,9 +63,9 @@ final class OutflowRiverCarver {
 		List<BoundingBox> structureBoxes = SiaGlacierField.collectNearbyStructureBoxes(
 				level, chunkX, chunkZ, chunkMinX, chunkMinZ
 		);
-		Registry<Biome> biomeRegistry = level.registryAccess().lookupOrThrow(Registries.BIOME);
-		Holder.Reference<Biome> riverBiome = biomeRegistry.getOrThrow(Biomes.RIVER);
-		Holder.Reference<Biome> frozenRiverBiome = biomeRegistry.getOrThrow(Biomes.FROZEN_RIVER);
+		Registry<Biome> biomeRegistry = level.registryAccess().registryOrThrow(Registries.BIOME);
+		Holder.Reference<Biome> riverBiome = biomeRegistry.getHolderOrThrow(Biomes.RIVER);
+		Holder.Reference<Biome> frozenRiverBiome = biomeRegistry.getHolderOrThrow(Biomes.FROZEN_RIVER);
 		long[] writtenBiomeQuarts = new long[sections.length];
 		SiaColumnSample glacierSample = (siaGlacier != null && !siaGlacier.empty)
 				? new SiaColumnSample()

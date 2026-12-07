@@ -66,7 +66,7 @@ final class SiaTreeRemover {
 				}
 				ChunkAccess c = inCenter ? centerChunk : level.getChunk(cX, cZ);
 				LevelChunkSection[] cSecs = c.getSections();
-				int cMinSecY = c.getMinSectionY();
+				int cMinSecY = c.getMinSection();
 				int lx = wx & 15;
 				int lz = wz & 15;
 
@@ -162,7 +162,7 @@ final class SiaTreeRemover {
 						if (by <= minY + 1 || by > iceTop) break;
 						BlockState below = centerChunk.getBlockState(pos.set(wx, by, wz));
 						if (SiaBlockPalette.isSoilOrGrass(below)) {
-							centerChunk.setBlockState(pos, fill, 2);
+							centerChunk.setBlockState(pos, fill, false);
 						} else {
 							break;
 						}
@@ -260,7 +260,7 @@ final class SiaTreeRemover {
 			BlockPos.MutableBlockPos pos
 	) {
 		LevelChunkSection[] secs = chunk.getSections();
-		int minSecY = chunk.getMinSectionY();
+		int minSecY = chunk.getMinSection();
 		int lx = wx & 15;
 		int lz = wz & 15;
 		int secTop = Math.min(secs.length - 1, (hiY >> 4) - minSecY);
@@ -281,11 +281,11 @@ final class SiaTreeRemover {
 				if (isLog || isNaturalLeaf) {
 					int y = secBaseY + ly;
 					BlockState replacement = (y <= iceTopY) ? glacierFill : SiaBlockPalette.AIR_STATE;
-					chunk.setBlockState(pos.set(wx, y, wz), replacement, 2);
-					if (y + 1 < chunk.getMaxY()) {
+					chunk.setBlockState(pos.set(wx, y, wz), replacement, false);
+					if (y + 1 < chunk.getMaxBuildHeight()) {
 						BlockState above = chunk.getBlockState(pos.set(wx, y + 1, wz));
 						if (above.is(Blocks.SNOW)) {
-							chunk.setBlockState(pos, SiaBlockPalette.AIR_STATE, 2);
+							chunk.setBlockState(pos, SiaBlockPalette.AIR_STATE, false);
 						}
 					}
 				}

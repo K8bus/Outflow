@@ -54,10 +54,10 @@ final class LakeChunkPlacer {
 			BlockPos.MutableBlockPos mutablePos,
 			RandomSource random
 	) {
-		Registry<Biome> biomeRegistry = level.registryAccess().lookupOrThrow(Registries.BIOME);
-		Holder.Reference<Biome> frozenOcean = biomeRegistry.getOrThrow(Biomes.FROZEN_OCEAN);
-		Holder.Reference<Biome> ocean = biomeRegistry.getOrThrow(Biomes.OCEAN);
-		Holder.Reference<Biome> lukewarmOcean = biomeRegistry.getOrThrow(Biomes.LUKEWARM_OCEAN);
+		Registry<Biome> biomeRegistry = level.registryAccess().registryOrThrow(Registries.BIOME);
+		Holder.Reference<Biome> frozenOcean = biomeRegistry.getHolderOrThrow(Biomes.FROZEN_OCEAN);
+		Holder.Reference<Biome> ocean = biomeRegistry.getHolderOrThrow(Biomes.OCEAN);
+		Holder.Reference<Biome> lukewarmOcean = biomeRegistry.getHolderOrThrow(Biomes.LUKEWARM_OCEAN);
 		BlockState tarnMarkerState = Outflow.TARN_MARKER.defaultBlockState();
 
 		int cellShift = profile.cellShift;
@@ -80,7 +80,7 @@ final class LakeChunkPlacer {
 			if (glacierPlan != null && glacierPlan.mode == CryoRegime.GLACIAL_WALL) {
 				if (BasinGlacierSystem.placeGlacialWallInChunk(
 						level, chunk, sections, wsHeightmap,
-						minY, level.getMaxY(), minSectionY,
+						minY, level.getMaxBuildHeight(), minSectionY,
 						chunkMinX, chunkMinZ, glacierPlan, mutablePos, random
 				)) {
 					placedAny = true;
@@ -234,9 +234,9 @@ final class LakeChunkPlacer {
 								if (clearState.isAir() || clearState.is(BlockTags.LOGS) || clearState.is(BlockTags.LEAVES)) {
 									continue;
 								}
-								if (clearState.is(Blocks.SNOW) || clearState.is(Blocks.POWDER_SNOW) || !clearState.isSolidRender()) {
+								if (clearState.is(Blocks.SNOW) || clearState.is(Blocks.POWDER_SNOW) || !ChunkColumnUtil.isSolidRender(clearState)) {
 									mutablePos.set(wx, y, wz);
-									chunk.setBlockState(mutablePos, LakeBedPalette.AIR_STATE, 2);
+									chunk.setBlockState(mutablePos, LakeBedPalette.AIR_STATE, false);
 								}
 							}
 						}
@@ -303,7 +303,7 @@ final class LakeChunkPlacer {
 								fluidState = LakeBedPalette.WATER_STATE;
 							}
 							mutablePos.set(wx, y, wz);
-							chunk.setBlockState(mutablePos, fluidState, 2);
+							chunk.setBlockState(mutablePos, fluidState, false);
 						}
 
 						// Nadpisanie biomu jeziornego od dna aż po górną granicę świata
@@ -316,9 +316,9 @@ final class LakeChunkPlacer {
 							bedState = LakeBedPalette.selectLakeBedState(bedTheme, origBiome, wx, wz, floorY, waterDepth);
 						}
 
-						if (convertedBed || !isBadlands || !ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, floorY - 1, lz).isSolidRender()) {
+						if (convertedBed || !isBadlands || !ChunkColumnUtil.isSolidRender(ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, floorY - 1, lz))) {
 							mutablePos.set(wx, floorY - 1, wz);
-							chunk.setBlockState(mutablePos, bedState, 2);
+							chunk.setBlockState(mutablePos, bedState, false);
 						}
 
 						// Roślinność wodna (lilie i trawa morska) dopasowana do motywu i temperatury biomu
@@ -333,14 +333,14 @@ final class LakeChunkPlacer {
 								break;
 							}
 							BlockState subState = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, subY, lz);
-							boolean needsFill = !subState.isSolidRender()
+							boolean needsFill = !ChunkColumnUtil.isSolidRender(subState)
 									|| !subState.getFluidState().isEmpty()
 									|| subState.is(Blocks.POWDER_SNOW)
 									|| subState.is(BlockTags.LOGS)
 									|| subState.is(BlockTags.LEAVES);
 							if (needsFill) {
 								mutablePos.set(wx, subY, wz);
-								chunk.setBlockState(mutablePos, floorRock, 2);
+								chunk.setBlockState(mutablePos, floorRock, false);
 								solidCount = 0;
 							} else {
 								solidCount++;
@@ -363,18 +363,18 @@ final class LakeChunkPlacer {
 							continue;
 						}
 						mutablePos.set(wx, waterLevel, wz);
-						chunk.setBlockState(mutablePos, origTop, 2);
-						if (waterLevel - 1 > minY && !ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, waterLevel - 1, lz).isSolidRender()) {
+						chunk.setBlockState(mutablePos, origTop, false);
+						if (waterLevel - 1 > minY && !ChunkColumnUtil.isSolidRender(ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, waterLevel - 1, lz))) {
 							mutablePos.set(wx, waterLevel - 1, wz);
-							chunk.setBlockState(mutablePos, origSub1, 2);
+							chunk.setBlockState(mutablePos, origSub1, false);
 						}
-						if (waterLevel - 2 > minY && !ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, waterLevel - 2, lz).isSolidRender()) {
+						if (waterLevel - 2 > minY && !ChunkColumnUtil.isSolidRender(ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, waterLevel - 2, lz))) {
 							mutablePos.set(wx, waterLevel - 2, wz);
-							chunk.setBlockState(mutablePos, origSub2, 2);
+							chunk.setBlockState(mutablePos, origSub2, false);
 						}
-						if (hadSnow && waterLevel + 1 < level.getMaxY()) {
+						if (hadSnow && waterLevel + 1 < level.getMaxBuildHeight()) {
 							mutablePos.set(wx, waterLevel + 1, wz);
-							chunk.setBlockState(mutablePos, Blocks.SNOW.defaultBlockState(), 2);
+							chunk.setBlockState(mutablePos, Blocks.SNOW.defaultBlockState(), false);
 						}
 						placedAny = true;
 					}
@@ -385,7 +385,7 @@ final class LakeChunkPlacer {
 			if (glacierPlan != null && glacierPlan.mode == CryoRegime.ICE_SHOVE_PLAINS) {
 				if (BasinGlacierSystem.placeIceShoveWallInChunk(
 						level, chunk, sections, wsHeightmap,
-						minY, level.getMaxY(), minSectionY,
+						minY, level.getMaxBuildHeight(), minSectionY,
 						chunkX, chunkZ, chunkMinX, chunkMinZ, glacierPlan, mutablePos
 				)) {
 					placedAny = true;

@@ -55,9 +55,6 @@ public enum LakeBedTheme {
 		if (biome.is(BiomeTags.IS_SAVANNA)) {
 			return SAVANNA;
 		}
-		if (biome.is(Biomes.PALE_GARDEN)) {
-			return PALE_GARDEN;
-		}
 		if (biome.is(Biomes.DARK_FOREST)) {
 			return DARK_FOREST;
 		}

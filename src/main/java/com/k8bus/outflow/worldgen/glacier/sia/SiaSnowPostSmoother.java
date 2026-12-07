@@ -73,8 +73,8 @@ final class SiaSnowPostSmoother {
 
 		int chunkMinX = chunkX << 4;
 		int chunkMinZ = chunkZ << 4;
-		int minY = centerChunk.getMinY();
-		int maxY = centerChunk.getMaxY();
+		int minY = centerChunk.getMinBuildHeight();
+		int maxY = centerChunk.getMaxBuildHeight();
 
 		// Szybki pre-scan: pomiń chunki, w których nie ma lodu trzonu lodowca
 		SiaColumnSample sample = new SiaColumnSample();
@@ -297,7 +297,7 @@ final class SiaSnowPostSmoother {
 				if (targetSolidY < baseSolidY) {
 					BlockState lowerState = centerChunk.getBlockState(pos.set(wx, targetSolidY, wz));
 					if ((g.isGlacierCol[idx] && SiaBlockPalette.isPureIce(lowerState))
-							|| !lowerState.isSolidRender() || !lowerState.getFluidState().isEmpty()
+							|| !ChunkColumnUtil.isSolidRender(lowerState) || !lowerState.getFluidState().isEmpty()
 							|| (!SiaBlockPalette.isGlacierSnowOrIce(lowerState) && !ChunkColumnUtil.canSupportSnowLayer(centerChunk, pos, lowerState))) {
 						targetSolidY = baseSolidY;
 						targetLayers = 0;
@@ -309,13 +309,13 @@ final class SiaSnowPostSmoother {
 
 				for (int y = baseSolidY + 1; y <= targetSolidY; y++) {
 					pos.set(wx, y, wz);
-					centerChunk.setBlockState(pos, SiaBlockPalette.SNOW_BLOCK_STATE, 2);
+					centerChunk.setBlockState(pos, SiaBlockPalette.SNOW_BLOCK_STATE, false);
 				}
 				if (targetLayers > 0 || (g.isGlacierCol[idx] && targetSolidY < baseSolidY)) {
 					pos.set(wx, targetSolidY, wz);
 					BlockState support = centerChunk.getBlockState(pos);
 					if (isApron && support.is(Blocks.ICE)) {
-						centerChunk.setBlockState(pos, SiaBlockPalette.PACKED_ICE_STATE, 2);
+						centerChunk.setBlockState(pos, SiaBlockPalette.PACKED_ICE_STATE, false);
 						support = SiaBlockPalette.PACKED_ICE_STATE;
 					}
 					boolean replaceDirtWithSnow = SiaBlockPalette.isSoilOrGrass(support) && g.isGlacierCol[idx];
@@ -323,23 +323,23 @@ final class SiaSnowPostSmoother {
 					if (replaceNonGlacierIce
 							|| support.is(Blocks.POWDER_SNOW) || support.is(Blocks.SNOW)
 							|| replaceDirtWithSnow) {
-						centerChunk.setBlockState(pos, SiaBlockPalette.SNOW_BLOCK_STATE, 2);
+						centerChunk.setBlockState(pos, SiaBlockPalette.SNOW_BLOCK_STATE, false);
 						support = SiaBlockPalette.SNOW_BLOCK_STATE;
 					}
 					if (targetLayers > 0 && !ChunkColumnUtil.canSupportSnowLayer(centerChunk, pos, support)) {
 						targetLayers = 0;
 					} else if (targetLayers > 0 && support.hasProperty(BlockStateProperties.SNOWY)
 							&& !support.getValue(BlockStateProperties.SNOWY)) {
-						centerChunk.setBlockState(pos, support.setValue(BlockStateProperties.SNOWY, true), 2);
+						centerChunk.setBlockState(pos, support.setValue(BlockStateProperties.SNOWY, true), false);
 					}
 				}
 				pos.set(wx, targetSolidY + 1, wz);
-				centerChunk.setBlockState(pos, targetLayers > 0 ? SiaBlockPalette.SNOW_LAYERS[targetLayers] : SiaBlockPalette.AIR_STATE, 2);
+				centerChunk.setBlockState(pos, targetLayers > 0 ? SiaBlockPalette.SNOW_LAYERS[targetLayers] : SiaBlockPalette.AIR_STATE, false);
 				for (int y = targetSolidY + 2; y <= prevTopY; y++) {
 					pos.set(wx, y, wz);
 					BlockState old = centerChunk.getBlockState(pos);
 					if (old.is(Blocks.SNOW) || old.is(Blocks.SNOW_BLOCK)) {
-						centerChunk.setBlockState(pos, SiaBlockPalette.AIR_STATE, 2);
+						centerChunk.setBlockState(pos, SiaBlockPalette.AIR_STATE, false);
 					}
 				}
 			}

@@ -16,8 +16,8 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.level.block.Block;
@@ -76,7 +76,7 @@ public class Outflow implements ModInitializer {
 
 		// Rejestracja bloku znacznika stawów górskich oraz powiązanego punktu zainteresowania (POI)
 		ResourceKey<Block> markerKey = ResourceKey.create(Registries.BLOCK, id("tarn_marker"));
-		TARN_MARKER = new Block(BlockBehaviour.Properties.of().replaceable().noCollision().noOcclusion().setId(markerKey));
+		TARN_MARKER = new Block(BlockBehaviour.Properties.of().replaceable().noCollission().noOcclusion());
 		Registry.register(BuiltInRegistries.BLOCK, markerKey, TARN_MARKER);
 		PoiTypes.register(
 				BuiltInRegistries.POINT_OF_INTEREST_TYPE,
@@ -102,7 +102,7 @@ public class Outflow implements ModInitializer {
 					.add(ModificationPhase.REPLACEMENTS, BiomeSelectors.tag(BiomeTags.IS_MOUNTAIN), context -> {
 						ResourceKey<PlacedFeature> springWater = ResourceKey.create(
 								Registries.PLACED_FEATURE,
-								Identifier.fromNamespaceAndPath("minecraft", "spring_water")
+								ResourceLocation.fromNamespaceAndPath("minecraft", "spring_water")
 						);
 						context.getGenerationSettings().removeFeature(GenerationStep.Decoration.FLUID_SPRINGS, springWater);
 					});
@@ -132,7 +132,7 @@ public class Outflow implements ModInitializer {
 	 * @param path ścieżka zasobu wewnątrz przestrzeni nazw {@link #MOD_ID}
 	 * @return pełny identyfikator zasobu
 	 */
-	public static Identifier id(String path) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, path);
+	public static ResourceLocation id(String path) {
+		return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
 	}
 }

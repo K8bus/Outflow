@@ -1,5 +1,6 @@
 package com.k8bus.outflow.worldgen.feature.icefloe;
 
+import com.k8bus.outflow.worldgen.util.ChunkColumnUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SnowLayerBlock;
@@ -59,7 +60,7 @@ final class IceFloeBlockPlacer {
 				? (h < 5 ? ICE_STATE : PACKED_ICE_STATE)
 				: (h < 3 ? ICE_STATE : PACKED_ICE_STATE);
 		pos.set(wx, y, wz);
-		chunk.setBlockState(pos, shoreIce, 2);
+		chunk.setBlockState(pos, shoreIce, false);
 
 		int capY = y + 1;
 		if (capY >= maxY) {
@@ -72,7 +73,7 @@ final class IceFloeBlockPlacer {
 		BlockState above = sections[capSecIdx].getBlockState(lx, capY & 15, lz);
 		if (above.is(Blocks.SNOW)) {
 			pos.set(wx, capY, wz);
-			chunk.setBlockState(pos, AIR_STATE, 2);
+			chunk.setBlockState(pos, AIR_STATE, false);
 		}
 	}
 
@@ -96,7 +97,7 @@ final class IceFloeBlockPlacer {
 		int style = (int) ((cellHash >>> 48) & 7L);
 		BlockState baseIce = (isOuterRim || style < 5) ? ICE_STATE : PACKED_ICE_STATE;
 		pos.set(wx, y, wz);
-		chunk.setBlockState(pos, baseIce, 2);
+		chunk.setBlockState(pos, baseIce, false);
 
 		int capY = y + 1;
 		if (capY >= maxY) {
@@ -115,13 +116,13 @@ final class IceFloeBlockPlacer {
 		if (isOuterRim || style < 6) {
 			if (above.is(Blocks.SNOW)) {
 				pos.set(wx, capY, wz);
-				chunk.setBlockState(pos, AIR_STATE, 2);
+				chunk.setBlockState(pos, AIR_STATE, false);
 			}
 		} else {
 			pos.set(wx, y, wz);
-			chunk.setBlockState(pos, BLUE_ICE_STATE, 2);
+			chunk.setBlockState(pos, BLUE_ICE_STATE, false);
 			pos.set(wx, capY, wz);
-			chunk.setBlockState(pos, SNOW_LAYER_1, 2);
+			chunk.setBlockState(pos, SNOW_LAYER_1, false);
 		}
 	}
 
@@ -161,7 +162,7 @@ final class IceFloeBlockPlacer {
 		long h = (wx * 73856093L) ^ (wz * 19349663L) ^ (cellHash >>> 12);
 		BlockState shelfState = (h & 3L) == 0L ? ICE_STATE : BLUE_ICE_STATE;
 		pos.set(wx, wy, wz);
-		chunk.setBlockState(pos, shelfState, 2);
+		chunk.setBlockState(pos, shelfState, false);
 	}
 
 	/**
@@ -207,7 +208,7 @@ final class IceFloeBlockPlacer {
 				rimIce = r4 <= 1 ? ICE_STATE : PACKED_ICE_STATE;
 			}
 			pos.set(wx, y, wz);
-			chunk.setBlockState(pos, rimIce, 2);
+			chunk.setBlockState(pos, rimIce, false);
 
 			if (waterBelow) {
 				int subDepth = (plate.sizeClass == 0 && inset > 0.055 && ((colHash >>> 8) & 3L) == 0L) ? 1 : 0;
@@ -244,12 +245,12 @@ final class IceFloeBlockPlacer {
 				+ 0.18 * Math.cos(wx * 0.09 - wz * 0.16 + ((seed >>> 17) & 255));
 		BlockState baseIce = (blueVein > 0.62 || (style <= 4 && r4 == 0)) ? BLUE_ICE_STATE : PACKED_ICE_STATE;
 		pos.set(wx, y, wz);
-		chunk.setBlockState(pos, baseIce, 2);
+		chunk.setBlockState(pos, baseIce, false);
 
 		if (topY > y) {
 			BlockState slabIce = blueVein > 0.68 ? BLUE_ICE_STATE : PACKED_ICE_STATE;
 			pos.set(wx, topY, wz);
-			chunk.setBlockState(pos, slabIce, 2);
+			chunk.setBlockState(pos, slabIce, false);
 		}
 
 		// Zwarty podwodny kadłub (1..2 bloki) pod grubszymi krami
@@ -279,7 +280,7 @@ final class IceFloeBlockPlacer {
 		if (style < 10 || inset < 0.14) {
 			if (above.is(Blocks.SNOW)) {
 				pos.set(wx, capY, wz);
-				chunk.setBlockState(pos, AIR_STATE, 2);
+				chunk.setBlockState(pos, AIR_STATE, false);
 			}
 			return;
 		}
@@ -292,7 +293,7 @@ final class IceFloeBlockPlacer {
 		if (snowIntensity < 0.62) {
 			if (above.is(Blocks.SNOW)) {
 				pos.set(wx, capY, wz);
-				chunk.setBlockState(pos, AIR_STATE, 2);
+				chunk.setBlockState(pos, AIR_STATE, false);
 			}
 			return;
 		}
@@ -301,9 +302,9 @@ final class IceFloeBlockPlacer {
 				? SNOW_LAYER_3
 				: (snowIntensity > 0.72 ? SNOW_LAYER_2 : SNOW_LAYER_1);
 		pos.set(wx, topY, wz);
-		chunk.setBlockState(pos, BLUE_ICE_STATE, 2);
+		chunk.setBlockState(pos, BLUE_ICE_STATE, false);
 		pos.set(wx, capY, wz);
-		chunk.setBlockState(pos, layerState, 2);
+		chunk.setBlockState(pos, layerState, false);
 	}
 
 	/**
@@ -336,7 +337,7 @@ final class IceFloeBlockPlacer {
 		// Mokry brzeg przy otwartej szczelinie wodnej: czysty, półprzezroczysty lód bez śniegu
 		if (isCrackEdge) {
 			pos.set(wx, y, wz);
-			chunk.setBlockState(pos, r8 == 0 ? PACKED_ICE_STATE : ICE_STATE, 2);
+			chunk.setBlockState(pos, r8 == 0 ? PACKED_ICE_STATE : ICE_STATE, false);
 			clearSnowAboveIfPresent(chunk, sections, minSectionY, maxY, wx, lx, y + 1, wz, lz, pos);
 			return;
 		}
@@ -383,10 +384,10 @@ final class IceFloeBlockPlacer {
 				iceState = (frostStreak > 0.72 && r8 < 5) ? PACKED_ICE_STATE : ICE_STATE;
 			}
 			pos.set(wx, y, wz);
-			chunk.setBlockState(pos, iceState, 2);
+			chunk.setBlockState(pos, iceState, false);
 			if (aboveReplaceable && above.is(Blocks.SNOW)) {
 				pos.set(wx, capY, wz);
-				chunk.setBlockState(pos, AIR_STATE, 2);
+				chunk.setBlockState(pos, AIR_STATE, false);
 			}
 			return;
 		}
@@ -403,9 +404,9 @@ final class IceFloeBlockPlacer {
 			snowLayer = SNOW_LAYER_4;
 		}
 		pos.set(wx, y, wz);
-		chunk.setBlockState(pos, BLUE_ICE_STATE, 2);
+		chunk.setBlockState(pos, BLUE_ICE_STATE, false);
 		pos.set(wx, capY, wz);
-		chunk.setBlockState(pos, snowLayer, 2);
+		chunk.setBlockState(pos, snowLayer, false);
 	}
 
 	/**
@@ -446,7 +447,7 @@ final class IceFloeBlockPlacer {
 					? ICE_STATE
 					: (d >= 2 || ((colHash >>> 18) & 1L) == 0L ? BLUE_ICE_STATE : PACKED_ICE_STATE);
 			pos.set(wx, wy, wz);
-			chunk.setBlockState(pos, iceState, 2);
+			chunk.setBlockState(pos, iceState, false);
 		}
 	}
 
@@ -471,7 +472,7 @@ final class IceFloeBlockPlacer {
 		}
 		if (sections[capSecIdx].getBlockState(lx, capY & 15, lz).is(Blocks.SNOW)) {
 			pos.set(wx, capY, wz);
-			chunk.setBlockState(pos, AIR_STATE, 2);
+			chunk.setBlockState(pos, AIR_STATE, false);
 		}
 	}
 
@@ -514,7 +515,7 @@ final class IceFloeBlockPlacer {
 						&& !state.is(Blocks.PACKED_ICE)
 						&& !state.is(Blocks.BLUE_ICE)
 						&& state.getFluidState().isEmpty()
-						&& state.isSolidRender();
+						&& ChunkColumnUtil.isSolidRender(state);
 				if (isSolidLand) {
 					return true;
 				}

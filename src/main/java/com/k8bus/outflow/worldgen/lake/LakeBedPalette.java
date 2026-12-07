@@ -1,5 +1,6 @@
 package com.k8bus.outflow.worldgen.lake;
 
+import com.k8bus.outflow.worldgen.util.ChunkColumnUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BlockTags;
@@ -49,7 +50,7 @@ final class LakeBedPalette {
 	 * pnie, liście i deski).
 	 */
 	static boolean isSolidTerrainBlock(BlockState state) {
-		return state.isSolidRender()
+		return ChunkColumnUtil.isSolidRender(state)
 				&& !state.is(Blocks.ICE)
 				&& !state.is(Blocks.POWDER_SNOW)
 				&& !state.is(BlockTags.LOGS)
@@ -69,7 +70,6 @@ final class LakeBedPalette {
 				|| state.is(Blocks.ROOTED_DIRT)
 				|| state.is(Blocks.MYCELIUM)
 				|| state.is(Blocks.MOSS_BLOCK)
-				|| state.is(Blocks.PALE_MOSS_BLOCK)
 				|| state.is(Blocks.MUD)
 				|| state.is(Blocks.SNOW_BLOCK)
 				|| state.is(Blocks.SAND)
@@ -304,10 +304,10 @@ final class LakeBedPalette {
 		int maxLilyDepth = bedTheme == LakeBedTheme.SWAMP ? 3 : 2;
 		if (lilyChance > 0.0f && temp >= 0.4f && waterDepth <= maxLilyDepth && random.nextFloat() < lilyChance) {
 			mutablePos.set(wx, waterLevel + 1, wz);
-			chunk.setBlockState(mutablePos, LILY_PAD_STATE, 2);
+			chunk.setBlockState(mutablePos, LILY_PAD_STATE, false);
 		} else if (seagrassChance > 0.0f && waterDepth >= 2 && waterDepth <= 6 && random.nextFloat() < seagrassChance) {
 			mutablePos.set(wx, floorY, wz);
-			chunk.setBlockState(mutablePos, SEAGRASS_STATE, 2);
+			chunk.setBlockState(mutablePos, SEAGRASS_STATE, false);
 		}
 	}
 }

@@ -47,12 +47,14 @@ public final class FastHeightSampler {
 	private final RandomState fallbackRandomState;
 	/** Flaga określająca, czy aktywna jest szybka ścieżka oparta na funkcjach gęstości szumu. */
 	private final boolean useFastNoise;
-	/** Funkcja gęstości 2D wstępnej wysokości powierzchni terenu. */
-	private final DensityFunction prelimDensity;
+	/** Funkcja gęstości wstępnej bez poszarpania ({@code initialDensityWithoutJaggedness}) używana do estymacji wstępnej wysokości powierzchni. */
+	private final DensityFunction initialDensity;
 	/** Funkcja gęstości 3D końcowej gęstości terenu ({@code finalDensity}). */
 	private final DensityFunction finalDensity;
 	/** Wielokrotnego użytku kontekst jednopunktowy (bezpieczny wyłącznie dla bieżącego wątku). */
 	private final MutableFunctionContext pointCtx;
+	/** Minimalna współrzędna {@code Y} próbkowanego zakresu wysokości. */
+	private final int minY;
 	/** Maksymalna współrzędna {@code Y} próbkowanego zakresu wysokości. */
 	private final int maxY;
 	/** Poziom morza skonfigurowany w generatorze. */
@@ -61,9 +63,14 @@ public final class FastHeightSampler {
 	private final int cellWidth;
 	/** Pionowy krok komórki używany podczas sondowania terenu w dół. */
 	private final int cellHeight;
+	/** Pionowy krok sondowania {@code initialDensityWithoutJaggedness} zgodny z {@code NoiseSettings.getCellHeight()}. */
+	private final int prelimStep;
 	/** Bezblokadowa pamięć podręczna dokładnych wysokości 3D (wyłącznie dla bieżącego wątku!). */
 	private final long[] heightCacheKeys;
 	private final short[] heightCacheVals;
+	/** Bezblokadowa pamięć podręczna wstępnej wysokości powierzchni 2D (wyłącznie dla bieżącego wątku!). */
+	private final long[] prelimCacheKeys;
+	private final short[] prelimCacheVals;
 
 	/**
 	 * Prywatny konstruktor inicjalizujący próbnik w trybie szybkim (szumowym) albo awaryjnym.
@@ -73,32 +80,41 @@ public final class FastHeightSampler {
 			LevelHeightAccessor fallbackLevel,
 			RandomState fallbackRandomState,
 			boolean useFastNoise,
-			DensityFunction prelimDensity,
+			DensityFunction initialDensity,
 			DensityFunction finalDensity,
+			int minY,
 			int maxY,
 			int seaLevel,
 			int cellWidth,
-			int cellHeight
+			int cellHeight,
+			int prelimStep
 	) {
 		this.fallbackGenerator = fallbackGenerator;
 		this.fallbackLevel = fallbackLevel;
 		this.fallbackRandomState = fallbackRandomState;
 		this.useFastNoise = useFastNoise;
-		this.prelimDensity = prelimDensity;
+		this.initialDensity = initialDensity;
 		this.finalDensity = finalDensity;
+		this.minY = minY;
 		this.maxY = maxY;
 		this.seaLevel = seaLevel;
 		this.cellWidth = cellWidth;
 		this.cellHeight = cellHeight;
+		this.prelimStep = prelimStep;
 		if (useFastNoise) {
 			this.pointCtx = new MutableFunctionContext();
 			this.heightCacheKeys = new long[HEIGHT_CACHE_SIZE];
 			Arrays.fill(this.heightCacheKeys, EMPTY_KEY);
 			this.heightCacheVals = new short[HEIGHT_CACHE_SIZE];
+			this.prelimCacheKeys = new long[HEIGHT_CACHE_SIZE];
+			Arrays.fill(this.prelimCacheKeys, EMPTY_KEY);
+			this.prelimCacheVals = new short[HEIGHT_CACHE_SIZE];
 		} else {
 			this.pointCtx = null;
 			this.heightCacheKeys = null;
 			this.heightCacheVals = null;
+			this.prelimCacheKeys = null;
+			this.prelimCacheVals = null;
 		}
 	}
 
@@ -115,7 +131,7 @@ public final class FastHeightSampler {
 	) {
 		// Ścieżka awaryjna dla niestandardowych generatorów nieopartych na szumie
 		if (!(chunkGenerator instanceof NoiseBasedChunkGenerator noiseGen)) {
-			return new FastHeightSampler(chunkGenerator, level, randomState, false, null, null, level.getMaxY(), chunkGenerator.getSeaLevel(), 1, 1);
+			return new FastHeightSampler(chunkGenerator, level, randomState, false, null, null, level.getMinBuildHeight(), level.getMaxBuildHeight(), chunkGenerator.getSeaLevel(), 1, 1, 1);
 		}
 
 		// Odczyt ograniczonego zakresu wysokości oraz parametrów siatki szumu
@@ -126,21 +142,24 @@ public final class FastHeightSampler {
 		int seaLevel = noiseGen.getSeaLevel();
 		int cellWidth = DEFAULT_CELL_WIDTH;
 		int cellHeight = DEFAULT_CELL_HEIGHT;
+		int prelimStep = Math.max(1, noiseSettings.getCellHeight());
 
 		// Ponowne użycie próbnika z pamięci podręcznej wątku, jeśli odpowiada bieżącemu RandomState i parametrom
 		CachedSampler cached = THREAD_CACHE.get();
 		if (cached != null
 				&& cached.randomStateRef.get() == randomState
+				&& cached.minY == minY
 				&& cached.maxY == maxY
 				&& cached.seaLevel == seaLevel
 				&& cached.cellWidth == cellWidth
-				&& cached.cellHeight == cellHeight) {
+				&& cached.cellHeight == cellHeight
+				&& cached.prelimStep == prelimStep) {
 			return cached.sampler;
 		}
 
-		// Odczyt wstępnej wysokości powierzchni oraz końcowej gęstości ze związanego NoiseRoutera w RandomState
+		// Odczyt initialDensityWithoutJaggedness oraz końcowej gęstości ze związanego NoiseRoutera w RandomState
 		NoiseRouter router = randomState.router();
-		DensityFunction prelimDensity = router.preliminarySurfaceLevel();
+		DensityFunction initialDensity = router.initialDensityWithoutJaggedness();
 		DensityFunction finalDensity = router.finalDensity();
 
 		// Nie przetrzymuj silnych referencji do ChunkGenerator/LevelHeightAccessor/RandomState w ThreadLocal
@@ -149,14 +168,16 @@ public final class FastHeightSampler {
 				null,
 				null,
 				true,
-				prelimDensity,
+				initialDensity,
 				finalDensity,
+				minY,
 				maxY,
 				seaLevel,
 				cellWidth,
-				cellHeight
+				cellHeight,
+				prelimStep
 		);
-		THREAD_CACHE.set(new CachedSampler(new WeakReference<>(randomState), maxY, seaLevel, cellWidth, cellHeight, sampler));
+		THREAD_CACHE.set(new CachedSampler(new WeakReference<>(randomState), minY, maxY, seaLevel, cellWidth, cellHeight, prelimStep, sampler));
 		return sampler;
 	}
 
@@ -199,14 +220,14 @@ public final class FastHeightSampler {
 	}
 
 	/**
-	 * Ultraszybki estymator 2D wstępnej wysokości powierzchni (bez 3D raymarchingu gęstości).
-	 * Idealny do zgrubnej analizy hydrologii makroregionów i masywów lodowcowych.
+	 * Ultraszybki estymator 2D wstępnej wysokości powierzchni (bez 3D raymarchingu {@code finalDensity}).
+	 * Odtwarza waniliowe {@code NoiseChunk.computePreliminarySurfaceLevel} dla 1.21.1 z buforowaniem wyników.
 	 */
 	public int samplePrelimHeight(int qx, int qz) {
 		if (!useFastNoise) {
 			return fallbackGenerator.getBaseHeight(qx, qz, Heightmap.Types.WORLD_SURFACE_WG, fallbackLevel, fallbackRandomState);
 		}
-		int prelim = (int) prelimDensity.compute(pointCtx.set(qx, 0, qz));
+		int prelim = computePreliminarySurfaceLevel(qx, qz);
 		return Math.min(maxY, prelim);
 	}
 
@@ -255,8 +276,31 @@ public final class FastHeightSampler {
 		return finalDensity.compute(pointCtx.set(x, y, z));
 	}
 
+	private int computePreliminarySurfaceLevel(int qx, int qz) {
+		long key = (((long) qx) << 32) | (qz & 0xFFFFFFFFL);
+		long mix = key ^ (key >>> 33);
+		mix *= 0xff51afd7ed558ccdL;
+		mix ^= (mix >>> 33);
+		int slot = ((int) mix) & HEIGHT_CACHE_MASK;
+		if (prelimCacheKeys[slot] == key) {
+			return prelimCacheVals[slot];
+		}
+
+		int topY = maxY + 1;
+		int found = minY;
+		for (int y = topY; y >= minY; y -= prelimStep) {
+			if (initialDensity.compute(pointCtx.set(qx, y, qz)) > 0.390625) {
+				found = y;
+				break;
+			}
+		}
+		prelimCacheKeys[slot] = key;
+		prelimCacheVals[slot] = (short) found;
+		return found;
+	}
+
 	private int computeHeight3D(int qx, int qz) {
-		int prelim = (int) prelimDensity.compute(pointCtx.set(qx, 0, qz));
+		int prelim = computePreliminarySurfaceLevel(qx, qz);
 
 		// Szybka ścieżka dla głębokich oraz przybrzeżnych oceanów leżących wyraźnie poniżej poziomu morza
 		if (prelim <= seaLevel - 20) {
@@ -371,18 +415,22 @@ public final class FastHeightSampler {
 	 * i parametrami przestrzeni wysokości służącymi do weryfikacji zgodności.
 	 *
 	 * @param randomStateRef słaba referencja do stanu losowego zapobiegająca wyciekom pamięci po zmianie świata
+	 * @param minY           minimalna wysokość {@code Y}, dla której utworzono próbnik
 	 * @param maxY           maksymalna wysokość {@code Y}, dla której utworzono próbnik
 	 * @param seaLevel       poziom morza, dla której utworzono próbnik
 	 * @param cellWidth      poziomy rozmiar komórki szumu
 	 * @param cellHeight     pionowy rozmiar komórki szumu
+	 * @param prelimStep     pionowy krok sondowania wstępnej powierzchni terenu
 	 * @param sampler        zbuforowana instancja próbnika wysokości
 	 */
 	private record CachedSampler(
 			WeakReference<RandomState> randomStateRef,
+			int minY,
 			int maxY,
 			int seaLevel,
 			int cellWidth,
 			int cellHeight,
+			int prelimStep,
 			FastHeightSampler sampler
 	) {
 	}

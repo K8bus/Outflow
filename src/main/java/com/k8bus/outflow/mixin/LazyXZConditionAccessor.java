@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
  * Akcesor udostępniający prywatne pole {@code context} z klasy {@code SurfaceRules.LazyXZCondition}.
  * Umożliwia innym mixinom (m.in. {@link SteepSlopeMixin}) odczyt kontekstu reguł powierzchniowych.
  */
-@Mixin(targets = "net.minecraft.world.level.levelgen.SurfaceRules$LazyXZCondition")
+@Mixin(targets = "net.minecraft.world.level.levelgen.SurfaceRules$LazyCondition")
 public interface LazyXZConditionAccessor {
 	/**
 	 * Zwraca kontekst reguł materiałów powierzchniowych powiązany z tym warunkiem.

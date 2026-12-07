@@ -38,8 +38,6 @@ public class StructureMixin {
 	 */
 	@WrapMethod(method = "generate")
 	private StructureStart outflow$preventFloodedStructures(
-			Holder<Structure> holder,
-			ResourceKey<Level> dimension,
 			RegistryAccess registryAccess,
 			ChunkGenerator chunkGenerator,
 			BiomeSource biomeSource,
@@ -53,20 +51,21 @@ public class StructureMixin {
 			Operation<StructureStart> original
 	) {
 		Structure self = (Structure) (Object) this;
+		ResourceKey<Level> dimension = LakeStructureGuard.currentCheckDimension();
 		// Jeśli struktura lub wymiar nie podlegają ochronie, wykonaj oryginalną generację bez narzutu
 		if (!LakeStructureGuard.shouldProtectStructure(self, chunkGenerator, dimension)) {
 			return original.call(
-					holder, dimension, registryAccess, chunkGenerator, biomeSource,
+					registryAccess, chunkGenerator, biomeSource,
 					randomState, templateManager, seed, chunkPos, references, heightAccessor, validBiome
 			);
 		}
 		// Otwarcie aktywnego kontekstu ochrony (wykorzystywanego również podczas układania elementów jigsaw)
 		StructureGuardContext.ActiveContext prev = LakeStructureGuard.pushContext(
-				self, registryAccess, heightAccessor, chunkGenerator, randomState, seed, chunkPos.x(), chunkPos.z()
+				self, registryAccess, heightAccessor, chunkGenerator, randomState, seed, chunkPos.x, chunkPos.z
 		);
 		try {
 			StructureStart start = original.call(
-					holder, dimension, registryAccess, chunkGenerator, biomeSource,
+					registryAccess, chunkGenerator, biomeSource,
 					randomState, templateManager, seed, chunkPos, references, heightAccessor, validBiome
 			);
 			// Końcowa walidacja: odrzuć wygenerowaną strukturę, jeśli jej obszar koliduje z jeziorem

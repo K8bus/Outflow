@@ -76,7 +76,7 @@ final class LakeBasinDiscovery {
 				worldSeed,
 				seaLevel
 		);
-		int maxLakeY = heightAccessor.getMaxY() - 8;
+		int maxLakeY = heightAccessor.getMaxBuildHeight() - 8;
 
 		// Etap 1: zgrubne próbkowanie wysokości siatki (66x66) i wyznaczenie lokalnych minimów jako kandydatów
 		List<int[]> candidates = LakeCandidateScanner.scanCandidates(

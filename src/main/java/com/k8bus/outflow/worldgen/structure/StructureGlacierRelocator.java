@@ -67,8 +67,8 @@ final class StructureGlacierRelocator {
 		int maxShift = StructureGuardContext.getMaxGlacierRelocationChunks(structure);
 		int maxShiftSq = maxShift * maxShift + 1;
 		ChunkPos originChunk = context.chunkPos();
-		int origCx = originChunk.x();
-		int origCz = originChunk.z();
+		int origCx = originChunk.x;
+		int origCz = originChunk.z;
 
 		FastHeightSampler heightSampler = FastHeightSampler.forCurrentThread(
 				context.chunkGenerator(), context.heightAccessor(), context.randomState()

@@ -55,10 +55,10 @@ final class RegionalRiverColumnWriter {
 					Math.min(maxY - 1, Math.max(topWS, glacierIceTopY + 3)), mutablePos);
 			for (int y = surfWaterY; y > surfBedY; y--) {
 				mutablePos.set(wx, y, wz);
-				chunk.setBlockState(mutablePos, WATER_STATE, 2);
+				chunk.setBlockState(mutablePos, WATER_STATE, false);
 			}
 			mutablePos.set(wx, surfBedY, wz);
-			chunk.setBlockState(mutablePos, BLUE_ICE_STATE, 2);
+			chunk.setBlockState(mutablePos, BLUE_ICE_STATE, false);
 		} else {
 			int archHeight = Math.max(1, (int) Math.round(3.6 * Math.sqrt(Math.max(0.0, 1.0 - glacRadFrac * glacRadFrac))));
 			int tunnelWaterY = Math.max(minY + 3, Math.min(glacierIceTopY - 2, Math.max(glacierBedY + 1, glacWaterY)));
@@ -67,20 +67,20 @@ final class RegionalRiverColumnWriter {
 			ChunkColumnUtil.clearAirAbove(chunk, sections, minSectionY, wx, lx, wz, lz, tunnelWaterY, ceilY, mutablePos);
 			if (ceilY + 1 <= glacierIceTopY && ceilY + 1 < maxY) {
 				mutablePos.set(wx, ceilY + 1, wz);
-				chunk.setBlockState(mutablePos, BLUE_ICE_STATE, 2);
+				chunk.setBlockState(mutablePos, BLUE_ICE_STATE, false);
 			}
 			for (int y = tunnelWaterY; y > tunnelBedY; y--) {
 				mutablePos.set(wx, y, wz);
-				chunk.setBlockState(mutablePos, WATER_STATE, 2);
+				chunk.setBlockState(mutablePos, WATER_STATE, false);
 			}
 			BlockState tunnelBed = tunnelBedY <= glacierBedY + 1 ? GRAVEL_STATE : BLUE_ICE_STATE;
 			mutablePos.set(wx, tunnelBedY, wz);
-			chunk.setBlockState(mutablePos, tunnelBed, 2);
+			chunk.setBlockState(mutablePos, tunnelBed, false);
 			if (tunnelBedY - 1 > minY) {
 				BlockState under = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, tunnelBedY - 1, lz);
 				if (!ChunkColumnUtil.isSolidRiverTerrain(under)) {
 					mutablePos.set(wx, tunnelBedY - 1, wz);
-					chunk.setBlockState(mutablePos, tunnelBedY <= glacierBedY + 1 ? STONE_STATE : BLUE_ICE_STATE, 2);
+					chunk.setBlockState(mutablePos, tunnelBedY <= glacierBedY + 1 ? STONE_STATE : BLUE_ICE_STATE, false);
 				}
 			}
 		}
@@ -134,10 +134,10 @@ final class RegionalRiverColumnWriter {
 		ChunkColumnUtil.clearAirAbove(chunk, sections, minSectionY, wx, lx, wz, lz, chanWaterY, topWS, mutablePos);
 		for (int y = chanWaterY; y > chanBedY; y--) {
 			mutablePos.set(wx, y, wz);
-			chunk.setBlockState(mutablePos, WATER_STATE, 2);
+			chunk.setBlockState(mutablePos, WATER_STATE, false);
 		}
 		mutablePos.set(wx, chanBedY, wz);
-		chunk.setBlockState(mutablePos, bedState, 2);
+		chunk.setBlockState(mutablePos, bedState, false);
 		// Wodoszczelna 2-blokowa podbudowa dna chroniąca rzekę przed ucieczką wody do jaskiń!
 		for (int d = 1; d <= 2; d++) {
 			int subY = chanBedY - d;
@@ -145,7 +145,7 @@ final class RegionalRiverColumnWriter {
 			BlockState under = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, subY, lz);
 			if (!ChunkColumnUtil.isSolidRiverTerrain(under)) {
 				mutablePos.set(wx, subY, wz);
-				chunk.setBlockState(mutablePos, rockState, 2);
+				chunk.setBlockState(mutablePos, rockState, false);
 			} else {
 				break;
 			}
@@ -180,10 +180,10 @@ final class RegionalRiverColumnWriter {
 						? (sed < 0.72f ? SAND_STATE : GRAVEL_STATE)
 						: (sed < 0.58f ? GRAVEL_STATE : COARSE_DIRT_STATE));
 		mutablePos.set(wx, pbTopY, wz);
-		chunk.setBlockState(mutablePos, barMat, 2);
+		chunk.setBlockState(mutablePos, barMat, false);
 		if (pbTopY - 1 > minY) {
 			mutablePos.set(wx, pbTopY - 1, wz);
-			chunk.setBlockState(mutablePos, isDesert ? SANDSTONE_STATE : GRAVEL_STATE, 2);
+			chunk.setBlockState(mutablePos, isDesert ? SANDSTONE_STATE : GRAVEL_STATE, false);
 		}
 		ChunkColumnUtil.setBiomeColumnUpwardsFast(sections, minSectionY, writtenBiomeQuarts, bx, pbTopY - 1, bz,
 				isCold ? frozenRiverBiome : riverBiome);
@@ -237,21 +237,21 @@ final class RegionalRiverColumnWriter {
 				bankTop = origTop;
 			}
 			mutablePos.set(wx, bankMinTargetY, wz);
-			chunk.setBlockState(mutablePos, bankTop, 2);
+			chunk.setBlockState(mutablePos, bankTop, false);
 			if (bankMinTargetY - 1 > minY && bankTop != rockState) {
 				mutablePos.set(wx, bankMinTargetY - 1, wz);
-				chunk.setBlockState(mutablePos, origSub, 2);
+				chunk.setBlockState(mutablePos, origSub, false);
 			}
 			if (hadSnow && bankMinS >= 0.28f && bankTop != rockState && bankMinTargetY + 1 < maxY) {
 				mutablePos.set(wx, bankMinTargetY + 1, wz);
-				chunk.setBlockState(mutablePos, SNOW_LAYER_STATE, 2);
+				chunk.setBlockState(mutablePos, SNOW_LAYER_STATE, false);
 			}
 			placed = true;
 		} else if (bankWantsWetEdge) {
 			mutablePos.set(wx, groundY, wz);
 			chunk.setBlockState(mutablePos, RiverbedMaterialPalette.pickBankEdgeState(
 					wx, wz, origTop, isBadlands, isSwampOrJungle, isDesert, isColdAlpine, bankAllowSand
-			), 2);
+			), false);
 			placed = true;
 		} else if (bankWantsRim && bankRimY > groundY) {
 			BlockState rimTop = RiverbedMaterialPalette.pickBankEdgeState(
@@ -259,10 +259,10 @@ final class RegionalRiverColumnWriter {
 			);
 			for (int y = groundY + 1; y < bankRimY; y++) {
 				mutablePos.set(wx, y, wz);
-				chunk.setBlockState(mutablePos, origSub, 2);
+				chunk.setBlockState(mutablePos, origSub, false);
 			}
 			mutablePos.set(wx, bankRimY, wz);
-			chunk.setBlockState(mutablePos, rimTop, 2);
+			chunk.setBlockState(mutablePos, rimTop, false);
 			placed = true;
 		}
 		if (bankSetBiome) {

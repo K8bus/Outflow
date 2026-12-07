@@ -163,7 +163,7 @@ final class SiaSnowSurfaceGrid {
 									structureBoxes, wx, wz, Math.min(solidY, (int) sample.bedInterp), sample.renderThickness)
 							: 1.0f;
 					boolean nunatakAbove = !topIsFluidOrAir && !isGlacierMat && !isFoliage
-							&& solidState.isSolidRender() && solidY > sample.iceTopY;
+							&& ChunkColumnUtil.isSolidRender(solidState) && solidY > sample.iceTopY;
 					if (structMask >= 0.999f && !nunatakAbove) {
 						float analyticTop = sample.topYFloat;
 						if (sample.isSnoutEdge && !sample.isSheerCliff && !sample.isOverLake
@@ -212,7 +212,7 @@ final class SiaSnowSurfaceGrid {
 					if (isSnowLayer && existingLayers == 1 && (isBareIceMat || sample.isThrustCliff || sample.isSheerCliff || sample.isCrevasse)) {
 						if (inCenter) {
 							pos.set(wx, surfY, wz);
-							centerChunk.setBlockState(pos, SiaBlockPalette.AIR_STATE, 2);
+							centerChunk.setBlockState(pos, SiaBlockPalette.AIR_STATE, false);
 						}
 						exactH = solidY + 1.0f;
 						isSnowLayer = false;
@@ -263,10 +263,10 @@ final class SiaSnowSurfaceGrid {
 						}
 						g.underCanopy[idx] = true;
 						isFoliage = false;
-						if (!groundState.isSolidRender()) {
+						if (!ChunkColumnUtil.isSolidRender(groundState)) {
 							int terrainY = groundY;
 							BlockState terrainState = groundState;
-							for (int step = 0; step < 2 && terrainY > minY + 2 && !terrainState.isSolidRender(); step++) {
+							for (int step = 0; step < 2 && terrainY > minY + 2 && !ChunkColumnUtil.isSolidRender(terrainState); step++) {
 								terrainY--;
 								terrainState = c.getBlockState(pos.set(wx, terrainY, wz));
 							}
@@ -286,7 +286,7 @@ final class SiaSnowSurfaceGrid {
 									&& !sample.isTerminalMoraine && !sample.isOutwashGravel
 									&& SiaBlockPalette.isNaturalSnowSlopeBase(solidState)
 									&& !ChunkColumnUtil.isInsideProtectedStructure3D(structureBoxes, wx, solidY, surfY, wz)
-									&& level.getBiome(pos.set(wx, solidY + 1, wz)).value().coldEnoughToSnow(pos, seaLevel)) {
+									&& level.getBiome(pos.set(wx, solidY + 1, wz)).value().coldEnoughToSnow(pos)) {
 								g.snowZone[idx] = true;
 							}
 						} else {
@@ -301,7 +301,7 @@ final class SiaSnowSurfaceGrid {
 							boolean nearProglacialWater = sample.isProglacialZone
 									&& sample.lakeWaterY != SiaGlacierConfig.UNSET_LAKE && solidY <= sample.lakeWaterY + 3;
 							boolean coldAtGround = level.getBiome(pos.set(wx, solidY + 1, wz)).value()
-									.coldEnoughToSnow(pos, seaLevel);
+									.coldEnoughToSnow(pos);
 							boolean naturalColdGround = !sample.isIceberg && !sample.isGrowler && !sample.isSubmergedShelf
 									&& !nearProglacialWater && !sample.isImpoundedLake
 									&& !sample.isTerminalMoraine && !sample.isOutwashGravel
@@ -320,10 +320,10 @@ final class SiaSnowSurfaceGrid {
 								}
 							}
 						}
-					} else if (!isSnowLayer && !solidState.isSolidRender()) {
+					} else if (!isSnowLayer && !ChunkColumnUtil.isSolidRender(solidState)) {
 						int terrainY = solidY;
 						BlockState terrainState = solidState;
-						for (int step = 0; step < 2 && terrainY > minY + 2 && !terrainState.isSolidRender(); step++) {
+						for (int step = 0; step < 2 && terrainY > minY + 2 && !ChunkColumnUtil.isSolidRender(terrainState); step++) {
 							terrainY--;
 							terrainState = c.getBlockState(pos.set(wx, terrainY, wz));
 						}
@@ -341,7 +341,7 @@ final class SiaSnowSurfaceGrid {
 								&& !sample.isTerminalMoraine && !sample.isOutwashGravel
 								&& SiaBlockPalette.isNaturalSnowSlopeBase(solidState)
 								&& !ChunkColumnUtil.isInsideProtectedStructure3D(structureBoxes, wx, solidY, surfY, wz)
-								&& level.getBiome(pos.set(wx, solidY + 1, wz)).value().coldEnoughToSnow(pos, seaLevel)) {
+								&& level.getBiome(pos.set(wx, solidY + 1, wz)).value().coldEnoughToSnow(pos)) {
 							g.snowZone[idx] = true;
 						}
 					} else {
@@ -352,7 +352,7 @@ final class SiaSnowSurfaceGrid {
 								&& !c.getPersistedStatus().isOrAfter(ChunkStatus.FEATURES)
 								&& SiaBlockPalette.isNaturalSnowSlopeBase(solidState)
 								&& level.getBiome(pos.set(wx, solidY + 1, wz)).value()
-										.coldEnoughToSnow(pos, seaLevel);
+										.coldEnoughToSnow(pos);
 						if (!sample.isIceberg && !sample.isGrowler && !sample.isSubmergedShelf
 								&& !nearProglacialWater && !sample.isImpoundedLake
 								&& !sample.isTerminalMoraine && !sample.isOutwashGravel
@@ -371,7 +371,7 @@ final class SiaSnowSurfaceGrid {
 				}
 
 				g.valid[idx] = true;
-				g.solidOrSnow[idx] = !isFoliage && (isGlacierMat || isSnowLayer || solidState.isSolidRender());
+				g.solidOrSnow[idx] = !isFoliage && (isGlacierMat || isSnowLayer || ChunkColumnUtil.isSolidRender(solidState));
 				g.isGlacierCol[idx] = glacierBody;
 				g.glacierSnowSurface[idx] = hasSnowLayer && sample.hasSnowSurface;
 				g.canLowerSolid[idx] = hasSnowLayer && (solidState.is(Blocks.SNOW_BLOCK) || solidState.is(Blocks.POWDER_SNOW));

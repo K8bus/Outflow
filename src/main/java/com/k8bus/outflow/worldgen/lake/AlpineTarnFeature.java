@@ -165,8 +165,8 @@ public final class AlpineTarnFeature extends Feature<NoneFeatureConfiguration> {
 
 		ChunkAccess chunk = level.getChunk(chunkX, chunkZ);
 		LevelChunkSection[] sections = chunk.getSections();
-		int minY = level.getMinY();
-		int minSectionY = chunk.getMinSectionY();
+		int minY = level.getMinBuildHeight();
+		int minSectionY = chunk.getMinSection();
 
 		// Jednorazowa inicjalizacja mapy wysokości, a następnie bezpośrednie szybkie odczyty
 		chunk.getHeight(Heightmap.Types.WORLD_SURFACE, 0, 0);
@@ -195,7 +195,7 @@ public final class AlpineTarnFeature extends Feature<NoneFeatureConfiguration> {
 						: touchingValleyGlaciers[vgIdx];
 				if (BasinGlacierSystem.placeGlacialWallInChunk(
 						level, chunk, sections, wsHeightmap,
-						minY, level.getMaxY(), minSectionY,
+						minY, level.getMaxBuildHeight(), minSectionY,
 						chunkMinX, chunkMinZ, vgPlan, mutablePos, random
 				)) {
 					placedAny = true;
@@ -207,7 +207,7 @@ public final class AlpineTarnFeature extends Feature<NoneFeatureConfiguration> {
 		if (siaGlacier != null && !siaGlacier.isEmpty()) {
 			if (siaGlacier.placeInChunk(
 					level, chunk, sections, wsHeightmap,
-					minY, level.getMaxY(), minSectionY,
+					minY, level.getMaxBuildHeight(), minSectionY,
 					chunkX, chunkZ, mutablePos
 			)) {
 				placedAny = true;
@@ -248,7 +248,7 @@ public final class AlpineTarnFeature extends Feature<NoneFeatureConfiguration> {
 			}
 			if (RegionalRiverSystem.placeRiversInChunk(
 					level, chunk, sections, wsHeightmap,
-					minY, level.getMaxY(), minSectionY,
+					minY, level.getMaxBuildHeight(), minSectionY,
 					chunkX, chunkZ, chunkGenerator.getSeaLevel(),
 					touchingRegionalRivers, chunkLakeList, siaGlacier,
 					FastHeightSampler.forCurrentThread(chunkGenerator, level, randomState),

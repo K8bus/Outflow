@@ -79,6 +79,11 @@ public final class LakeStructureGuard {
 		StructureGuardContext.popCheckDimension(prev);
 	}
 
+	/** Zwraca aktualnie sprawdzany wymiar w zmiennej wątkowej (lub {@code null}, jeśli nie ustawiono). */
+	public static ResourceKey<Level> currentCheckDimension() {
+		return StructureGuardContext.currentCheckDimension();
+	}
+
 	/** Zwraca {@code true}, jeśli bieżący wątek znajduje się właśnie wewnątrz rekurencyjnego testu relokacji. */
 	public static boolean isRelocating() {
 		return StructureGuardContext.isRelocating();
@@ -138,8 +143,8 @@ public final class LakeStructureGuard {
 					context.chunkGenerator(),
 					context.randomState(),
 					context.seed(),
-					cp.x(),
-					cp.z()
+					cp.x,
+					cp.z
 			);
 		}
 

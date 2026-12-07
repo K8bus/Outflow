@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -26,6 +27,11 @@ public final class ChunkColumnUtil {
 	public static final BlockState DEEPSLATE_STATE = Blocks.DEEPSLATE.defaultBlockState();
 
 	private ChunkColumnUtil() {
+	}
+
+	/** Zwraca {@code true}, jeśli stan bloku ma pełne renderowanie stałe (odpowiednik bezparametrowego {@code isSolidRender()} z 1.21.4+). */
+	public static boolean isSolidRender(BlockState state) {
+		return state.isSolidRender(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
 	}
 
 	/** Szybki odczyt stanu bloku bezpośrednio z tablicy sekcji chunka z pominięciem pustych sekcji. */
@@ -92,7 +98,7 @@ public final class ChunkColumnUtil {
 
 	/** Zwraca {@code true}, jeśli stan bloku reprezentuje stałe podłoże pod lodowcem (bez lodu, sypkiego śniegu, drewna). */
 	public static boolean isSolidGlacierSubstrate(BlockState state) {
-		return state.isSolidRender()
+		return isSolidRender(state)
 				&& !state.is(Blocks.ICE)
 				&& !state.is(Blocks.PACKED_ICE)
 				&& !state.is(Blocks.BLUE_ICE)
@@ -110,12 +116,12 @@ public final class ChunkColumnUtil {
 		if (state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS) || state.is(BlockTags.REPLACEABLE)) {
 			return false;
 		}
-		return state.isSolidRender();
+		return isSolidRender(state);
 	}
 
 	/** Zwraca {@code true}, jeśli stan bloku reprezentuje stały teren w rzeźbieniu rzek odpływowych A* (dopuszczając lód lodowca). */
 	public static boolean isSolidOutflowTerrain(BlockState state) {
-		return state.isSolidRender()
+		return isSolidRender(state)
 				&& !state.is(Blocks.ICE)
 				&& !state.is(Blocks.POWDER_SNOW)
 				&& !state.is(BlockTags.LOGS)
@@ -171,9 +177,9 @@ public final class ChunkColumnUtil {
 			if (state.isAir() || state.is(BlockTags.LOGS) || state.is(BlockTags.LEAVES)) {
 				continue;
 			}
-			if (state.is(Blocks.SNOW) || state.is(Blocks.POWDER_SNOW) || !state.isSolidRender()) {
+			if (state.is(Blocks.SNOW) || state.is(Blocks.POWDER_SNOW) || !isSolidRender(state)) {
 				mutablePos.set(wx, y, wz);
-				chunk.setBlockState(mutablePos, AIR_STATE, 2);
+				chunk.setBlockState(mutablePos, AIR_STATE, false);
 			}
 		}
 	}
@@ -200,7 +206,7 @@ public final class ChunkColumnUtil {
 			BlockState cur = getBlockFast(sections, minSectionY, lx, y, lz);
 			if (!cur.isAir() && !cur.is(Blocks.WATER)) {
 				mutablePos.set(wx, y, wz);
-				chunk.setBlockState(mutablePos, AIR_STATE, 2);
+				chunk.setBlockState(mutablePos, AIR_STATE, false);
 			}
 		}
 	}
@@ -230,9 +236,9 @@ public final class ChunkColumnUtil {
 			}
 			if (state.is(Blocks.SNOW) || state.is(Blocks.POWDER_SNOW)
 					|| state.is(BlockTags.LOGS) || state.is(BlockTags.LEAVES)
-					|| state.is(Blocks.ICE) || !state.isSolidRender()) {
+					|| state.is(Blocks.ICE) || !isSolidRender(state)) {
 				mutablePos.set(wx, y, wz);
-				chunk.setBlockState(mutablePos, AIR_STATE, 2);
+				chunk.setBlockState(mutablePos, AIR_STATE, false);
 			}
 		}
 	}
@@ -242,10 +248,10 @@ public final class ChunkColumnUtil {
 		if (state.isAir() || !state.getFluidState().isEmpty()) {
 			return false;
 		}
-		if (state.is(BlockTags.CANNOT_SUPPORT_SNOW_LAYER)) {
+		if (state.is(BlockTags.SNOW_LAYER_CANNOT_SURVIVE_ON)) {
 			return false;
 		}
-		if (state.is(BlockTags.SUPPORT_OVERRIDE_SNOW_LAYER)) {
+		if (state.is(BlockTags.SNOW_LAYER_CAN_SURVIVE_ON)) {
 			return true;
 		}
 		if (state.is(Blocks.SNOW)) {

@@ -63,9 +63,9 @@ public final class IceFloePhase {
 
 		int minX = chunkX << 4;
 		int minZ = chunkZ << 4;
-		int minY = chunk.getMinY();
-		int maxY = chunk.getMaxY();
-		int minSectionY = chunk.getMinSectionY();
+		int minY = chunk.getMinBuildHeight();
+		int maxY = chunk.getMaxBuildHeight();
+		int minSectionY = chunk.getMinSection();
 
 		chunk.getHeight(Heightmap.Types.WORLD_SURFACE, 0, 0);
 		Heightmap worldSurface = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE);
@@ -245,10 +245,10 @@ public final class IceFloePhase {
 			if (waterBelow && !nearLand) {
 				if (hadSnowCap) {
 					pos.set(wx, y + 1, wz);
-					chunk.setBlockState(pos, IceFloeBlockPlacer.AIR_STATE, 2);
+					chunk.setBlockState(pos, IceFloeBlockPlacer.AIR_STATE, false);
 				}
 				pos.set(wx, y, wz);
-				chunk.setBlockState(pos, IceFloeBlockPlacer.WATER_STATE, 2);
+				chunk.setBlockState(pos, IceFloeBlockPlacer.WATER_STATE, false);
 
 				// Podwodna półka niebieskiego lodu bezpośrednio na obwodzie ocalałych większych kier lodowcowych
 				if (!plateDropped && plate.sizeClass >= 1 && plate.edgeDist >= gapThresh - 0.055) {
@@ -344,10 +344,10 @@ public final class IceFloePhase {
 			if (waterBelow && !nearLand) {
 				if (hadSnowCap) {
 					pos.set(wx, y + 1, wz);
-					chunk.setBlockState(pos, IceFloeBlockPlacer.AIR_STATE, 2);
+					chunk.setBlockState(pos, IceFloeBlockPlacer.AIR_STATE, false);
 				}
 				pos.set(wx, y, wz);
-				chunk.setBlockState(pos, IceFloeBlockPlacer.WATER_STATE, 2);
+				chunk.setBlockState(pos, IceFloeBlockPlacer.WATER_STATE, false);
 			} else {
 				IceFloeBlockPlacer.placeShallowShoreBlend(
 						chunk, sections, minSectionY, maxY, wx, lx, y, wz, lz, plate.cellHash, true, pos
@@ -399,10 +399,10 @@ public final class IceFloePhase {
 			if (waterBelow && !nearLand) {
 				if (hadSnowCap) {
 					pos.set(wx, y + 1, wz);
-					chunk.setBlockState(pos, IceFloeBlockPlacer.AIR_STATE, 2);
+					chunk.setBlockState(pos, IceFloeBlockPlacer.AIR_STATE, false);
 				}
 				pos.set(wx, y, wz);
-				chunk.setBlockState(pos, IceFloeBlockPlacer.WATER_STATE, 2);
+				chunk.setBlockState(pos, IceFloeBlockPlacer.WATER_STATE, false);
 			} else {
 				IceFloeBlockPlacer.placeShallowShoreBlend(
 						chunk, sections, minSectionY, maxY, wx, lx, y, wz, lz, plate.cellHash, true, pos

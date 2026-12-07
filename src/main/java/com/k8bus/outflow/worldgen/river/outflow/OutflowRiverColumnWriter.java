@@ -57,15 +57,15 @@ final class OutflowRiverColumnWriter {
 				BlockState cur = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y, lz);
 				if (!cur.isAir() && !cur.is(Blocks.WATER)) {
 					mutablePos.set(wx, y, wz);
-					chunk.setBlockState(mutablePos, AIR_STATE, 2);
+					chunk.setBlockState(mutablePos, AIR_STATE, false);
 				}
 			}
 			for (int y = surfWaterY; y > surfBedY; y--) {
 				mutablePos.set(wx, y, wz);
-				chunk.setBlockState(mutablePos, WATER_STATE, 2);
+				chunk.setBlockState(mutablePos, WATER_STATE, false);
 			}
 			mutablePos.set(wx, surfBedY, wz);
-			chunk.setBlockState(mutablePos, BLUE_ICE_STATE, 2);
+			chunk.setBlockState(mutablePos, BLUE_ICE_STATE, false);
 		} else {
 			double rad = Math.min(1.0, bestDist / Math.max(1.0, effHalfW));
 			int archHeight = Math.max(1, (int) Math.round(3.4 * Math.sqrt(Math.max(0.0, 1.0 - rad * rad))));
@@ -76,25 +76,25 @@ final class OutflowRiverColumnWriter {
 				BlockState cur = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y, lz);
 				if (!cur.isAir() && !cur.is(Blocks.WATER)) {
 					mutablePos.set(wx, y, wz);
-					chunk.setBlockState(mutablePos, AIR_STATE, 2);
+					chunk.setBlockState(mutablePos, AIR_STATE, false);
 				}
 			}
 			if (ceilY + 1 <= glacierIceTopY && ceilY + 1 <= maxWorldY) {
 				mutablePos.set(wx, ceilY + 1, wz);
-				chunk.setBlockState(mutablePos, BLUE_ICE_STATE, 2);
+				chunk.setBlockState(mutablePos, BLUE_ICE_STATE, false);
 			}
 			for (int y = tunnelWaterY; y > tunnelBedY; y--) {
 				mutablePos.set(wx, y, wz);
-				chunk.setBlockState(mutablePos, WATER_STATE, 2);
+				chunk.setBlockState(mutablePos, WATER_STATE, false);
 			}
 			BlockState tunnelBed = tunnelBedY <= glacierBedY + 1 ? GRAVEL_STATE : BLUE_ICE_STATE;
 			mutablePos.set(wx, tunnelBedY, wz);
-			chunk.setBlockState(mutablePos, tunnelBed, 2);
+			chunk.setBlockState(mutablePos, tunnelBed, false);
 			if (tunnelBedY - 1 > minY) {
 				BlockState sub = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, tunnelBedY - 1, lz);
 				if (!ChunkColumnUtil.isSolidOutflowTerrain(sub)) {
 					mutablePos.set(wx, tunnelBedY - 1, wz);
-					chunk.setBlockState(mutablePos, tunnelBedY <= glacierBedY + 1 ? STONE_STATE : BLUE_ICE_STATE, 2);
+					chunk.setBlockState(mutablePos, tunnelBedY <= glacierBedY + 1 ? STONE_STATE : BLUE_ICE_STATE, false);
 				}
 			}
 		}
@@ -139,7 +139,7 @@ final class OutflowRiverColumnWriter {
 				BlockState cur = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y, lz);
 				if (!cur.isAir() && !cur.is(Blocks.WATER)) {
 					mutablePos.set(wx, y, wz);
-					chunk.setBlockState(mutablePos, AIR_STATE, 2);
+					chunk.setBlockState(mutablePos, AIR_STATE, false);
 				}
 			}
 
@@ -148,7 +148,7 @@ final class OutflowRiverColumnWriter {
 					break;
 				}
 				mutablePos.set(wx, y, wz);
-				chunk.setBlockState(mutablePos, WATER_STATE, 2);
+				chunk.setBlockState(mutablePos, WATER_STATE, false);
 			}
 
 			int splashY = effectiveBotY - 1;
@@ -156,7 +156,7 @@ final class OutflowRiverColumnWriter {
 				BlockState below = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, splashY, lz);
 				if (!ChunkColumnUtil.isSolidOutflowTerrain(below) && !below.is(Blocks.WATER)) {
 					mutablePos.set(wx, splashY, wz);
-					chunk.setBlockState(mutablePos, bedState, 2);
+					chunk.setBlockState(mutablePos, bedState, false);
 				}
 			}
 			ChunkColumnUtil.setBiomeColumnUpwardsFast(sections, minSectionY, writtenBiomeQuarts, bx, effectiveBotY, bz,
@@ -168,7 +168,7 @@ final class OutflowRiverColumnWriter {
 					? rockState
 					: (flankNoise < 0.34f ? MOSSY_COBBLESTONE_STATE : (flankNoise < 0.64f ? COBBLESTONE_STATE : rockState));
 			mutablePos.set(wx, groundY, wz);
-			chunk.setBlockState(mutablePos, flank, 2);
+			chunk.setBlockState(mutablePos, flank, false);
 			return true;
 		}
 		return false;
@@ -211,16 +211,16 @@ final class OutflowRiverColumnWriter {
 		if (!preserveSourceLakeDepth) {
 			for (int y = waterLevel; y > bedY; y--) {
 				mutablePos.set(wx, y, wz);
-				chunk.setBlockState(mutablePos, WATER_STATE, 2);
+				chunk.setBlockState(mutablePos, WATER_STATE, false);
 			}
 
 			mutablePos.set(wx, bedY, wz);
-			chunk.setBlockState(mutablePos, bedState, 2);
+			chunk.setBlockState(mutablePos, bedState, false);
 			if (bedY - 1 > minY) {
 				BlockState sub = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, bedY - 1, lz);
 				if (!ChunkColumnUtil.isSolidOutflowTerrain(sub)) {
 					mutablePos.set(wx, bedY - 1, wz);
-					chunk.setBlockState(mutablePos, rockState, 2);
+					chunk.setBlockState(mutablePos, rockState, false);
 				}
 			}
 		}
@@ -228,7 +228,7 @@ final class OutflowRiverColumnWriter {
 		if (bedDepth >= 2 && waterLevel < 105 && !isDesert && random.nextInt(14) == 0) {
 			mutablePos.set(wx, bedY + 1, wz);
 			if (ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, bedY + 1, lz).is(Blocks.WATER)) {
-				chunk.setBlockState(mutablePos, SEAGRASS_STATE, 2);
+				chunk.setBlockState(mutablePos, SEAGRASS_STATE, false);
 			}
 		}
 		ChunkColumnUtil.setBiomeColumnUpwardsFast(sections, minSectionY, writtenBiomeQuarts, bx, bedY, bz,
@@ -279,7 +279,7 @@ final class OutflowRiverColumnWriter {
 					BlockState cur = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y, lz);
 					if (!cur.isAir() && !cur.is(Blocks.WATER)) {
 						mutablePos.set(wx, y, wz);
-						chunk.setBlockState(mutablePos, AIR_STATE, 2);
+						chunk.setBlockState(mutablePos, AIR_STATE, false);
 					}
 				}
 				int cutAmount = groundY - desiredY;
@@ -295,21 +295,21 @@ final class OutflowRiverColumnWriter {
 					bankTop = origTop;
 				}
 				mutablePos.set(wx, desiredY, wz);
-				chunk.setBlockState(mutablePos, bankTop, 2);
+				chunk.setBlockState(mutablePos, bankTop, false);
 				if (desiredY - 1 > minY && bankTop != rockState) {
 					mutablePos.set(wx, desiredY - 1, wz);
-					chunk.setBlockState(mutablePos, origSub, 2);
+					chunk.setBlockState(mutablePos, origSub, false);
 				}
 				if (hadSnow && s >= 0.28f && bankTop != rockState && desiredY + 1 <= maxWorldY) {
 					mutablePos.set(wx, desiredY + 1, wz);
-					chunk.setBlockState(mutablePos, SNOW_LAYER_STATE, 2);
+					chunk.setBlockState(mutablePos, SNOW_LAYER_STATE, false);
 				}
 				placed = true;
 			} else if (s < 0.20f && groundY <= waterLevel + 1) {
 				mutablePos.set(wx, groundY, wz);
 				chunk.setBlockState(mutablePos, RiverbedMaterialPalette.pickBankEdgeState(
 						wx, wz, origTop, isBadlands, isSwampOrJungle, isDesert, isColdAlpine, allowSand
-				), 2);
+				), false);
 				placed = true;
 			}
 		} else if (groundY < waterLevel && groundY >= waterLevel - 2 && s < 0.26f && !hasExistingWaterAtLevel) {
@@ -321,10 +321,10 @@ final class OutflowRiverColumnWriter {
 				);
 				for (int y = groundY + 1; y < rimY; y++) {
 					mutablePos.set(wx, y, wz);
-					chunk.setBlockState(mutablePos, origSub, 2);
+					chunk.setBlockState(mutablePos, origSub, false);
 				}
 				mutablePos.set(wx, rimY, wz);
-				chunk.setBlockState(mutablePos, rimTop, 2);
+				chunk.setBlockState(mutablePos, rimTop, false);
 				placed = true;
 			}
 		}

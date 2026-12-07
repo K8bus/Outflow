@@ -1,5 +1,6 @@
 package com.k8bus.outflow.worldgen.glacier.sia;
 
+import com.k8bus.outflow.worldgen.util.ChunkColumnUtil;
 import com.k8bus.outflow.worldgen.region.NanoRegion;
 import com.k8bus.outflow.worldgen.region.OutflowRegions;
 import com.k8bus.outflow.worldgen.region.RegionPos;
@@ -136,7 +137,7 @@ final class SiaIceLayerPostSmoother {
 									structureBoxes, wx, wz, Math.min(solidY, (int) sample.bedInterp), sample.renderThickness)
 							: 1.0f;
 					boolean nunatakAbove = !topIsFluidOrAir && !isGlacierMat && !isFoliage
-							&& solidState.isSolidRender() && solidY > sample.iceCoreTopY;
+							&& ChunkColumnUtil.isSolidRender(solidState) && solidY > sample.iceCoreTopY;
 					if (structMask >= 0.999f && !nunatakAbove) {
 						int analyticIceY = sample.iceCoreTopY;
 						boolean hasIceCore = analyticIceY >= sample.iceBottomY;
@@ -355,19 +356,19 @@ final class SiaIceLayerPostSmoother {
 				if (targetIceY < baseIceY) {
 					BlockState curIceState = centerChunk.getBlockState(pos.set(wx, baseIceY, wz));
 					BlockState belowState = centerChunk.getBlockState(pos.set(wx, targetIceY, wz));
-					if (!SiaBlockPalette.isPureIce(curIceState) || !belowState.isSolidRender() || !belowState.getFluidState().isEmpty()) {
+					if (!SiaBlockPalette.isPureIce(curIceState) || !ChunkColumnUtil.isSolidRender(belowState) || !belowState.getFluidState().isEmpty()) {
 						continue;
 					}
 					if (hasSnowAbove[idx]) {
 						// Lód pod czapą śnieżną: wypełnij obniżony woksel SNOW_BLOCK, aby nie powstała pustka pod śniegiem
 						pos.set(wx, baseIceY, wz);
-						centerChunk.setBlockState(pos, SiaBlockPalette.SNOW_BLOCK_STATE, 2);
+						centerChunk.setBlockState(pos, SiaBlockPalette.SNOW_BLOCK_STATE, false);
 					} else {
 						pos.set(wx, baseIceY, wz);
-						centerChunk.setBlockState(pos, SiaBlockPalette.AIR_STATE, 2);
+						centerChunk.setBlockState(pos, SiaBlockPalette.AIR_STATE, false);
 						BlockState above = centerChunk.getBlockState(pos.set(wx, baseIceY + 1, wz));
 						if (above.is(Blocks.SNOW)) {
-							centerChunk.setBlockState(pos, SiaBlockPalette.AIR_STATE, 2);
+							centerChunk.setBlockState(pos, SiaBlockPalette.AIR_STATE, false);
 						}
 					}
 					finalIceTopY[(gz - M) * 16 + (gx - M)] = targetIceY;
@@ -380,7 +381,7 @@ final class SiaIceLayerPostSmoother {
 					}
 					BlockState raisedIce = baseIceState.is(Blocks.ICE) ? SiaBlockPalette.PACKED_ICE_STATE : baseIceState;
 					pos.set(wx, targetIceY, wz);
-					centerChunk.setBlockState(pos, raisedIce, 2);
+					centerChunk.setBlockState(pos, raisedIce, false);
 					finalIceTopY[(gz - M) * 16 + (gx - M)] = targetIceY;
 				}
 			}

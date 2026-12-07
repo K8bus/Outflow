@@ -10,8 +10,8 @@ import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.dimension.DimensionType;
 
 /**
@@ -38,7 +38,7 @@ public final class MegaPresetDetector {
 
 	private static final ResourceKey<DimensionType> OVERWORLD_DIMENSION_TYPE = ResourceKey.create(
 			Registries.DIMENSION_TYPE,
-			Identifier.fromNamespaceAndPath("minecraft", "overworld")
+			ResourceLocation.fromNamespaceAndPath("minecraft", "overworld")
 	);
 
 	private static volatile List<String> activeDatapackIds = List.of();
@@ -202,15 +202,15 @@ public final class MegaPresetDetector {
 		if (keywords == null || keywords.isEmpty()) {
 			return null;
 		}
-		String match = scanRegistryNamespace(registryAccess.lookup(Registries.DENSITY_FUNCTION), keywords);
+		String match = scanRegistryNamespace(registryAccess.registry(Registries.DENSITY_FUNCTION), keywords);
 		if (match != null) {
 			return match;
 		}
-		match = scanRegistryNamespace(registryAccess.lookup(Registries.NOISE_SETTINGS), keywords);
+		match = scanRegistryNamespace(registryAccess.registry(Registries.NOISE_SETTINGS), keywords);
 		if (match != null) {
 			return match;
 		}
-		return scanRegistryNamespace(registryAccess.lookup(Registries.BIOME), keywords);
+		return scanRegistryNamespace(registryAccess.registry(Registries.BIOME), keywords);
 	}
 
 	private static <T> String scanRegistryNamespace(Optional<? extends Registry<T>> registryOpt, List<String> keywords) {
@@ -219,7 +219,7 @@ public final class MegaPresetDetector {
 		}
 		Registry<T> registry = registryOpt.get();
 		for (ResourceKey<T> key : registry.registryKeySet()) {
-			String ns = key.identifier().getNamespace().toLowerCase(Locale.ROOT);
+			String ns = key.location().getNamespace().toLowerCase(Locale.ROOT);
 			if ("minecraft".equals(ns) || "outflow".equals(ns)) {
 				continue;
 			}
@@ -234,8 +234,8 @@ public final class MegaPresetDetector {
 	}
 
 	private static Optional<Integer> readOverworldHeight(RegistryAccess registryAccess) {
-		return registryAccess.lookup(Registries.DIMENSION_TYPE)
-				.flatMap(reg -> reg.get(OVERWORLD_DIMENSION_TYPE))
+		return registryAccess.registry(Registries.DIMENSION_TYPE)
+				.flatMap(reg -> reg.getHolder(OVERWORLD_DIMENSION_TYPE))
 				.map(holder -> holder.value().height());
 	}
 }

@@ -15,7 +15,7 @@ import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
@@ -196,15 +196,15 @@ public final class OutflowConfigScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
-		super.extractRenderState(extractor, mouseX, mouseY, partialTick);
-		extractor.centeredText(this.font, this.title, this.width / 2, 10, 0xFFFFFFFF);
+	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+		super.render(graphics, mouseX, mouseY, partialTick);
+		graphics.drawCenteredString(this.font, this.title, this.width / 2, 10, 0xFFFFFFFF);
 
 		// Subtelna linia podkreślająca aktywną zakładkę
 		int activeIndex = this.visibleCategories.indexOf(this.activeCategory);
 		if (activeIndex >= 0 && activeIndex < this.tabButtons.size()) {
 			Button activeBtn = this.tabButtons.get(activeIndex);
-			extractor.fill(
+			graphics.fill(
 					activeBtn.getX(),
 					activeBtn.getY() + activeBtn.getHeight() + 1,
 					activeBtn.getX() + activeBtn.getWidth(),
@@ -232,10 +232,10 @@ public final class OutflowConfigScreen extends Screen {
 		this.list.addHeader("General & Scale Preset (outflow.json)");
 
 		CycleButton<ScalePreset> presetButton = CycleButton.<ScalePreset>builder(
-						p -> Component.literal(p.name()),
-						this.draftMain.preset
+						p -> Component.literal(p.name())
 				)
 				.withValues(ScalePreset.values())
+				.withInitialValue(this.draftMain.preset)
 				.displayOnlyValue()
 				.create(0, 0, 140, 20, Component.literal("Scale Preset"), (btn, val) -> this.draftMain.preset = val);
 		addWidgetRow(
@@ -755,13 +755,9 @@ public final class OutflowConfigScreen extends Screen {
 		}
 
 		@Override
-		public void extractContent(GuiGraphicsExtractor extractor, int mouseX, int mouseY, boolean hovered, float partialTick) {
-			int x = getContentX();
-			int y = getContentY();
-			int w = getContentWidth();
-			int h = getContentHeight();
-			extractor.text(OutflowConfigScreen.this.font, this.title, x + 2, y + h - 12, 0xFFFFDD66);
-			extractor.fill(x, y + h - 2, x + w, y + h - 1, 0x55FFFFFF);
+		public void render(GuiGraphics graphics, int index, int top, int left, int width, int height, int mouseX, int mouseY, boolean hovered, float partialTick) {
+			graphics.drawString(OutflowConfigScreen.this.font, this.title, left + 2, top + height - 12, 0xFFFFDD66);
+			graphics.fill(left, top + height - 2, left + width, top + height - 1, 0x55FFFFFF);
 		}
 
 		@Override
@@ -783,16 +779,12 @@ public final class OutflowConfigScreen extends Screen {
 		}
 
 		@Override
-		public void extractContent(GuiGraphicsExtractor extractor, int mouseX, int mouseY, boolean hovered, float partialTick) {
-			int x = getContentX();
-			int y = getContentY();
-			int w = getContentWidth();
-			int h = getContentHeight();
-			List<FormattedCharSequence> lines = OutflowConfigScreen.this.font.split(this.note, Math.max(80, w - 8));
+		public void render(GuiGraphics graphics, int index, int top, int left, int width, int height, int mouseX, int mouseY, boolean hovered, float partialTick) {
+			List<FormattedCharSequence> lines = OutflowConfigScreen.this.font.split(this.note, Math.max(80, width - 8));
 			int totalHeight = lines.size() * 10;
-			int startY = y + Math.max(2, (h - totalHeight) / 2);
+			int startY = top + Math.max(2, (height - totalHeight) / 2);
 			for (int i = 0; i < lines.size(); i++) {
-				extractor.centeredText(OutflowConfigScreen.this.font, lines.get(i), x + w / 2, startY + i * 10, 0xFFAAAAAA);
+				graphics.drawCenteredString(OutflowConfigScreen.this.font, lines.get(i), left + width / 2, startY + i * 10, 0xFFAAAAAA);
 			}
 		}
 
@@ -822,40 +814,32 @@ public final class OutflowConfigScreen extends Screen {
 		}
 
 		@Override
-		public void extractContent(GuiGraphicsExtractor extractor, int mouseX, int mouseY, boolean hovered, float partialTick) {
-			int x = getContentX();
-			int y = getContentY();
-			int w = getContentWidth();
-			int h = getContentHeight();
-
-			int actualControlWidth = Math.min(this.controlWidth, Math.max(96, w / 2));
-			int controlX = x + w - actualControlWidth;
-			int controlY = y + (h - this.control.getHeight()) / 2;
+		public void render(GuiGraphics graphics, int index, int top, int left, int width, int height, int mouseX, int mouseY, boolean hovered, float partialTick) {
+			int actualControlWidth = Math.min(this.controlWidth, Math.max(96, width / 2));
+			int controlX = left + width - actualControlWidth;
+			int controlY = top + (height - this.control.getHeight()) / 2;
 
 			this.control.setX(controlX);
 			this.control.setY(controlY);
 			this.control.setWidth(actualControlWidth);
 
 			if (hovered) {
-				extractor.fill(x - 2, y, x + w + 2, y + h, 0x22FFFFFF);
+				graphics.fill(left - 2, top, left + width + 2, top + height, 0x22FFFFFF);
 			}
 
-			int textY = y + (h - 8) / 2;
-			extractor.text(OutflowConfigScreen.this.font, this.label, x + 2, textY, 0xFFEAEAEA);
-			this.control.extractRenderState(extractor, mouseX, mouseY, partialTick);
+			int textY = top + (height - 8) / 2;
+			graphics.drawString(OutflowConfigScreen.this.font, this.label, left + 2, textY, 0xFFEAEAEA);
+			this.control.render(graphics, mouseX, mouseY, partialTick);
 
 			// Pokaż podpowiedź również po najechaniu na etykietę po lewej stronie
 			if (this.tooltip != null
 					&& hovered
-					&& mouseX >= x
+					&& mouseX >= left
 					&& mouseX < controlX - 4
-					&& mouseY >= y
-					&& mouseY <= y + h) {
-				extractor.setTooltipForNextFrame(
-						OutflowConfigScreen.this.font,
-						OutflowConfigScreen.this.font.split(this.tooltip, 240),
-						mouseX,
-						mouseY
+					&& mouseY >= top
+					&& mouseY <= top + height) {
+				OutflowConfigScreen.this.setTooltipForNextRenderPass(
+						OutflowConfigScreen.this.font.split(this.tooltip, 240)
 				);
 			}
 		}
