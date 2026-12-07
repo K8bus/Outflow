@@ -9,7 +9,7 @@ import com.k8bus.outflow.worldgen.util.WorldgenMath;
 import java.util.Arrays;
 import net.minecraft.core.Holder;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 
 /**
  * Budowniczy kompletnego {@link BasinGlacierPlan} dla niecki jeziornej ({@link CryoRegime#GLACIAL_WALL}
@@ -162,7 +162,7 @@ final class BasinGlacierPlanBuilder {
 			heightSampler = FastHeightSampler.forCurrentThread(
 					ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 			);
-			BiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+			NoiseBiomeResolver NoiseBiomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
 			int seaLevel = heightSampler.getSeaLevel();
 
 			// 3a. Kierunek najniższego siodła na krawędzi niecki (naturalny wylot doliny)
@@ -231,7 +231,7 @@ final class BasinGlacierPlanBuilder {
 				if (rise > 14) {
 					int px = h2 >= h1 ? sx2 : sx1;
 					int pz = h2 >= h1 ? sz2 : sz1;
-					Holder<Biome> pb = biomeResolver.getNoiseBiome(px >> 2, Math.max(seaLevel + 16, peakH) >> 2, pz >> 2);
+					Holder<Biome> pb = NoiseBiomeResolver.getNoiseBiome(px >> 2, Math.max(seaLevel + 16, peakH) >> 2, pz >> 2);
 					float glacialBoost = CryoRegimeClassifier.isGlacialPeakBiome(pb, peakH, seaLevel) ? 1.65f : 1.0f;
 					float w = (rise - 10) * glacialBoost;
 					headDownX -= ca * w;

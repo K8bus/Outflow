@@ -71,7 +71,7 @@ public final class SiaStructureProtection {
 						Structure structure = entry.getKey();
 						if (!shouldMaskStructure(structure)) continue;
 						StructureStart start = entry.getValue();
-						if (start == null || !start.isValid()) continue;
+						if (start == null || start.getPieces().isEmpty()) continue;
 						if (seenStarts == null) {
 							seenStarts = Collections.newSetFromMap(new IdentityHashMap<>());
 						}
@@ -97,7 +97,7 @@ public final class SiaStructureProtection {
 						ChunkAccess refChunk = level.getChunk(rx, rz, ChunkStatus.STRUCTURE_STARTS, false);
 						if (refChunk == null) continue;
 						StructureStart start = refChunk.getStartForStructure(structure);
-						if (start == null || !start.isValid()) continue;
+						if (start == null || start.getPieces().isEmpty()) continue;
 						if (seenStarts == null) {
 							seenStarts = Collections.newSetFromMap(new IdentityHashMap<>());
 						}

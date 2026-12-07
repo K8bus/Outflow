@@ -132,7 +132,7 @@ public final class IceFloePhase {
 				int quartSlot = (bx << 2) | (lz >> 2);
 				byte regime = quartRegime[quartSlot];
 				if (regime == REGIME_UNKNOWN) {
-					Holder<Biome> colBiome = chunk.getNoiseBiome(bx, y >> 2, lz >> 2);
+					Holder<Biome> colBiome = chunk.getBiome(lx, y, lz);
 					if (colBiome.is(Biomes.FROZEN_RIVER)) {
 						regime = REGIME_FROZEN_RIVER;
 					} else if (colBiome.is(Biomes.COLD_OCEAN)) {

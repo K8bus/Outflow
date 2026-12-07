@@ -214,7 +214,7 @@ public final class FastHeightSampler {
 	 */
 	public int samplePrelimHeight(int qx, int qz) {
 		if (!useFastNoise) {
-			return fallbackGenerator.getBaseHeight(qx, qz, Heightmap.Types.WORLD_SURFACE_WG, fallbackLevel, fallbackRandomState);
+			return fallbackGenerator.getFirstFreeHeight(qx, qz, Heightmap.Types.WORLD_SURFACE_WG, fallbackLevel, fallbackRandomState);
 		}
 		int prelim = (int) prelimSampler.sampleValue(qx, 0, qz);
 		return Math.min(maxY, prelim);
@@ -227,7 +227,7 @@ public final class FastHeightSampler {
 	 */
 	public int sampleHeight(int qx, int qz) {
 		if (!useFastNoise) {
-			return fallbackGenerator.getBaseHeight(qx, qz, Heightmap.Types.WORLD_SURFACE_WG, fallbackLevel, fallbackRandomState);
+			return fallbackGenerator.getFirstFreeHeight(qx, qz, Heightmap.Types.WORLD_SURFACE_WG, fallbackLevel, fallbackRandomState);
 		}
 
 		long key = (((long) qx) << 32) | (qz & 0xFFFFFFFFL);

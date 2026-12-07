@@ -12,7 +12,7 @@ import java.util.List;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.biome.Biomes;
 
 /**
@@ -30,7 +30,7 @@ public final class LakeSpilloverRouter {
 			RegionalRiver[] megaRivers,
 			SolvedDrainageNetwork net,
 			FastHeightSampler heightSampler,
-			BiomeResolver biomeResolver,
+			NoiseBiomeResolver NoiseBiomeResolver,
 			long worldSeed,
 			boolean isLitho,
 			int seaLevel,
@@ -243,7 +243,7 @@ public final class LakeSpilloverRouter {
 						&& !heightSampler.isSolid(uBlockX, oceanWaterY, uBlockZ)
 						&& !heightSampler.isSolid(uBlockX, oceanWaterY - 1, uBlockZ);
 				if (openSeaWater) {
-					Holder<Biome> uBiome = biomeResolver.getNoiseBiome(uBlockX >> 2, seaLevel >> 2, uBlockZ >> 2);
+					Holder<Biome> uBiome = NoiseBiomeResolver.getNoiseBiome(uBlockX >> 2, seaLevel >> 2, uBlockZ >> 2);
 					boolean isOcean = uBiome.is(BiomeTags.IS_OCEAN) || uBiome.is(BiomeTags.IS_DEEP_OCEAN);
 					boolean isVanillaRiver = uBiome.is(Biomes.RIVER) || uBiome.is(Biomes.FROZEN_RIVER);
 					if (isOcean || isVanillaRiver || !heightSampler.isSolid(uBlockX, oceanWaterY - 2, uBlockZ)) {

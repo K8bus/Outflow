@@ -13,7 +13,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 
@@ -68,7 +68,7 @@ final class LakeBasinDiscovery {
 		RandomSource rand = RandomSource.create(regionSeed);
 
 		FastHeightSampler heightSampler = FastHeightSampler.forCurrentThread(chunkGenerator, heightAccessor, randomState);
-		BiomeResolver biomeResolver = chunkGenerator.getBiomeSource().createCachingResolver(randomState);
+		NoiseBiomeResolver NoiseBiomeResolver = chunkGenerator.getBiomeSource().createCachingResolver(randomState);
 		int seaLevel = heightSampler.getSeaLevel();
 		LakeHeightCache heightCache = new LakeHeightCache(
 				profile == BasinProfile.MEGA ? 16384 : 8192,
@@ -266,7 +266,7 @@ final class LakeBasinDiscovery {
 			int quartShift = cellShift - 2; // 0 dla komórek 4x4, 1 dla komórek 8x8
 			int centerQuartX = deepestCx << quartShift;
 			int centerQuartZ = deepestCz << quartShift;
-			Holder<Biome> centerBiome = biomeResolver.getNoiseBiome(
+			Holder<Biome> centerBiome = NoiseBiomeResolver.getNoiseBiome(
 					centerQuartX,
 					Math.max(64, spillY - 1) >> 2,
 					centerQuartZ
@@ -362,7 +362,7 @@ final class LakeBasinDiscovery {
 					int localIdx = ws.poppedIdx[k];
 					int cx = baseCx + (localIdx % floodSide);
 					int cz = baseCz + (localIdx / floodSide);
-					if (BiomeLakeArchetype.isDisallowedWaterBiome(biomeResolver, cx << quartShift, biomeQuartY, cz << quartShift)) {
+					if (BiomeLakeArchetype.isDisallowedWaterBiome(NoiseBiomeResolver, cx << quartShift, biomeQuartY, cz << quartShift)) {
 						disallowedBiome = true;
 						break;
 					}

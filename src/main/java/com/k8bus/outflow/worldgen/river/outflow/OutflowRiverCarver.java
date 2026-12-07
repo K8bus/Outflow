@@ -369,7 +369,7 @@ final class OutflowRiverCarver {
 					int quartSlot = (bx << 2) | bz;
 					Holder<Biome> biome = quartBiomes[quartSlot];
 					if (biome == null) {
-						biome = chunk.getNoiseBiome(bx, colWaterTopY >> 2, bz);
+						biome = chunk.getBiome(lx, colWaterTopY, bz << 2 | (lz & 3));
 						quartBiomes[quartSlot] = biome;
 					}
 					boolean isBadlands = biome.is(BiomeTags.IS_BADLANDS);

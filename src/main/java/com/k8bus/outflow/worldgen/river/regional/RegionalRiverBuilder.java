@@ -19,7 +19,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 
 /**
  * Buduje kompletną sieć rzek dla całego {@link MegaRegion} oraz deterministyczne rzeki wypływające
@@ -124,12 +124,12 @@ final class RegionalRiverBuilder {
 		FastHeightSampler heightSampler = FastHeightSampler.forCurrentThread(
 				ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 		);
-		BiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+		NoiseBiomeResolver NoiseBiomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
 		int oceanWaterY = seaLevel - 1;
 
 		AlgebraicReach reach = LakeSpilloverRouter.buildLakeSpilloverReach(
 				lake, targetLakes, lakeMegaBundle.rivers(), lakeMegaBundle.net(),
-				heightSampler, biomeResolver, ctx.worldSeed(), isLitho, seaLevel, oceanWaterY
+				heightSampler, NoiseBiomeResolver, ctx.worldSeed(), isLitho, seaLevel, oceanWaterY
 		);
 		if (reach == null) {
 			return null;

@@ -161,7 +161,7 @@ final class LakeChunkPlacer {
 					Holder<Biome> origBiome = quartBiomes[quartSlot];
 					LakeBedTheme bedTheme = quartBedThemes[quartSlot];
 					if (origBiome == null) {
-						origBiome = chunk.getNoiseBiome(bx, waterLevelQuartY, bz);
+						origBiome = chunk.getBiome(lx, waterLevel, lz);
 						bedTheme = LakeBedTheme.classify(origBiome, waterLevel);
 						quartBiomes[quartSlot] = origBiome;
 						quartBedThemes[quartSlot] = bedTheme;

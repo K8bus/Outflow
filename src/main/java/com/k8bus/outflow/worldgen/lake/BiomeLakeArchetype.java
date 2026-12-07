@@ -3,7 +3,7 @@ package com.k8bus.outflow.worldgen.lake;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.biome.Biomes;
 
 /**
@@ -182,12 +182,12 @@ public enum BiomeLakeArchetype {
 	 * Próbkuje biom w podanych współrzędnych kwartowych i sprawdza, czy jest to wykluczony biom wodny/plażowy.
 	 */
 	public static boolean isDisallowedWaterBiome(
-			BiomeResolver biomeResolver,
+			NoiseBiomeResolver NoiseBiomeResolver,
 			int quartX,
 			int quartY,
 			int quartZ
 	) {
-		Holder<Biome> biome = biomeResolver.getNoiseBiome(quartX, quartY, quartZ);
+		Holder<Biome> biome = NoiseBiomeResolver.getNoiseBiome(quartX, quartY, quartZ);
 		return isDisallowedWaterBiome(biome);
 	}
 }

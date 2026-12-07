@@ -8,7 +8,7 @@ import com.k8bus.outflow.worldgen.region.RegionProfile;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.biome.Biomes;
 
 /**
@@ -46,7 +46,7 @@ public final class CryoRegimeClassifier {
 	public static CryoRegime classifyBasinRegime(
 			RegionPos.RegionContext ctx,
 			MegaRegion mega,
-			BiomeResolver biomeResolver,
+			NoiseBiomeResolver NoiseBiomeResolver,
 			FastHeightSampler heightSampler,
 			Holder<Biome> centerBiome,
 			LakeBasinData lake,
@@ -122,7 +122,7 @@ public final class CryoRegimeClassifier {
 			}
 			if (bestRise >= wallRiseThreshold) {
 				highWallSectors++;
-				Holder<Biome> peakBiome = biomeResolver.getNoiseBiome(
+				Holder<Biome> peakBiome = NoiseBiomeResolver.getNoiseBiome(
 						bestX >> 2, Math.max(seaLevel + 16, bestH) >> 2, bestZ >> 2
 				);
 				if (isGlacialPeakBiome(peakBiome, bestH, seaLevel)) {

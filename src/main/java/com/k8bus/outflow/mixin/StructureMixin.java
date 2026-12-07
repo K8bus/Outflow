@@ -7,6 +7,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import java.util.Optional;
 import java.util.function.Predicate;
 import net.minecraft.core.Holder;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.ChunkPos;
@@ -35,13 +36,13 @@ public class StructureMixin {
 	 * Opakowuje metodę {@code generate} w celu aktywowania kontekstu ochrony przed jeziorami
 	 * na czas generacji struktury oraz odrzucenia gotowego {@link StructureStart}, jeśli okazał się zalany.
 	 *
-	 * @return wygenerowany {@link StructureStart} lub {@link StructureStart#INVALID_START}, jeśli struktura jest zalana
+	 * @return wygenerowany {@link StructureStart} lub {@code null}, jeśli struktura jest zalana
 	 */
 	@WrapMethod(method = "generate")
 	private StructureStart outflow$preventFloodedStructures(
 			Holder<Structure> holder,
 			ResourceKey<Level> dimension,
-			RegistryAccess registryAccess,
+			HolderGetter.Provider registryAccess,
 			ChunkGenerator chunkGenerator,
 			BiomeSource biomeSource,
 			Climate.Sampler climateSampler,
@@ -49,7 +50,6 @@ public class StructureMixin {
 			StructureTemplateManager templateManager,
 			long seed,
 			ChunkPos chunkPos,
-			int references,
 			LevelHeightAccessor heightAccessor,
 			Predicate<Holder<Biome>> validBiome,
 			Operation<StructureStart> original
@@ -59,21 +59,22 @@ public class StructureMixin {
 		if (!LakeStructureGuard.shouldProtectStructure(self, chunkGenerator, dimension)) {
 			return original.call(
 					holder, dimension, registryAccess, chunkGenerator, biomeSource, climateSampler,
-					randomState, templateManager, seed, chunkPos, references, heightAccessor, validBiome
+					randomState, templateManager, seed, chunkPos, heightAccessor, validBiome
 			);
 		}
 		// Otwarcie aktywnego kontekstu ochrony (wykorzystywanego również podczas układania elementów jigsaw)
+		RegistryAccess ra = registryAccess instanceof RegistryAccess access ? access : null;
 		StructureGuardContext.ActiveContext prev = LakeStructureGuard.pushContext(
-				self, registryAccess, heightAccessor, chunkGenerator, randomState, seed, chunkPos.x(), chunkPos.z()
+				self, ra, heightAccessor, chunkGenerator, randomState, seed, chunkPos.x(), chunkPos.z()
 		);
 		try {
 			StructureStart start = original.call(
 					holder, dimension, registryAccess, chunkGenerator, biomeSource, climateSampler,
-					randomState, templateManager, seed, chunkPos, references, heightAccessor, validBiome
+					randomState, templateManager, seed, chunkPos, heightAccessor, validBiome
 			);
 			// Końcowa walidacja: odrzuć wygenerowaną strukturę, jeśli jej obszar koliduje z jeziorem
-			if (start != null && start.isValid() && LakeStructureGuard.isStructureStartFlooded(self, start)) {
-				return StructureStart.INVALID_START;
+			if (start != null && !start.getPieces().isEmpty() && LakeStructureGuard.isStructureStartFlooded(self, start)) {
+				return null;
 			}
 			return start;
 		} finally {

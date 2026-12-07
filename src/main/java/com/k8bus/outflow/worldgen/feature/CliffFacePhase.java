@@ -102,7 +102,7 @@ public final class CliffFacePhase {
 					int quartSlot = (bx << 2) | (lz >> 2);
 					byte badlandsState = badlandsQuarts[quartSlot];
 					if (badlandsState == 0) {
-						boolean isBadlands = chunk.getNoiseBiome(bx, topY >> 2, lz >> 2).is(BiomeTags.IS_BADLANDS);
+						boolean isBadlands = chunk.getBiome(lx, topY, lz).is(BiomeTags.IS_BADLANDS);
 						badlandsState = isBadlands ? (byte) 2 : (byte) 1;
 						badlandsQuarts[quartSlot] = badlandsState;
 					}

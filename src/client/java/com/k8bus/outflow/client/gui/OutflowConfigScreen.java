@@ -196,8 +196,8 @@ public final class OutflowConfigScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
-		super.extractRenderState(extractor, mouseX, mouseY, partialTick);
+	public void extractRenderState(GuiGraphicsExtractor extractor) {
+		super.extractRenderState(extractor);
 		extractor.centeredText(this.font, this.title, this.width / 2, 10, 0xFFFFFFFF);
 
 		// Subtelna linia podkreślająca aktywną zakładkę
@@ -755,7 +755,7 @@ public final class OutflowConfigScreen extends Screen {
 		}
 
 		@Override
-		public void extractContent(GuiGraphicsExtractor extractor, int mouseX, int mouseY, boolean hovered, float partialTick) {
+		public void extractContent(GuiGraphicsExtractor extractor, boolean hovered) {
 			int x = getContentX();
 			int y = getContentY();
 			int w = getContentWidth();
@@ -783,7 +783,7 @@ public final class OutflowConfigScreen extends Screen {
 		}
 
 		@Override
-		public void extractContent(GuiGraphicsExtractor extractor, int mouseX, int mouseY, boolean hovered, float partialTick) {
+		public void extractContent(GuiGraphicsExtractor extractor, boolean hovered) {
 			int x = getContentX();
 			int y = getContentY();
 			int w = getContentWidth();
@@ -822,7 +822,7 @@ public final class OutflowConfigScreen extends Screen {
 		}
 
 		@Override
-		public void extractContent(GuiGraphicsExtractor extractor, int mouseX, int mouseY, boolean hovered, float partialTick) {
+		public void extractContent(GuiGraphicsExtractor extractor, boolean hovered) {
 			int x = getContentX();
 			int y = getContentY();
 			int w = getContentWidth();
@@ -842,9 +842,11 @@ public final class OutflowConfigScreen extends Screen {
 
 			int textY = y + (h - 8) / 2;
 			extractor.text(OutflowConfigScreen.this.font, this.label, x + 2, textY, 0xFFEAEAEA);
-			this.control.extractRenderState(extractor, mouseX, mouseY, partialTick);
+			this.control.extractRenderState(extractor);
 
 			// Pokaż podpowiedź również po najechaniu na etykietę po lewej stronie
+			int mouseX = extractor.mouseX();
+			int mouseY = extractor.mouseY();
 			if (this.tooltip != null
 					&& hovered
 					&& mouseX >= x

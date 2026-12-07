@@ -133,7 +133,7 @@ public final class LakeStructureGuard {
 			ChunkPos cp = context.chunkPos();
 			ctx = new StructureGuardContext.ActiveContext(
 					structure,
-					context.registryAccess(),
+					context.registryAccess() instanceof RegistryAccess ra ? ra : null,
 					context.heightAccessor(),
 					context.chunkGenerator(),
 					context.randomState(),

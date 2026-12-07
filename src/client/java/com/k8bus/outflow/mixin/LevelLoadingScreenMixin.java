@@ -22,14 +22,11 @@ public class LevelLoadingScreenMixin {
 	 * Wstrzyknięcie na końcu metody {@code extractRenderState}, które podczas trwających obliczeń
 	 * hydrologicznych i lodowcowych dopisuje na ekranie ładowania liczbę aktywnych zadań i ich aktualny etap.
 	 *
-	 * @param extractor   narzędzie do ekstrakcji i rysowania elementów GUI
-	 * @param mouseX      współrzędna X kursora myszy
-	 * @param mouseY      współrzędna Y kursora myszy
-	 * @param partialTick ułamkowy postęp bieżącego ticku renderowania
-	 * @param ci          kontekst wywołania wstrzyknięcia
+	 * @param extractor narzędzie do ekstrakcji i rysowania elementów GUI
+	 * @param ci        kontekst wywołania wstrzyknięcia
 	 */
 	@Inject(method = "extractRenderState", at = @At("TAIL"))
-	public void onExtractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+	public void onExtractRenderState(GuiGraphicsExtractor extractor, CallbackInfo ci) {
 		// Sprawdzenie, czy w tle aktywnie trwają obliczenia układów wodnych
 		boolean isCalculatingWater = LakeWaterworksCache.calculatingWaterworks != null
 				&& LakeWaterworksCache.calculatingWaterworks.get() > 0;

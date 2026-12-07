@@ -403,7 +403,7 @@ final class RegionalRiverCarver {
 					}
 
 					if (!biomeLoaded) {
-						biome = chunk.getNoiseBiome(bx, bestWaterY >> 2, bz);
+						biome = chunk.getBiome(lx, bestWaterY, lz);
 						quartBiomes[quartSlot] = biome;
 						biomeLoaded = true;
 					}

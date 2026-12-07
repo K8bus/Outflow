@@ -11,7 +11,7 @@ import java.util.List;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 
 /**
  * Równoległy próbnik siatki algebraicznej {@link MegaRegion}:
@@ -73,7 +73,7 @@ public final class DrainageGridSampler {
 			FastHeightSampler s = FastHeightSampler.forCurrentThread(
 					ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 			);
-			BiomeResolver br = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+			NoiseBiomeResolver br = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
 			int pz0 = (stripe * side) / cellStripes;
 			int pz1 = ((stripe + 1) * side) / cellStripes;
 			for (int pz = pz0; pz < pz1; pz++) {

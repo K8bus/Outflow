@@ -66,6 +66,8 @@ public final class ChunkColumnUtil {
 		int startSectionIdx = Math.max(0, rawSectionIdx);
 		int startBy = rawSectionIdx < 0 ? 0 : ((startY & 15) >> 2);
 		int colBase = (bz << 2) | bx;
+		int x0 = bx << 2;
+		int z0 = bz << 2;
 		long fullColMask = 0x0001_0001_0001_0001L << colBase;
 
 		for (int sectionIdx = startSectionIdx; sectionIdx < sections.length; sectionIdx++) {
@@ -78,12 +80,18 @@ public final class ChunkColumnUtil {
 			PalettedContainerRO<Holder<Biome>> biomesRO = sections[sectionIdx].getBiomes();
 			if (biomesRO instanceof PalettedContainer<?>) {
 				PalettedContainer<Holder<Biome>> biomes = (PalettedContainer<Holder<Biome>>) biomesRO;
-				for (int by = by0; by < 4; by++) {
-					long bit = 1L << ((by << 4) | colBase);
-					if ((mask & bit) == 0L) {
-						mask |= bit;
-						biomes.set(bx, by, bz, biome);
+				biomes.acquire();
+				try {
+					for (int by = by0; by < 4; by++) {
+						long bit = 1L << ((by << 4) | colBase);
+						if ((mask & bit) == 0L) {
+							mask |= bit;
+							int y0 = by << 2;
+							biomes.fillUnchecked(x0, y0, z0, x0 + 3, y0 + 3, z0 + 3, biome);
+						}
 					}
+				} finally {
+					biomes.release();
 				}
 				writtenBiomeQuarts[sectionIdx] = mask;
 			}

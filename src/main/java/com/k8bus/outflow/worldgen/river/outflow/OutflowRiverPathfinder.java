@@ -15,7 +15,7 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
@@ -152,7 +152,7 @@ final class OutflowRiverPathfinder {
 		}
 
 		FastHeightSampler sampler = FastHeightSampler.forCurrentThread(chunkGenerator, heightAccessor, randomState);
-		BiomeResolver biomeResolver = chunkGenerator.getBiomeSource().createCachingResolver(randomState);
+		NoiseBiomeResolver NoiseBiomeResolver = chunkGenerator.getBiomeSource().createCachingResolver(randomState);
 
 		int maxGoals = targetLakes.size() * 2 + 24;
 		int[] goalCx = new int[maxGoals];
@@ -185,7 +185,7 @@ final class OutflowRiverPathfinder {
 				int cx = originCx + lx;
 				int bx = cx << cellShift;
 				if (lake.containsBlock(bx, bz)) continue;
-				Holder<Biome> b = biomeResolver.getNoiseBiome(bx >> 2, SEA_LEVEL_SURFACE >> 2, bz >> 2);
+				Holder<Biome> b = NoiseBiomeResolver.getNoiseBiome(bx >> 2, SEA_LEVEL_SURFACE >> 2, bz >> 2);
 				boolean isOcean = b.is(BiomeTags.IS_OCEAN) || b.is(BiomeTags.IS_DEEP_OCEAN);
 				boolean isVanillaRiver = b.is(Biomes.RIVER) || b.is(Biomes.FROZEN_RIVER);
 				if (isOcean || isVanillaRiver) {
@@ -343,7 +343,7 @@ final class OutflowRiverPathfinder {
 						&& !sampler.isSolid(uBlockX, OCEAN_WATER_Y, uBlockZ)
 						&& !sampler.isSolid(uBlockX, OCEAN_WATER_Y - 1, uBlockZ);
 				if (hasOpenSeaWater) {
-					Holder<Biome> uBiome = biomeResolver.getNoiseBiome(uBlockX >> 2, SEA_LEVEL_SURFACE >> 2, uBlockZ >> 2);
+					Holder<Biome> uBiome = NoiseBiomeResolver.getNoiseBiome(uBlockX >> 2, SEA_LEVEL_SURFACE >> 2, uBlockZ >> 2);
 					boolean isOcean = uBiome.is(BiomeTags.IS_OCEAN) || uBiome.is(BiomeTags.IS_DEEP_OCEAN);
 					boolean isVanillaRiver = uBiome.is(Biomes.RIVER) || uBiome.is(Biomes.FROZEN_RIVER);
 					if (isOcean || !sampler.isSolid(uBlockX, OCEAN_WATER_Y - 2, uBlockZ) || isVanillaRiver) {

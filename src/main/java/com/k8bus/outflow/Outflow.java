@@ -77,7 +77,6 @@ public class Outflow implements ModInitializer {
 		TARN_MARKER = new Block(BlockBehaviour.Properties.of().replaceable().noCollision().noOcclusion().setId(markerKey));
 		Registry.register(BuiltInRegistries.BLOCK, markerKey, TARN_MARKER);
 		PoiTypes.register(
-				BuiltInRegistries.POINT_OF_INTEREST_TYPE,
 				ResourceKey.create(Registries.POINT_OF_INTEREST_TYPE, id("alpine_tarn")),
 				Set.copyOf(TARN_MARKER.getStateDefinition().getPossibleStates()),
 				0,

@@ -17,14 +17,14 @@ import java.util.function.IntConsumer;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.biome.Biomes;
 
 /**
  * Współdzielona, wielowątkowa i deduplikowana pamięć podręczna kafelków terenu oraz klimatu biomów
  * ({@code 32x32} komórki SIA = {@code 256x256} bloków w rozdzielczości 8-blokowej) dla {@link SiaGlacierField}.
  *
- * <p>Eliminuje powtórne próbkowanie {@link FastHeightSampler} i {@link BiomeResolver} na szerokich,
+ * <p>Eliminuje powtórne próbkowanie {@link FastHeightSampler} i {@link NoiseBiomeResolver} na szerokich,
  * nakładających się marginesach halo sąsiednich regionów {@link MacroRegion} (oszczędność 60–75% próbek 3D)
  * oraz równolegle oblicza brakujące kafelki na współdzielonej puli wątków {@link ParallelRowExecutor}.
  */
@@ -214,8 +214,8 @@ public final class SiaTerrainTileCache {
 				FastHeightSampler sampler = FastHeightSampler.forCurrentThread(
 						ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 				);
-				BiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
-				computeAndComplete(owned.get(0), sampler, biomeResolver);
+				NoiseBiomeResolver NoiseBiomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+				computeAndComplete(owned.get(0), sampler, NoiseBiomeResolver);
 			} else {
 				final List<PendingTile> batch = owned;
 				final AtomicInteger cursor = new AtomicInteger(0);
@@ -291,9 +291,9 @@ public final class SiaTerrainTileCache {
 		FastHeightSampler sampler = FastHeightSampler.forCurrentThread(
 				ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 		);
-		BiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+		NoiseBiomeResolver NoiseBiomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
 		while (idx < size) {
-			computeAndComplete(batch.get(idx), sampler, biomeResolver);
+			computeAndComplete(batch.get(idx), sampler, NoiseBiomeResolver);
 			idx = cursor.getAndIncrement();
 		}
 	}
@@ -301,11 +301,11 @@ public final class SiaTerrainTileCache {
 	private static void computeAndComplete(
 			PendingTile pending,
 			FastHeightSampler heightSampler,
-			BiomeResolver biomeResolver
+			NoiseBiomeResolver NoiseBiomeResolver
 	) {
 		TileKey key = pending.key;
 		try {
-			TerrainTile tile = computeTile(key.seed, key.tileX, key.tileZ, key.seaLevel, heightSampler, biomeResolver);
+			TerrainTile tile = computeTile(key.seed, key.tileX, key.tileZ, key.seaLevel, heightSampler, NoiseBiomeResolver);
 			CACHE.put(key, tile);
 			pending.future.complete(tile);
 		} catch (Throwable t) {
@@ -321,7 +321,7 @@ public final class SiaTerrainTileCache {
 			int tileZ,
 			int seaLevel,
 			FastHeightSampler heightSampler,
-			BiomeResolver biomeResolver
+			NoiseBiomeResolver NoiseBiomeResolver
 	) {
 		short[] heights = new short[TILE_AREA];
 		float[] temps = new float[TILE_AREA];
@@ -345,7 +345,7 @@ public final class SiaTerrainTileCache {
 				heights[idx] = (short) Math.max(Short.MIN_VALUE + 1, Math.min(Short.MAX_VALUE, b));
 
 				int sampleY = Math.max(seaLevel, b);
-				Holder<Biome> biome = biomeResolver.getNoiseBiome(wx >> 2, sampleY >> 2, qz);
+				Holder<Biome> biome = NoiseBiomeResolver.getNoiseBiome(wx >> 2, sampleY >> 2, qz);
 				Biome bVal = biome.value();
 				float temp = bVal.getBaseTemperature();
 				temps[idx] = temp;
