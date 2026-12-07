@@ -8,9 +8,9 @@ import com.k8bus.outflow.worldgen.glacier.sia.SiaGlacierField;
 import com.k8bus.outflow.worldgen.glacier.sia.SiaTerrainTileCache;
 import com.k8bus.outflow.worldgen.lake.LakeBasinData;
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.FloatArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -180,7 +180,7 @@ final class GlacierDiagnosticCommand {
 
 	/** Obsługuje {@code /outflow glacier scale <multiplier>}: ustawia mnożnik wysokości lodowców i czyści cache. */
 	static int setGlacierScale(CommandContext<CommandSourceStack> ctx) {
-		float mult = FloatArgumentType.getFloat(ctx, "multiplier");
+		float mult = FloatArgument.getFloat(ctx, "multiplier");
 		BasinGlacierSystem.setWallHeightScale(mult);
 		ctx.getSource().sendSuccess(
 				() -> Component.literal(String.format(

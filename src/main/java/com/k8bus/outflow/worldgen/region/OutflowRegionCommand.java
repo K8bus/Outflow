@@ -1,7 +1,7 @@
 package com.k8bus.outflow.worldgen.region;
 
 import com.k8bus.outflow.config.ScalePreset;
-import com.mojang.brigadier.arguments.FloatArgumentType;
+import net.minecraft.commands.arguments.FloatArgument;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.Commands;
 import net.minecraft.server.level.ServerLevel;
@@ -44,7 +44,7 @@ public final class OutflowRegionCommand {
 								.then(Commands.literal("glacier")
 										.executes(GlacierDiagnosticCommand::showGlaciers)
 										.then(Commands.literal("scale")
-												.then(Commands.argument("multiplier", FloatArgumentType.floatArg(0.25f, 3.0f))
+												.then(Commands.argument("multiplier", FloatArgument.floatArg(0.25f, 3.0f))
 														.executes(GlacierDiagnosticCommand::setGlacierScale))))
 								.then(Commands.literal("river")
 										.executes(RiverDiagnosticCommand::showRivers)
