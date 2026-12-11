@@ -1,6 +1,6 @@
 # Outflow
 
-[![Minecraft](https://img.shields.io/badge/Minecraft-26.3%20%7C%2026.1.2%20%7C%201.21.1-blue.svg)](https://fabricmc.net/)
+[![Minecraft](https://img.shields.io/badge/Minecraft-26.4%20%7C%2026.3%20%7C%2026.1.2%20%7C%201.21.1-blue.svg)](https://fabricmc.net/)
 [![Loader](https://img.shields.io/badge/Mod_Loader-Fabric-lightgrey.svg)](https://fabricmc.net/)
 [![Version](https://img.shields.io/badge/Version-0.1.0-green.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-All_Rights_Reserved-red.svg)](LICENSE)
@@ -37,10 +37,10 @@
 
 | Branch | Mod Version | Minecraft | Java | Fabric Loader | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `main` | `0.1.0+26.3` | `26.3` | 25 | `>=0.20.1` | Primary target |
+| `26.4` | `0.1.0+26.4` | `26.4` | 25 | `>=0.20.1` | Primary target (26.4) |
+| `26.3` | `0.1.0+26.3` | `26.3` | 25 | `>=0.20.1` | Release branch |
 | `26.1` | `0.1.0+26.1.2` | `26.1.2` | 25 | `>=0.18.4` | Backport |
 | `1.21.1` | `0.1.0+1.21.1` | `1.21.1` | 21 | `>=0.16.0` | Legacy port |
-| `26.4` | `0.1.0+26.4-rc-1` | `26.4-rc-1` | 25 | `>=0.20.1` | Preview port |
 
 See [VERSION_DIFFERENCES.md](VERSION_DIFFERENCES.md) for API and mixin differences across branches.
 

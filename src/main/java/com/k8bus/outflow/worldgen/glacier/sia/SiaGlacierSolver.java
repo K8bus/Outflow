@@ -55,10 +55,10 @@ final class SiaGlacierSolver {
 		FastHeightSampler heightSampler = FastHeightSampler.forCurrentThread(
 				ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 		);
-		NoiseBiomeResolver NoiseBiomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+		NoiseBiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
 
 		// 1. Ultraszybkie wstępne sito alpejskie
-		if (!SiaMassBalanceModel.passesAlpinePreScreen(mega, heightSampler, NoiseBiomeResolver, originBlockX, originBlockZ, spanBlocks, minScreenElev, isMega)) {
+		if (!SiaMassBalanceModel.passesAlpinePreScreen(mega, heightSampler, biomeResolver, originBlockX, originBlockZ, spanBlocks, minScreenElev, isMega)) {
 			return SiaGlacierField.EMPTY;
 		}
 

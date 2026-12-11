@@ -8,7 +8,7 @@ import com.k8bus.outflow.worldgen.lake.LakeBasinData;
 import com.k8bus.outflow.worldgen.glacier.sia.SiaGlacierField;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.WorldGenLevel;
@@ -55,7 +55,7 @@ public final class OutflowRiverSystem {
 	 * nie wylosowało odpływu albo nie istnieje naturalna trasa spływu.
 	 */
 	public static OutflowRiverData getOrComputeRiver(
-			RegistryAccess registryAccess,
+			HolderGetter.Provider registryAccess,
 			LevelHeightAccessor heightAccessor,
 			ChunkGenerator chunkGenerator,
 			RandomState randomState,

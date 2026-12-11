@@ -5,7 +5,7 @@ import com.k8bus.outflow.worldgen.region.MacroRegion;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
@@ -51,7 +51,7 @@ public final class LakeStructureGuard {
 	/** Ustawia nowy kontekst ochrony struktury dla bieżącego wątku i zwraca poprzedni do późniejszego przywrócenia. */
 	public static StructureGuardContext.ActiveContext pushContext(
 			Structure structure,
-			RegistryAccess registryAccess,
+			HolderGetter.Provider registryAccess,
 			LevelHeightAccessor heightAccessor,
 			ChunkGenerator chunkGenerator,
 			RandomState randomState,
@@ -133,7 +133,7 @@ public final class LakeStructureGuard {
 			ChunkPos cp = context.chunkPos();
 			ctx = new StructureGuardContext.ActiveContext(
 					structure,
-					context.registryAccess() instanceof RegistryAccess ra ? ra : null,
+					context.registryAccess(),
 					context.heightAccessor(),
 					context.chunkGenerator(),
 					context.randomState(),

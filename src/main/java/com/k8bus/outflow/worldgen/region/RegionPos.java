@@ -1,6 +1,6 @@
 package com.k8bus.outflow.worldgen.region;
 
-import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
@@ -133,7 +133,7 @@ public final class RegionPos {
 	 * @param profile        rozwiązany profil skali regionów ({@link RegionProfile})
 	 */
 	public record RegionContext(
-			RegistryAccess registryAccess,
+			HolderGetter.Provider registryAccess,
 			LevelHeightAccessor heightAccessor,
 			ChunkGenerator chunkGenerator,
 			RandomState randomState,
@@ -144,7 +144,7 @@ public final class RegionPos {
 		 * Tworzy kontekst zapytania, automatycznie rozpoznając właściwy {@link RegionProfile} dla danego świata.
 		 */
 		public static RegionContext of(
-				RegistryAccess registryAccess,
+				HolderGetter.Provider registryAccess,
 				LevelHeightAccessor heightAccessor,
 				ChunkGenerator chunkGenerator,
 				RandomState randomState,

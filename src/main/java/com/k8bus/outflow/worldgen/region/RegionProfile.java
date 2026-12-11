@@ -2,7 +2,7 @@ package com.k8bus.outflow.worldgen.region;
 
 import com.k8bus.outflow.config.MegaPresetDetector;
 import com.k8bus.outflow.config.OutflowConfig;
-import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.HolderGetter;
 
 /**
  * Zagnieżdżone presety hierarchii przestrzennej (o wymiarach będących potęgami dwójki)
@@ -230,7 +230,7 @@ public enum RegionProfile {
 	 * z uwzględnieniem konfiguracji {@code config/outflow/outflow.json} oraz automatycznego wykrywania
 	 * Tectonic, Lithosphere, Terratonic i JJ Thunder To The Max.
 	 */
-	public static RegionProfile resolve(RegistryAccess registryAccess, long seed) {
+	public static RegionProfile resolve(HolderGetter.Provider registryAccess, long seed) {
 		return MegaPresetDetector.resolve(registryAccess, seed).mega() ? MEGA : VANILLA;
 	}
 

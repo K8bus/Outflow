@@ -70,20 +70,20 @@ final class MacroRegionBuilder {
 				? MacroRegion.EMPTY_LAKE_GLACIERS
 				: new BasinGlacierPlan[lakes.length];
 		if (lakes.length > 0) {
-			NoiseBiomeResolver NoiseBiomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+			NoiseBiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
 			FastHeightSampler heightSampler = FastHeightSampler.forCurrentThread(
 					ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 			);
 			for (int i = 0; i < lakes.length; i++) {
 				LakeBasinData lake = lakes[i];
-				Holder<Biome> centerBiome = NoiseBiomeResolver.getNoiseBiome(
+				Holder<Biome> centerBiome = biomeResolver.getNoiseBiome(
 						lake.startX >> 2, lake.waterLevel >> 2, lake.startZ >> 2
 				);
 				// Spróbkuj 8 punktów wokół brzegu, aby jezioro otoczone zimowymi biomami (np. kieszeń łąki w grove/frozen_peaks)
 				// zamarzało spójnie zamiast tworzyć nienaturalnie ciepłą dziurę w ośnieżonej niecce.
-				lake.ambientTempCap = computeWinterEnclosureTempCap(NoiseBiomeResolver, lake);
+				lake.ambientTempCap = computeWinterEnclosureTempCap(biomeResolver, lake);
 				CryoRegime exactRegime = BasinGlacierSystem.classifyBasinRegime(
-						ctx, mega, NoiseBiomeResolver, heightSampler, centerBiome, lake, mega.seaLevel
+						ctx, mega, biomeResolver, heightSampler, centerBiome, lake, mega.seaLevel
 				);
 				// Równinne ICE_SHOVE_PLAINS korzysta z brzegowych torosów BasinGlacierSystem;
 				// alpejskie lodowce dolinne i klify cielenia rozwiązuje globalnie SiaGlacierField.
@@ -401,7 +401,7 @@ final class MacroRegionBuilder {
 	 * Zwraca górne ograniczenie temperatury zamarzania, gdy jezioro jest otoczone zimą, lub {@link Float#POSITIVE_INFINITY}.
 	 */
 	private static float computeWinterEnclosureTempCap(
-			NoiseBiomeResolver NoiseBiomeResolver,
+			NoiseBiomeResolver biomeResolver,
 			LakeBasinData lake
 	) {
 		int cx = (lake.minBlockX + lake.maxBlockX) >> 1;
@@ -421,7 +421,7 @@ final class MacroRegionBuilder {
 		float allSum = 0.0f;
 		float coldSum = 0.0f;
 		for (int k = 0; k < 8; k++) {
-			Holder<Biome> b = NoiseBiomeResolver.getNoiseBiome((cx + ox[k]) >> 2, qy, (cz + oz[k]) >> 2);
+			Holder<Biome> b = biomeResolver.getNoiseBiome((cx + ox[k]) >> 2, qy, (cz + oz[k]) >> 2);
 			float t = b.value().getBaseTemperature() - elevLapse;
 			allSum += t;
 			if (t < 0.15f) {

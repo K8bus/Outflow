@@ -166,9 +166,16 @@ public final class BasinGlacierColumnEvaluator {
 			double top1 = plan.valleyIceTopY[vIdx01] + (plan.valleyIceTopY[vIdx01 + 1] - plan.valleyIceTopY[vIdx01]) * fx;
 			double baseTopY = top0 + (top1 - top0) * fz;
 
-			double th0 = plan.valleyTerrainH[vIdx00] + (plan.valleyTerrainH[vIdx00 + 1] - plan.valleyTerrainH[vIdx00]) * fx;
-			double th1 = plan.valleyTerrainH[vIdx01] + (plan.valleyTerrainH[vIdx01 + 1] - plan.valleyTerrainH[vIdx01]) * fx;
+			float vth00 = plan.valleyTerrainH[vIdx00];
+			float vth10 = plan.valleyTerrainH[vIdx00 + 1];
+			float vth01 = plan.valleyTerrainH[vIdx01];
+			float vth11 = plan.valleyTerrainH[vIdx01 + 1];
+			double th0 = vth00 + (vth10 - vth00) * fx;
+			double th1 = vth01 + (vth11 - vth01) * fx;
 			double interpTerrainH = th0 + (th1 - th0) * fz;
+			out.terrainInterpH = (float) interpTerrainH;
+			out.terrainMaxCornerH = Math.max(Math.max(vth00, vth10), Math.max(vth01, vth11));
+			out.terrainMinCornerH = Math.min(Math.min(vth00, vth10), Math.min(vth01, vth11));
 
 			double dw0 = plan.valleyDistFromWallBlocks[vIdx00] + (plan.valleyDistFromWallBlocks[vIdx00 + 1] - plan.valleyDistFromWallBlocks[vIdx00]) * fx;
 			double dw1 = plan.valleyDistFromWallBlocks[vIdx01] + (plan.valleyDistFromWallBlocks[vIdx01 + 1] - plan.valleyDistFromWallBlocks[vIdx01]) * fx;
@@ -289,8 +296,12 @@ public final class BasinGlacierColumnEvaluator {
 		double w1 = b01 + (b11 - b01) * fx;
 		double basinWeight = w0 + (w1 - w0) * fz;
 
-		double h0 = lake.cornerHeights[idx00] + (lake.cornerHeights[idx00 + 1] - lake.cornerHeights[idx00]) * fx;
-		double h1 = lake.cornerHeights[idx01] + (lake.cornerHeights[idx01 + 1] - lake.cornerHeights[idx01]) * fx;
+		short ch00 = lake.cornerHeights[idx00];
+		short ch10 = lake.cornerHeights[idx00 + 1];
+		short ch01 = lake.cornerHeights[idx01];
+		short ch11 = lake.cornerHeights[idx01 + 1];
+		double h0 = ch00 + (ch10 - ch00) * fx;
+		double h1 = ch01 + (ch11 - ch01) * fx;
 		double interpH = h0 + (h1 - h0) * fz;
 
 		boolean inLakeContour = basinCorners == 4 || (basinWeight >= 0.30 && interpH <= waterLevel + 1.5);
@@ -303,6 +314,10 @@ public final class BasinGlacierColumnEvaluator {
 		double distFromRim = d0 + (d1 - d0) * fz;
 
 		out.isLagoon = true;
+		out.basinCorners = (byte) basinCorners;
+		out.terrainInterpH = (float) interpH;
+		out.terrainMaxCornerH = Math.max(Math.max(ch00, ch10), Math.max(ch01, ch11));
+		out.terrainMinCornerH = Math.min(Math.min(ch00, ch10), Math.min(ch01, ch11));
 		float distInFront = -distBehindCliff;
 
 		// 1. Pas białego śryżu / gruzu lodowego (brash ice) na linii wody przy samej stopie klifu (0..7.5 bloku)
@@ -430,6 +445,8 @@ public final class BasinGlacierColumnEvaluator {
 			return;
 		}
 
+		out.basinCorners = (byte) basinCorners;
+		out.terrainInterpH = (float) interpH;
 		boolean shoreLip = !inWaterContour;
 		out.hasIce = true;
 		out.isShoreLip = shoreLip;

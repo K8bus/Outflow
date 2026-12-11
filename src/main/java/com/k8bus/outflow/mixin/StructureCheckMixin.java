@@ -28,14 +28,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(StructureCheck.class)
 public class StructureCheckMixin {
-	/** Klucz wymiaru przechwycony z konstruktora {@link StructureCheck} (pole usunięte w MC 26.4). */
+	/** Klucz wymiaru powiązanego z tą instancją {@link StructureCheck}. */
 	@Unique
 	private ResourceKey<Level> outflow$dimension;
 
-	/**
-	 * Przechwytuje klucz wymiaru z parametrów konstruktora {@link StructureCheck}.
-	 */
-	@Inject(method = "<init>", at = @At("TAIL"))
+	@Inject(method = "<init>", at = @At("RETURN"))
 	private void outflow$captureDimension(
 			ChunkScanAccess storageAccess,
 			HolderGetter.Provider registryAccess,

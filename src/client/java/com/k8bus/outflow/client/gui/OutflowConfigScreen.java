@@ -827,6 +827,8 @@ public final class OutflowConfigScreen extends Screen {
 			int y = getContentY();
 			int w = getContentWidth();
 			int h = getContentHeight();
+			int mouseX = extractor.mouseX();
+			int mouseY = extractor.mouseY();
 
 			int actualControlWidth = Math.min(this.controlWidth, Math.max(96, w / 2));
 			int controlX = x + w - actualControlWidth;
@@ -845,8 +847,6 @@ public final class OutflowConfigScreen extends Screen {
 			this.control.extractRenderState(extractor);
 
 			// Pokaż podpowiedź również po najechaniu na etykietę po lewej stronie
-			int mouseX = extractor.mouseX();
-			int mouseY = extractor.mouseY();
 			if (this.tooltip != null
 					&& hovered
 					&& mouseX >= x

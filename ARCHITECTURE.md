@@ -1,9 +1,9 @@
 # Outflow — Technical Architecture & Internals
 
 > **Mod Version:** `0.1.0` (`mod_id = outflow`)  
-> **Primary Target Platform (`main`):** Minecraft `26.3` · Fabric Loader `>=0.20.1` · Fabric API `0.166.2+26.3` · Java `25` *(see [VERSION_DIFFERENCES.md](VERSION_DIFFERENCES.md) for `26.1.2`, `1.21.1`, and `26.4-rc-1` ports)*  
+> **Primary Target Platform (`26.4`):** Minecraft `26.4` · Fabric Loader `>=0.20.1` · Fabric API `0.169.2+26.4` · Java `25` *(see [VERSION_DIFFERENCES.md](VERSION_DIFFERENCES.md) for `26.3`, `26.1.2`, and `1.21.1` ports)*  
 > **Scaling & Concurrency:** Automatic **Vanilla** vs **Lithosphere** detection (`ScalePreset` / `MegaPresetDetector`) · Full **C2ME** parallel worldgen support (lock-free cross-region solving, single-flight `CompletableFuture` deduplication, shared tile caching)  
-> **Codebase Organization:** Modular Single-Responsibility architecture — `167` focused Java files (`38,709` lines, `~232` avg lines/file) across `config`, `mixin`, `client`, and `13` `worldgen.*` domain packages under `com.k8bus.outflow`
+> **Codebase Organization:** Modular Single-Responsibility architecture — `167` focused Java files across `config`, `mixin`, `client`, and `13` `worldgen.*` domain packages under `com.k8bus.outflow`
 
 ---
 
@@ -37,7 +37,7 @@
    - [Borderless `16×16` Chunk Continuity (`22×22` / `28×28` Windows & Analytic Halo)](#71-borderless-16×16-chunk-continuity-22×22--28×28-windows--analytic-halo)
    - [Stage 1: Pure Ice Layer Smoothing (`SiaIceLayerPostSmoother`)](#72-stage-1-pure-ice-layer-smoothing-siaicelayerpostsmoother)
    - [Stage 2: Snow Smoothing Across Glaciers, Slopes, Plains & Taiga (`SiaSnowPostSmoother` & `SiaSnowSurfaceGrid`)](#73-stage-2-snow-smoothing-across-glaciers-slopes-plains--taiga-siasnowpostsmoother--siasnowsurfacegrid)
-   - [Minecraft 26.3 Compatibility (`SiaBlockPalette.isSoilOrGrass` & `BlockStateProperties.SNOWY`)](#74-minecraft-263-compatibility-siablockpaletteissoilorgrass--blockstatepropertiessnowy)
+   - [Minecraft 26.3+ / 26.4 Compatibility (`SiaBlockPalette.isSoilOrGrass`, `NoiseBiomeResolver` & Registry APIs)](#74-minecraft-263--264-compatibility-siablockpaletteissoilorgrass-noisebiomeresolver--registry-apis)
 8. [Ice Floes, Rock Cliffs, Structure Guard & Loading HUD](#8-ice-floes-rock-cliffs-structure-guard--loading-hud)
    - [Angular Multi-Scale Voronoi Ice Floes (`worldgen.feature.icefloe`)](#81-angular-multi-scale-voronoi-ice-floes-worldgenfeatureicefloe)
    - [Exposed Rock Cliffs (`CliffFacePhase` & `SteepSlopeMixin`)](#82-exposed-rock-cliffs-clifffacephase--steepslopemixin)
@@ -50,7 +50,7 @@
 
 ## 1. Design Principles & Core Pillars
 
-Outflow solves a fundamental limitation of Minecraft's chunk-based world generator: an isolated `16×16` chunk cannot see surrounding valleys, mountain ranges, or continental drainage divides. The mod introduces a **100% deterministic, multi-scale physical simulation** computed purely from noise density functions (`NoiseRouter`), biome resolvers (`BiomeResolver`), and the world seed — without loading neighboring chunk blocks.
+Outflow solves a fundamental limitation of Minecraft's chunk-based world generator: an isolated `16×16` chunk cannot see surrounding valleys, mountain ranges, or continental drainage divides. The mod introduces a **100% deterministic, multi-scale physical simulation** computed purely from noise density functions (`DensitySampler`), biome resolvers (`NoiseBiomeResolver`), and the world seed — without loading neighboring chunk blocks.
 
 This architecture enables five core properties:
 1. **Early availability during `STRUCTURE_STARTS` and `/locate`:** structures can query the exact same cached `MacroRegion` lakes, rivers, and SIA glaciers before any chunk blocks are placed.
@@ -252,12 +252,12 @@ Lake detection operates on grids aligned 1:1 with `MacroRegion` (`512×512` in V
 
 #### Modular Lake Pipeline (`17` classes)
 1. **Tile pre-warming, coarse scan & steepest descent (`LakeHeightTileCache`, `LakeCandidateScanner`, `LakeHeightCache`):** pre-warms `32×32`-cell height tiles in parallel, scans every `scanStepCells` (`8` b Vanilla / `16` b Lithosphere — a `66×66` scan grid, parallelized via `ParallelRowExecutor.runParallelRows`), backed by an open-addressing `long → int` height cache (`LakeHeightCache` backed by `LakeHeightTileCache` + `SiaTerrainTileCache`), and descends orthogonally (4-connected, matching Minecraft fluid physics to prevent false diagonal leaks across narrow ridges) up to `maxDescentSteps` (`16` = 64 b Vanilla, `48` = 384 b Lithosphere).
-2. **Local-window Priority-Flood (`LakeBasinDiscovery`, `LakeFloodWorkspace`, `LakeRimValidator`, `LakeSpillPointFinder`):** floods 4-connected cells from the basin floor using a reusable min-heap (`HEAP_HEIGHT_BIAS = 1024`) until discovering the natural spillover threshold or hitting `maxBasinCells` / `maxExploreCells` / `flatAbortCells`, validating solid 3D cave-free rims (`hasSolid3DRim`) and extracting spillover anchors (`SpillPoint`).
+2. **Local-window Priority-Flood (`LakeBasinDiscovery`, `LakeFloodWorkspace`, `LakeRimValidator`, `LakeSpillPointFinder`):** floods 4-connected cells from the basin floor using a reusable min-heap (`HEAP_HEIGHT_BIAS = 1024`) until discovering the natural spillover threshold or hitting `maxBasinCells` / `maxExploreCells` / `flatAbortCells`, validating solid 3D cave-free rims (`hasSolid3DRim` — checking down to `waterLevel - 24` plus interior 3D cheese-cavern / overhang checks on `VANILLA`, or retaining `waterLevel - 10` rim checks on `MEGA`) and extracting spillover anchors (`SpillPoint`).
 3. **Freeboard & ecological filtering (`LakeBasinDiscovery`, `BiomeLakeArchetype`):** lowers the water level by 1 block (`rimHeight <= singleBlockFreeboardMaxRim`) or 2 blocks, clamps depth to `maxLakeDepth`, checks biome thresholds (min/max cells, span, rim height, dry-land spacing `spacingPadCells`, hollow-rim cave allowance `largeBasinMaxHollowRimCells`), and evaluates a deterministic SplitMix64 roll against `keepChance`.
 4. **Chunk placement (`AlpineTarnFeature`, `LakeChunkPlacer`, `LakeBedPalette`):**
    - `AlpineTarnFeature` is a thin 5-stage Minecraft `Feature` orchestrator for `LOCAL_MODIFICATIONS`.
-   - `LakeChunkPlacer` fills basins with `WATER` (or `ICE` on frozen surfaces) and paints the biome column upward via `ChunkColumnUtil.setBiomeColumnUpwardsFast` (`FROZEN_OCEAN` / `OCEAN` / `LUKEWARM_OCEAN`, preserving swamp water tint in swamps).
-   - `LakeBedPalette` converts lake beds according to `LakeBedTheme`, populates `SEAGRASS` and shallow warm `LILY_PAD`s, and places a thin 3-block sub-bed cave seal (`STONE`, `DEEPSLATE` below `Y=0`, `SANDSTONE` in deserts, `TERRACOTTA` in badlands).
+   - `LakeChunkPlacer` fills basins with `WATER` (or `ICE` on frozen surfaces) and paints the biome column upward via `ChunkColumnUtil.setBiomeColumnUpwardsFast` (`FROZEN_OCEAN` / `OCEAN` / `LUKEWARM_OCEAN`, preserving swamp water tint in swamps). On `VANILLA`, `computeColumnFloorY` bridges narrow cave breaches (`maxCaveBridgeDepth = 7`) and Pass 2 (`sealLateralNeighbor`) seals exposed side walls with biome-matched shore caps; on `MEGA` (Lithosphere/Tectonic), original `26.3` floor placement without Pass 2 walls is preserved.
+   - `LakeBedPalette` converts lake beds according to `LakeBedTheme`, populates `SEAGRASS` and shallow warm `LILY_PAD`s, and places a thin 3–5 block sub-bed cave seal (`STONE`, `DEEPSLATE` below `Y=0`, `SANDSTONE` in deserts, `TERRACOTTA` in badlands).
    - Places `outflow:tarn_marker` (`outflow:alpine_tarn` POI).
 
 #### `BasinProfile` Comparison (`BasinProfile` & `BasinProfileResolver`)
@@ -435,11 +435,14 @@ To guarantee zero grid seams across `16×16` chunk borders regardless of C2ME ch
    $$\text{driftH} = h_{\text{smooth}} + 0.48 \cdot \text{slope} + \left(\text{drift} \cdot \text{openSnow} \cdot \text{canopyOpen}\right) \cdot (1 - 0.70 \cdot \text{slope})$$
    Produces gentle `1..4`-layer drifts across snowy plains and clearings (thinned under taiga canopies), transitioning smoothly into `1..7`-layer ramps on hills and mountains.
 
-### 7.4. Minecraft 26.3 Compatibility (`SiaBlockPalette.isSoilOrGrass` & `BlockStateProperties.SNOWY`)
+### 7.4. Minecraft 26.3+ / 26.4 Compatibility (`SiaBlockPalette.isSoilOrGrass`, `NoiseBiomeResolver` & Registry APIs)
 
-- In Minecraft `26.3`, `#minecraft:dirt` was narrowed to `dirt`, `coarse_dirt`, and `rooted_dirt` (excluding `grass_block`, `podzol`, `mycelium`, `moss_block`, `pale_moss_block`, and `mud`).
+- In Minecraft `26.3+` / `26.4`, `#minecraft:dirt` was narrowed to `dirt`, `coarse_dirt`, and `rooted_dirt` (excluding `grass_block`, `podzol`, `mycelium`, `moss_block`, `pale_moss_block`, and `mud`).
 - `SiaBlockPalette.isSoilOrGrass(BlockState)` reunites `BlockTags.DIRT` with all six grass/soil blocks and feeds `isNaturalSnowSlopeBase` (alongside `#base_stone_overworld`, `SNOW_BLOCK`, `POWDER_SNOW`, `CALCITE`, `DRIPSTONE_BLOCK`, `#terracotta`, `GRAVEL`, `SAND`, `RED_SAND`, `SANDSTONE`, `RED_SANDSTONE`, `CLAY`, and `PACKED_MUD`), `SiaTreeRemover`, and nunatak sealing.
 - Every placed snow layer is verified with `SiaBlockPalette.canSupportSnowLayer` (matching `SnowLayerBlock.canSurvive` so layers never pop off on neighbor updates), and underlying `GRASS_BLOCK` / `PODZOL` / `MYCELIUM` blocks automatically receive `BlockStateProperties.SNOWY = true`.
+- In Minecraft `26.4` (`Fabric API 0.169.2+26.4`):
+  - `BiomeResolver` is replaced by `NoiseBiomeResolver`, chunk biome lookups use `chunk.getBiome(lx, y, lz)`, and `ChunkColumnUtil.setBiomeColumnUpwardsFast` writes palettes via `biomes.acquire()` / `biomes.fillUnchecked(...)` / `biomes.release()`.
+  - `FastHeightSampler` uses `fallbackGenerator.getFirstFreeHeight(...)`, `PoiTypes.register(...)` drops the explicit registry argument, and `/outflow` commands use `net.minecraft.commands.arguments.FloatArgument`.
 
 ---
 
@@ -475,8 +478,8 @@ Split into `4` classes (`FloePlateSample`, `IceFloeVoronoiSampler`, `IceFloeBloc
 Decomposed into `5` classes: `LakeStructureGuard` (public façade), `StructureGuardContext` (thread-local context stacks, protection filter, radii, diagnostic logging), `StructureFloodChecker` (lake & river flood queries), `StructureGlacierChecker` (SIA glacier thickness queries), and `StructureGlacierRelocator` (spiral search & terrain flatness validation).
 
 Four hook points into Minecraft's structure pipeline:
-- **`StructureCheckMixin`** (`@WrapMethod` on `StructureCheck.canCreateStructure`): binds `CHECK_DIMENSION` (covers `/locate`).
-- **`StructureMixin`** (`@WrapMethod` on `Structure.generate`): pushes a thread-local `ActiveContext` (with a 1-entry `MacroRegion` cache) and rejects flooded/glacier-buried final starts (`StructureStart.INVALID_START`).
+- **`StructureCheckMixin`** (`@Inject("<init>")` + `@WrapMethod` on `StructureCheck.canCreateStructure`): captures `dimension` into `@Unique outflow$dimension` and binds `CHECK_DIMENSION` (covers `/locate`).
+- **`StructureMixin`** (`@WrapMethod` on `Structure.generate`): pushes a thread-local `ActiveContext` (with a 1-entry `MacroRegion` cache) and rejects flooded/glacier-buried final starts (`null` on `26.4`).
 - **`StructureMixin`** (`@Inject(RETURN)` on `Structure.findValidGenerationPoint`): calls `validateOrRelocateGenerationStub` (guarded against recursion by `IN_RELOCATION`).
 - **`JigsawPlacerMixin`** (`@WrapOperation` on `Shapes.joinIsNotEmpty` inside `JigsawPlacement$Placer.tryPlacingChildren`): checks `isActiveJigsawPieceFlooded(candidateShape.bounds())` and rejects child pieces entering water or thick ice.
 

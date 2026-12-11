@@ -214,8 +214,8 @@ public final class SiaTerrainTileCache {
 				FastHeightSampler sampler = FastHeightSampler.forCurrentThread(
 						ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 				);
-				NoiseBiomeResolver NoiseBiomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
-				computeAndComplete(owned.get(0), sampler, NoiseBiomeResolver);
+				NoiseBiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+				computeAndComplete(owned.get(0), sampler, biomeResolver);
 			} else {
 				final List<PendingTile> batch = owned;
 				final AtomicInteger cursor = new AtomicInteger(0);
@@ -291,9 +291,9 @@ public final class SiaTerrainTileCache {
 		FastHeightSampler sampler = FastHeightSampler.forCurrentThread(
 				ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 		);
-		NoiseBiomeResolver NoiseBiomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+		NoiseBiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
 		while (idx < size) {
-			computeAndComplete(batch.get(idx), sampler, NoiseBiomeResolver);
+			computeAndComplete(batch.get(idx), sampler, biomeResolver);
 			idx = cursor.getAndIncrement();
 		}
 	}
@@ -301,11 +301,11 @@ public final class SiaTerrainTileCache {
 	private static void computeAndComplete(
 			PendingTile pending,
 			FastHeightSampler heightSampler,
-			NoiseBiomeResolver NoiseBiomeResolver
+			NoiseBiomeResolver biomeResolver
 	) {
 		TileKey key = pending.key;
 		try {
-			TerrainTile tile = computeTile(key.seed, key.tileX, key.tileZ, key.seaLevel, heightSampler, NoiseBiomeResolver);
+			TerrainTile tile = computeTile(key.seed, key.tileX, key.tileZ, key.seaLevel, heightSampler, biomeResolver);
 			CACHE.put(key, tile);
 			pending.future.complete(tile);
 		} catch (Throwable t) {
@@ -321,7 +321,7 @@ public final class SiaTerrainTileCache {
 			int tileZ,
 			int seaLevel,
 			FastHeightSampler heightSampler,
-			NoiseBiomeResolver NoiseBiomeResolver
+			NoiseBiomeResolver biomeResolver
 	) {
 		short[] heights = new short[TILE_AREA];
 		float[] temps = new float[TILE_AREA];
@@ -345,7 +345,7 @@ public final class SiaTerrainTileCache {
 				heights[idx] = (short) Math.max(Short.MIN_VALUE + 1, Math.min(Short.MAX_VALUE, b));
 
 				int sampleY = Math.max(seaLevel, b);
-				Holder<Biome> biome = NoiseBiomeResolver.getNoiseBiome(wx >> 2, sampleY >> 2, qz);
+				Holder<Biome> biome = biomeResolver.getNoiseBiome(wx >> 2, sampleY >> 2, qz);
 				Biome bVal = biome.value();
 				float temp = bVal.getBaseTemperature();
 				temps[idx] = temp;

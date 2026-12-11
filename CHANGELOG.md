@@ -13,8 +13,9 @@
 - Expanded Overworld feature injection (`ALPINE_TARN_PLACED`, `CLIFF_FACE_PLACED`, `ICE_FLOE_PLACED`) in `Outflow` from `BiomeSelectors.foundInOverworld()` to also include `BiomeTags.IS_OVERWORLD` and `ConventionalBiomeTags.IS_OVERWORLD`, paired with explicit `Level.OVERWORLD` dimension guards in `AlpineTarnFeature`, `CliffFaceFeature`, and `IceFloeFeature` — fixing chunk-cut lakes and missing features in late-injected modded biomes (e.g. **Nature's Spirit** / **Lithostitched** / **TerraBlender**).
 - Fixed flat valley-floor minimum scanning and shallow flat-bottom basin abort checks in `LakeCandidateScanner` and `LakeBasinDiscovery`.
 
-### Multi-Version Branches (`26.3`, `26.1.2`, `1.21.1`, `26.4-rc-1`)
-- Ported `0.1.0` to **Minecraft `26.1.2`**, **Minecraft `1.21.1`**, and **Minecraft `26.4-rc-1`** alongside `26.3` (`main`), including thread-local `FastHeightSampler` optimizations, `CachingBiomeResolver`, and **C2ME DFC** uncompiled `NoiseRouter` AST wiring via `RandomStateMixin` on `26.1.2`.
+### Multi-Version Branches (`26.4`, `26.3`, `26.1.2`, `1.21.1`)
+- Ported `0.1.0` to **Minecraft `26.4`**, **Minecraft `26.1.2`**, and **Minecraft `1.21.1`** alongside `26.3`, including thread-local `FastHeightSampler` optimizations, `NoiseBiomeResolver` / `CachingBiomeResolver`, and **C2ME DFC** uncompiled `NoiseRouter` AST wiring via `RandomStateMixin` on `26.1.2`.
+- Added **Vanilla-only** 3D cave/overhang rim & interior cavern validation (`LakeRimValidator`), cave-breach bed bridging (`LakeChunkPlacer`, `BasinGlacierPlacer`, `SiaChunkPlacer`), and Pass 2 lateral wall sealing (leaving `MEGA` / **Lithosphere** deep-valley behavior untouched).
 
 ## 0.0.1-Beta.11
 

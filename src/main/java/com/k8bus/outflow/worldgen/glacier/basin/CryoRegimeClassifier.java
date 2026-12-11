@@ -46,7 +46,7 @@ public final class CryoRegimeClassifier {
 	public static CryoRegime classifyBasinRegime(
 			RegionPos.RegionContext ctx,
 			MegaRegion mega,
-			NoiseBiomeResolver NoiseBiomeResolver,
+			NoiseBiomeResolver biomeResolver,
 			FastHeightSampler heightSampler,
 			Holder<Biome> centerBiome,
 			LakeBasinData lake,
@@ -122,7 +122,7 @@ public final class CryoRegimeClassifier {
 			}
 			if (bestRise >= wallRiseThreshold) {
 				highWallSectors++;
-				Holder<Biome> peakBiome = NoiseBiomeResolver.getNoiseBiome(
+				Holder<Biome> peakBiome = biomeResolver.getNoiseBiome(
 						bestX >> 2, Math.max(seaLevel + 16, bestH) >> 2, bestZ >> 2
 				);
 				if (isGlacialPeakBiome(peakBiome, bestH, seaLevel)) {

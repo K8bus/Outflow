@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
-import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
@@ -78,7 +78,7 @@ public final class LakeWaterworksCache {
 	 * dla pojedynczej komórki siatki {@code (curGx, curGz)}.
 	 */
 	public static List<LakeBasinData> getOrComputeRawGrid(
-			RegistryAccess registryAccess,
+			HolderGetter.Provider registryAccess,
 			LevelHeightAccessor heightAccessor,
 			ChunkGenerator chunkGenerator,
 			RandomState randomState,
@@ -136,7 +136,7 @@ public final class LakeWaterworksCache {
 	 * oraz opcjonalnie wyznacza rzeki odpływowe.
 	 */
 	public static ResolvedGridWaterworks getResolvedGridWaterworks(
-			RegistryAccess registryAccess,
+			HolderGetter.Provider registryAccess,
 			LevelHeightAccessor heightAccessor,
 			ChunkGenerator chunkGenerator,
 			RandomState randomState,

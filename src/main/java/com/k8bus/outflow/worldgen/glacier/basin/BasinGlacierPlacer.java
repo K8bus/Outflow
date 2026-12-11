@@ -3,6 +3,7 @@ package com.k8bus.outflow.worldgen.glacier.basin;
 import com.k8bus.outflow.worldgen.lake.LakeBasinData;
 import com.k8bus.outflow.worldgen.glacier.sia.SiaGlacierField;
 import com.k8bus.outflow.worldgen.util.ChunkColumnUtil;
+import java.util.Arrays;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -23,7 +24,7 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
 /**
  * Zapisuje do chunka bloki i biomy lodowców dolinnych ({@link CryoRegime#GLACIAL_WALL})
  * wraz z jeziorami proglacjalnymi oraz spiętrzeń brzegowych lodu ({@link CryoRegime#ICE_SHOVE_PLAINS}),
- * z pełną ochroną pobliskich struktur i uszczelnianiem jaskiń pod dnem laguny.
+ * z pełną ochroną pobliskich struktur, mostkowaniem wyrw jaskiniowych i bocznym uszczelnianiem ścian.
  */
 final class BasinGlacierPlacer {
 	private BasinGlacierPlacer() {
@@ -59,6 +60,24 @@ final class BasinGlacierPlacer {
 				level, chunkMinX >> 4, chunkMinZ >> 4, chunkMinX, chunkMinZ
 		);
 		BasinGlacierColumnSample sample = new BasinGlacierColumnSample();
+
+		int cellSize = 1 << plan.cellShift;
+		boolean isMega = plan.cellShift >= 3;
+		boolean isVanilla = !isMega;
+		int floorGuardOffset = cellSize + 4;
+		int maxNormalDrop = 4;
+		int caveBridgeDrop = 3;
+		int maxCaveBridgeDepth = 7;
+
+		boolean[] colPlacedWater = isVanilla ? new boolean[256] : null;
+		short[] colWaterFloorY = isVanilla ? new short[256] : null;
+		int[] colGroundYs = isVanilla ? new int[256] : null;
+		BlockState[] colSealRocks = isVanilla ? new BlockState[256] : null;
+		BlockState[] colShoreTops = isVanilla ? new BlockState[256] : null;
+		if (isVanilla) {
+			Arrays.fill(colGroundYs, Integer.MIN_VALUE);
+		}
+
 		boolean placedAny = false;
 
 		for (int lx = 0; lx < 16; lx++) {
@@ -76,6 +95,13 @@ final class BasinGlacierPlacer {
 
 				int topWS = wsHeightmap.getFirstAvailable(lx, lz);
 				int groundY = ChunkColumnUtil.findSolidGlacierSubstrateY(sections, minSectionY, minY, lx, lz, topWS);
+				int colIdx = (lx << 4) | lz;
+				if (isVanilla) {
+					colGroundYs[colIdx] = groundY;
+					if (groundY > minY) {
+						colShoreTops[colIdx] = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, groundY, lz);
+					}
+				}
 				int bz = lz >> 2;
 
 				if (sample.hasIce && !sample.isIceberg && !sample.isGrowler && !sample.isSubmergedShelf) {
@@ -95,10 +121,15 @@ final class BasinGlacierPlacer {
 						continue;
 					}
 
-					// Na suchych zboczach kotwiczymy na groundY; nad niecką jeziora ciągniemy lód w głąb wody aż do dna!
+					// Na suchych zboczach kotwiczymy na groundY; nad niecką jeziora ciągniemy lód w głąb wody (na Vanilli z mostkowaniem jaskiń)
 					boolean overWaterBasin = plan.lake != null && groundY < waterLevel;
 					int bottomY;
-					if (overWaterBasin) {
+					if (isVanilla) {
+						bottomY = computeGlacierIceBottomY(
+								minY, waterLevel, groundY, sample, overWaterBasin,
+								maxNormalDrop, caveBridgeDrop, floorGuardOffset, maxCaveBridgeDepth
+						);
+					} else if (overWaterBasin) {
 						bottomY = Math.max(minY + 3, Math.min(groundY + 1, Math.min(waterLevel - 2, sample.iceBottomY)));
 					} else {
 						// Wpuszczamy stopę klifu 1 blok w glebę na suchych bokach, żeby spod ściany nie wystawała trawa
@@ -113,6 +144,7 @@ final class BasinGlacierPlacer {
 						ChunkColumnUtil.clearSoftCoverAbove(chunk, sections, minSectionY, wx, lx, wz, lz, topWS, topY, mutablePos);
 					}
 
+					boolean placedFluteWater = false;
 					for (int y = bottomY; y <= topY; y++) {
 						if (y > waterLevel && y <= groundY && !(sample.isSheerFace && y == groundY)) {
 							BlockState existing = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y, lz);
@@ -130,6 +162,9 @@ final class BasinGlacierPlacer {
 									y == waterLevel ? BasinGlacierBlockPalette.WATER_STATE : BasinGlacierBlockPalette.AIR_STATE,
 									2
 							);
+							if (isVanilla && y == waterLevel) {
+								placedFluteWater = true;
+							}
 							continue;
 						}
 
@@ -138,6 +173,15 @@ final class BasinGlacierPlacer {
 						);
 						mutablePos.set(wx, y, wz);
 						chunk.setBlockState(mutablePos, iceBlock, 2);
+					}
+					if (isVanilla && groundY < bottomY - 2) {
+						BlockState baseRock = bottomY < 0 ? ChunkColumnUtil.DEEPSLATE_STATE : ChunkColumnUtil.STONE_STATE;
+						sealSubFloor(chunk, sections, minSectionY, minY, wx, lx, wz, lz, bottomY - 1, true, baseRock, mutablePos);
+					}
+					if (isVanilla && placedFluteWater) {
+						colPlacedWater[colIdx] = true;
+						colWaterFloorY[colIdx] = (short) waterLevel;
+						colSealRocks[colIdx] = waterLevel < 0 ? ChunkColumnUtil.DEEPSLATE_STATE : ChunkColumnUtil.STONE_STATE;
 					}
 					// Malujemy biom FROZEN_PEAKS od spodu lodowca aż po górę świata (spójny śnieg, mgła i sprawdzenia biomu)
 					ChunkColumnUtil.setBiomeColumnUpwardsFast(sections, minSectionY, writtenBiomeQuarts, bx, bottomY, bz, glacierBiome);
@@ -167,7 +211,13 @@ final class BasinGlacierPlacer {
 						ChunkColumnUtil.clearSoftCoverAbove(chunk, sections, minSectionY, wx, lx, wz, lz, topWS, waterLevel, mutablePos);
 					}
 
-					int floorY = Math.max(minY + 4, Math.min(waterLevel, groundY + 1));
+					int floorY = isVanilla
+							? computeLagoonFloorY(
+									minY, waterLevel, groundY, sample.terrainInterpH,
+									sample.terrainMaxCornerH, sample.terrainMinCornerH,
+									maxNormalDrop, caveBridgeDrop, floorGuardOffset, maxCaveBridgeDepth
+							)
+							: Math.max(minY + 4, Math.min(waterLevel, groundY + 1));
 					float distInFront = -sample.faceDist;
 					for (int y = floorY; y <= waterLevel; y++) {
 						BlockState state;
@@ -189,7 +239,7 @@ final class BasinGlacierPlacer {
 					// Malujemy biom jeziora proglacjalnego od dna aż po górę świata
 					ChunkColumnUtil.setBiomeColumnUpwardsFast(sections, minSectionY, writtenBiomeQuarts, bx, floorY, bz, lagoonBiome);
 
-					// Organiczne dno z mułu/żwiru/gliny/andezytu + uszczelnienie jaskiń pod dnem (zero szachownicy!)
+					// Organiczne dno z mułu/żwiru/gliny/andezytu + uszczelnienie jaskiń pod dnem
 					int waterDepth = waterLevel - floorY + 1;
 					mutablePos.set(wx, floorY - 1, wz);
 					chunk.setBlockState(
@@ -197,7 +247,13 @@ final class BasinGlacierPlacer {
 							BasinGlacierBlockPalette.selectProglacialLagoonBed(wx, wz, floorY, waterDepth, plan.lakeSeed),
 							2
 					);
-					sealSubFloor(chunk, sections, minSectionY, minY, wx, lx, wz, lz, floorY, mutablePos);
+					BlockState sealRock = floorY < 0 ? ChunkColumnUtil.DEEPSLATE_STATE : ChunkColumnUtil.STONE_STATE;
+					if (isVanilla) {
+						boolean bridgedVoid = groundY < floorY - 2;
+						sealSubFloor(chunk, sections, minSectionY, minY, wx, lx, wz, lz, floorY - 2, bridgedVoid, sealRock, mutablePos);
+					} else {
+						sealSubFloorLegacy(chunk, sections, minSectionY, minY, wx, lx, wz, lz, floorY, sealRock, mutablePos);
+					}
 
 					// Rzeźbiona góra lodowa, growler/odłam lodu albo podwodna półka niebieskiego lodu
 					if (sample.isIceberg || sample.isGrowler || sample.isSubmergedShelf) {
@@ -230,7 +286,67 @@ final class BasinGlacierPlacer {
 						mutablePos.set(wx, waterLevel, wz);
 						chunk.setBlockState(mutablePos, stone, 2);
 					}
+
+					if (isVanilla) {
+						colPlacedWater[colIdx] = true;
+						colWaterFloorY[colIdx] = (short) floorY;
+						colSealRocks[colIdx] = sealRock;
+					}
 					placedAny = true;
+				}
+			}
+		}
+
+		// Przebieg 2 (tylko VANILLA): boczne uszczelnienie ścianek laguny proglacjalnej przy wlotach jaskiń i na granicy chunka
+		if (isVanilla) {
+			for (int lx = 0; lx < 16; lx++) {
+				int wx = chunkMinX + lx;
+				for (int lz = 0; lz < 16; lz++) {
+					int colIdx = (lx << 4) | lz;
+					if (!colPlacedWater[colIdx]) {
+						continue;
+					}
+					int wz = chunkMinZ + lz;
+					int floorY = colWaterFloorY[colIdx];
+					BlockState sealRock = colSealRocks[colIdx];
+					int sealBotY = Math.max(minY + 1, floorY - 1);
+
+					if (sealLateralNeighbor(
+							level, chunk, sections, wsHeightmap, minY, maxY, minSectionY,
+							plan, structureBoxes, sample, waterLevel,
+							floorGuardOffset, maxNormalDrop, caveBridgeDrop, maxCaveBridgeDepth,
+							colPlacedWater, colWaterFloorY, colGroundYs, colShoreTops,
+							lx + 1, lz, wx + 1, wz, sealBotY, sealRock, mutablePos
+					)) {
+						placedAny = true;
+					}
+					if (sealLateralNeighbor(
+							level, chunk, sections, wsHeightmap, minY, maxY, minSectionY,
+							plan, structureBoxes, sample, waterLevel,
+							floorGuardOffset, maxNormalDrop, caveBridgeDrop, maxCaveBridgeDepth,
+							colPlacedWater, colWaterFloorY, colGroundYs, colShoreTops,
+							lx - 1, lz, wx - 1, wz, sealBotY, sealRock, mutablePos
+					)) {
+						placedAny = true;
+					}
+					if (sealLateralNeighbor(
+							level, chunk, sections, wsHeightmap, minY, maxY, minSectionY,
+							plan, structureBoxes, sample, waterLevel,
+							floorGuardOffset, maxNormalDrop, caveBridgeDrop, maxCaveBridgeDepth,
+							colPlacedWater, colWaterFloorY, colGroundYs, colShoreTops,
+							lx, lz + 1, wx, wz + 1, sealBotY, sealRock, mutablePos
+					)) {
+						placedAny = true;
+					}
+					if (sealLateralNeighbor(
+							level, chunk, sections, wsHeightmap, minY, maxY, minSectionY,
+							plan, structureBoxes, sample, waterLevel,
+							floorGuardOffset, maxNormalDrop, caveBridgeDrop, maxCaveBridgeDepth,
+							colPlacedWater, colWaterFloorY, colGroundYs, colShoreTops,
+							lx, lz - 1, wx, wz - 1, sealBotY, sealRock, mutablePos
+					)) {
+						placedAny = true;
+					}
 				}
 			}
 		}
@@ -343,9 +459,96 @@ final class BasinGlacierPlacer {
 		return placedAny;
 	}
 
+	private static int computeLagoonFloorY(
+			int minY,
+			int waterLevel,
+			int groundY,
+			float interpH,
+			float maxCornerH,
+			float minCornerH,
+			int maxNormalDrop,
+			int caveBridgeDrop,
+			int floorGuardOffset,
+			int maxCaveBridgeDepth
+	) {
+		int interpSurfaceY = (int) Math.floor(interpH);
+		boolean caveBreach = groundY + 1 < interpSurfaceY - maxNormalDrop;
+		int minSafeFloor;
+		if (caveBreach) {
+			// Wyrwa jaskiniowa lub wąwóz pod dnem: mostkujemy na naturalnej głębokości dna zamiast wpuszczać wodę w szyb
+			minSafeFloor = Math.max(minY + 4, Math.min(waterLevel - 1, interpSurfaceY - caveBridgeDrop));
+		} else {
+			minSafeFloor = Math.max(minY + 4, interpSurfaceY - floorGuardOffset);
+		}
+		int floorY = Math.max(groundY + 1, minSafeFloor);
+		int cappedCaveFloor = Math.max(minY + 4, waterLevel - maxCaveBridgeDepth);
+		if (floorY < cappedCaveFloor) {
+			boolean caveCornerDip = (maxCornerH - minCornerH) >= 8.0f && groundY < cappedCaveFloor - 2;
+			boolean deepBridgedVoid = groundY < floorY - 2 && (maxCornerH >= cappedCaveFloor - 3 || waterLevel - groundY > 20);
+			boolean caveEdgeBreach = caveBreach && (maxCornerH >= cappedCaveFloor - 3 || waterLevel - groundY > 20);
+			if (caveCornerDip || deepBridgedVoid || caveEdgeBreach) {
+				floorY = cappedCaveFloor;
+			}
+		}
+		return Math.min(floorY, waterLevel);
+	}
+
+	private static int computeGlacierIceBottomY(
+			int minY,
+			int waterLevel,
+			int groundY,
+			BasinGlacierColumnSample sample,
+			boolean overWaterBasin,
+			int maxNormalDrop,
+			int caveBridgeDrop,
+			int floorGuardOffset,
+			int maxCaveBridgeDepth
+	) {
+		int interpSurfaceY = (int) Math.floor(sample.terrainInterpH);
+		boolean caveBreach = groundY + 1 < interpSurfaceY - maxNormalDrop;
+		if (overWaterBasin) {
+			int safeBedY = caveBreach
+					? Math.max(minY + 4, Math.min(waterLevel - 1, interpSurfaceY - caveBridgeDrop))
+					: Math.max(groundY + 1, Math.max(minY + 4, interpSurfaceY - floorGuardOffset));
+			int cappedCaveFloor = Math.max(minY + 4, waterLevel - maxCaveBridgeDepth);
+			if (safeBedY < cappedCaveFloor) {
+				boolean caveCornerDip = (sample.terrainMaxCornerH - sample.terrainMinCornerH) >= 8.0f && groundY < cappedCaveFloor - 2;
+				boolean deepBridgedVoid = groundY < safeBedY - 2 && (sample.terrainMaxCornerH >= cappedCaveFloor - 3 || waterLevel - groundY > 20);
+				boolean caveEdgeBreach = caveBreach && (sample.terrainMaxCornerH >= cappedCaveFloor - 3 || waterLevel - groundY > 20);
+				if (caveCornerDip || deepBridgedVoid || caveEdgeBreach) {
+					safeBedY = cappedCaveFloor;
+				}
+			}
+			return Math.max(minY + 3, Math.min(safeBedY, Math.min(waterLevel - 2, sample.iceBottomY)));
+		}
+		if (caveBreach && interpSurfaceY > minY + 8) {
+			int bridgedBot = Math.max(minY + 3, interpSurfaceY - 12);
+			return sample.isSheerFace ? Math.max(groundY, bridgedBot) : Math.max(groundY + 1, bridgedBot);
+		}
+		// Wpuszczamy stopę klifu 1 blok w glebę na suchych bokach, żeby spod ściany nie wystawała trawa
+		return Math.max(minY + 3, sample.isSheerFace ? groundY : groundY + 1);
+	}
+
+	private static boolean isSubBedSolid(BlockState state) {
+		return state.isSolidRender()
+				&& state.getFluidState().isEmpty()
+				&& !state.is(Blocks.POWDER_SNOW)
+				&& !state.is(Blocks.ICE)
+				&& !state.is(BlockTags.LOGS)
+				&& !state.is(BlockTags.LEAVES);
+	}
+
+	private static boolean isWallWatertight(BlockState state) {
+		return state.isSolidRender()
+				&& state.getFluidState().isEmpty()
+				&& !state.is(Blocks.POWDER_SNOW)
+				&& !state.is(Blocks.ICE)
+				&& !state.is(BlockTags.LEAVES);
+	}
+
 	/**
-	 * Uszczelnia podłoże 2–4 bloki poniżej dna jeziora kamieniem lub łupkiem, jeśli wykryje tam powietrze,
-	 * płyn albo sypki śnieg – zapobiega to wyciekaniu jeziora proglacjalnego do jaskiń pod spodem.
+	 * Uszczelnia podłoże poniżej dna laguny lub mostkowanego lodu kamieniem/łupkiem (3 bloki litej skały nad pustką),
+	 * zapobiegając wyciekaniu wody proglacjalnej do jaskiń pod spodem.
 	 */
 	private static void sealSubFloor(
 			ChunkAccess chunk,
@@ -356,10 +559,41 @@ final class BasinGlacierPlacer {
 			int lx,
 			int wz,
 			int lz,
-			int floorY,
+			int startY,
+			boolean bridgedVoid,
+			BlockState rock,
 			BlockPos.MutableBlockPos mutablePos
 	) {
-		BlockState rock = floorY < 0 ? ChunkColumnUtil.DEEPSLATE_STATE : ChunkColumnUtil.STONE_STATE;
+		int maxOffset = bridgedVoid ? 3 : 2;
+		int requiredSolid = bridgedVoid ? 3 : 2;
+		int solid = 0;
+		for (int d = 0; d <= maxOffset; d++) {
+			int subY = startY - d;
+			if (subY <= minY) break;
+			BlockState state = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, subY, lz);
+			if (!isSubBedSolid(state)) {
+				mutablePos.set(wx, subY, wz);
+				chunk.setBlockState(mutablePos, rock, 2);
+				solid = 0;
+			} else if (++solid >= requiredSolid) {
+				break;
+			}
+		}
+	}
+
+	private static void sealSubFloorLegacy(
+			ChunkAccess chunk,
+			LevelChunkSection[] sections,
+			int minSectionY,
+			int minY,
+			int wx,
+			int lx,
+			int wz,
+			int lz,
+			int floorY,
+			BlockState rock,
+			BlockPos.MutableBlockPos mutablePos
+	) {
 		int solid = 0;
 		for (int d = 2; d <= 4; d++) {
 			int subY = floorY - d;
@@ -373,5 +607,147 @@ final class BasinGlacierPlacer {
 				break;
 			}
 		}
+	}
+
+	private static boolean sealLateralNeighbor(
+			WorldGenLevel level,
+			ChunkAccess chunk,
+			LevelChunkSection[] sections,
+			Heightmap wsHeightmap,
+			int minY,
+			int maxY,
+			int minSectionY,
+			BasinGlacierPlan plan,
+			List<BoundingBox> structureBoxes,
+			BasinGlacierColumnSample sampleScratch,
+			int waterLevel,
+			int floorGuardOffset,
+			int maxNormalDrop,
+			int caveBridgeDrop,
+			int maxCaveBridgeDepth,
+			boolean[] colPlacedWater,
+			short[] colWaterFloorY,
+			int[] colGroundYs,
+			BlockState[] colShoreTops,
+			int nlx,
+			int nlz,
+			int nx,
+			int nz,
+			int sealBotY,
+			BlockState sealRock,
+			BlockPos.MutableBlockPos mutablePos
+	) {
+		boolean placed = false;
+
+		if (nlx >= 0 && nlx < 16 && nlz >= 0 && nlz < 16) {
+			int nIdx = (nlx << 4) | nlz;
+			boolean nHasWater = colPlacedWater[nIdx];
+			int sealTopY = nHasWater ? Math.min(waterLevel, colWaterFloorY[nIdx] - 1) : waterLevel;
+			if (sealBotY > sealTopY) {
+				return false;
+			}
+			int nGroundY = colGroundYs[nIdx];
+			BlockState shoreTop = colShoreTops[nIdx];
+			if (!nHasWater && nGroundY == Integer.MIN_VALUE) {
+				int nTopWS = wsHeightmap.getFirstAvailable(nlx, nlz);
+				nGroundY = ChunkColumnUtil.findSolidGlacierSubstrateY(sections, minSectionY, minY, nlx, nlz, nTopWS);
+				colGroundYs[nIdx] = nGroundY;
+				if (nGroundY > minY) {
+					shoreTop = ChunkColumnUtil.getBlockFast(sections, minSectionY, nlx, nGroundY, nlz);
+					colShoreTops[nIdx] = shoreTop;
+				}
+			}
+			for (int y = sealBotY; y <= sealTopY; y++) {
+				BlockState st = ChunkColumnUtil.getBlockFast(sections, minSectionY, nlx, y, nlz);
+				if (!isWallWatertight(st) && !st.is(Blocks.WATER) && !st.is(Blocks.ICE)) {
+					BlockState fillState = sealRock;
+					if (!nHasWater && y == waterLevel) {
+						fillState = (nGroundY >= waterLevel - 2 && shoreTop != null && ChunkColumnUtil.isSolidGlacierSubstrate(shoreTop))
+								? shoreTop
+								: BasinGlacierBlockPalette.SNOW_BLOCK_STATE;
+					}
+					mutablePos.set(nx, y, nz);
+					chunk.setBlockState(mutablePos, fillState, 2);
+					placed = true;
+				}
+			}
+			return placed;
+		}
+
+		// Sąsiad po drugiej stronie granicy chunka (1 blok dalej — gwarantowane w Regionie WorldGen przez writeRadius=1)
+		int nChunkX = nx >> 4;
+		int nChunkZ = nz >> 4;
+		if (!level.hasChunk(nChunkX, nChunkZ)) {
+			return false;
+		}
+		ChunkAccess nChunk = level.getChunk(nChunkX, nChunkZ);
+		LevelChunkSection[] nSections = nChunk.getSections();
+		int nMinSectionY = nChunk.getMinSectionY();
+		int clx = nx & 15;
+		int clz = nz & 15;
+
+		int nTopWS = nChunk.getHeight(Heightmap.Types.WORLD_SURFACE, clx, clz);
+		int nGroundY = ChunkColumnUtil.findSolidGlacierSubstrateY(nSections, nMinSectionY, minY, clx, clz, nTopWS);
+		BlockState nOrigTop = nGroundY > minY ? ChunkColumnUtil.getBlockFast(nSections, nMinSectionY, clx, nGroundY, clz) : null;
+
+		boolean nHasWater = false;
+		int sealTopY = waterLevel;
+		if (nx >= plan.minBlockX && nx <= plan.maxBlockX && nz >= plan.minBlockZ && nz <= plan.maxBlockZ) {
+			BasinGlacierColumnEvaluator.evaluateColumn(plan, nx, nz, sampleScratch);
+			if (sampleScratch.hasIce && !sampleScratch.isIceberg && !sampleScratch.isGrowler && !sampleScratch.isSubmergedShelf) {
+				int nTopY = Math.min(maxY - 3, sampleScratch.iceTopY);
+				boolean structOk = true;
+				if (structureBoxes != null && !structureBoxes.isEmpty()) {
+					float localThick = Math.max(1.0f, nTopY - nGroundY);
+					float structMask = SiaGlacierField.computeStructureMask(structureBoxes, nx, nz, nGroundY, localThick);
+					if (structMask < 0.05f) {
+						structOk = false;
+					} else if (structMask < 0.999f) {
+						nTopY = nGroundY + Math.round((nTopY - nGroundY) * structMask);
+					}
+				}
+				if (structOk && nTopY > nGroundY) {
+					boolean nOverWater = plan.lake != null && nGroundY < waterLevel;
+					int nBottomY = computeGlacierIceBottomY(
+							minY, waterLevel, nGroundY, sampleScratch, nOverWater,
+							maxNormalDrop, caveBridgeDrop, floorGuardOffset, maxCaveBridgeDepth
+					);
+					if (nTopY >= nBottomY) {
+						// Sąsiad postawi tu lód lub zatokę wodną do nBottomY — uszczelniamy wyłącznie poniżej, by nie nadpisać nGroundY sąsiada
+						nHasWater = true;
+						sealTopY = Math.min(waterLevel, nBottomY - 1);
+					}
+				}
+			} else if (sampleScratch.isLagoon && nGroundY < waterLevel) {
+				nHasWater = true;
+				int nFloorY = computeLagoonFloorY(
+						minY, waterLevel, nGroundY, sampleScratch.terrainInterpH,
+						sampleScratch.terrainMaxCornerH, sampleScratch.terrainMinCornerH,
+						maxNormalDrop, caveBridgeDrop, floorGuardOffset, maxCaveBridgeDepth
+				);
+				sealTopY = Math.min(waterLevel, nFloorY - 1);
+			}
+		}
+
+		if (sealBotY > sealTopY) {
+			return false;
+		}
+		for (int y = sealBotY; y <= sealTopY; y++) {
+			BlockState st = ChunkColumnUtil.getBlockFast(nSections, nMinSectionY, clx, y, clz);
+			if (!isWallWatertight(st) && !st.is(Blocks.WATER) && !st.is(Blocks.ICE)) {
+				BlockState fillState = sealRock;
+				if (!nHasWater && y == waterLevel) {
+					fillState = (nGroundY >= waterLevel - 2 && nOrigTop != null && ChunkColumnUtil.isSolidGlacierSubstrate(nOrigTop))
+							? nOrigTop
+							: BasinGlacierBlockPalette.SNOW_BLOCK_STATE;
+				}
+				mutablePos.set(nx, y, nz);
+				if (level.ensureCanWrite(mutablePos)) {
+					level.setBlock(mutablePos, fillState, 2);
+					placed = true;
+				}
+			}
+		}
+		return placed;
 	}
 }

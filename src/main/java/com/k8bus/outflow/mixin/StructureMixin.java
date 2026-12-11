@@ -8,7 +8,6 @@ import java.util.Optional;
 import java.util.function.Predicate;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
-import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -63,9 +62,8 @@ public class StructureMixin {
 			);
 		}
 		// Otwarcie aktywnego kontekstu ochrony (wykorzystywanego również podczas układania elementów jigsaw)
-		RegistryAccess ra = registryAccess instanceof RegistryAccess access ? access : null;
 		StructureGuardContext.ActiveContext prev = LakeStructureGuard.pushContext(
-				self, ra, heightAccessor, chunkGenerator, randomState, seed, chunkPos.x(), chunkPos.z()
+				self, registryAccess, heightAccessor, chunkGenerator, randomState, seed, chunkPos.x(), chunkPos.z()
 		);
 		try {
 			StructureStart start = original.call(

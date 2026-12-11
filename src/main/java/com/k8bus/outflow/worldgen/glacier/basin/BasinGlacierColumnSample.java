@@ -47,6 +47,13 @@ public final class BasinGlacierColumnSample {
 	public float flowProj;
 	/** Znormalizowana intensywność/grubość lodu w skali 0..100. */
 	public byte wallIntensity;
+	/** Zinterpolowana wysokość podłoża z siatki basenu lub doliny (do wykrywania wyrw jaskiniowych). */
+	public float terrainInterpH;
+	/** Maksymalna i minimalna wysokość podłoża na 4 narożnikach bieżącej komórki siatki. */
+	public float terrainMaxCornerH;
+	public float terrainMinCornerH;
+	/** Liczba narożników komórki (0..4) należących do basenu jeziora. */
+	public byte basinCorners;
 	/** Bufory robocze współdzielone między wywołaniami (zero alokacji w pętli). */
 	final FloePlateSample plateScratch = new FloePlateSample();
 	final float[] normScratch = new float[2];
@@ -73,5 +80,9 @@ public final class BasinGlacierColumnSample {
 		faceDist = 0.0f;
 		flowProj = 0.0f;
 		wallIntensity = 0;
+		terrainInterpH = 0.0f;
+		terrainMaxCornerH = 0.0f;
+		terrainMinCornerH = 0.0f;
+		basinCorners = 0;
 	}
 }

@@ -7,8 +7,9 @@ import java.util.Locale;
 import java.util.Optional;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
+import net.minecraft.core.HolderGetter;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Registry;
-import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -83,7 +84,7 @@ public final class MegaPresetDetector {
 	 * Rozstrzyga, czy dla podanego świata należy użyć presetu {@code MEGA} czy {@code VANILLA},
 	 * buforując wynik dla pary {@code (seed, configGeneration)}.
 	 */
-	public static DetectionResult resolve(RegistryAccess registryAccess, long seed) {
+	public static DetectionResult resolve(HolderGetter.Provider registryAccess, long seed) {
 		int gen = OutflowConfig.generation();
 		if (seed == cachedSeed && gen == cachedConfigGen) {
 			return cachedResult;
@@ -105,7 +106,7 @@ public final class MegaPresetDetector {
 	}
 
 	/** Wylicza wynik detekcji na podstawie aktualnego {@link MainConfig}, załadowanych modów, datapacków i rejestrów. */
-	private static DetectionResult compute(RegistryAccess registryAccess) {
+	private static DetectionResult compute(HolderGetter.Provider registryAccess) {
 		MainConfig cfg = OutflowConfig.main();
 		if (cfg.preset == ScalePreset.VANILLA) {
 			return new DetectionResult(false, "config preset=VANILLA");
@@ -198,27 +199,31 @@ public final class MegaPresetDetector {
 		return null;
 	}
 
-	private static String findMatchingRegistryNamespace(RegistryAccess registryAccess, List<String> keywords) {
+	private static String findMatchingRegistryNamespace(HolderGetter.Provider registryAccess, List<String> keywords) {
 		if (keywords == null || keywords.isEmpty()) {
 			return null;
 		}
-		String match = scanRegistryNamespace(registryAccess.lookup(Registries.DENSITY_FUNCTION), keywords);
+		String match = scanRegistryNamespace(registryAccess, Registries.DENSITY_FUNCTION, keywords);
 		if (match != null) {
 			return match;
 		}
-		match = scanRegistryNamespace(registryAccess.lookup(Registries.NOISE_SETTINGS), keywords);
+		match = scanRegistryNamespace(registryAccess, Registries.NOISE_SETTINGS, keywords);
 		if (match != null) {
 			return match;
 		}
-		return scanRegistryNamespace(registryAccess.lookup(Registries.BIOME), keywords);
+		return scanRegistryNamespace(registryAccess, Registries.BIOME, keywords);
 	}
 
-	private static <T> String scanRegistryNamespace(Optional<? extends Registry<T>> registryOpt, List<String> keywords) {
-		if (registryOpt.isEmpty()) {
+	private static <T> String scanRegistryNamespace(
+			HolderGetter.Provider registryAccess,
+			ResourceKey<Registry<T>> registryKey,
+			List<String> keywords
+	) {
+		Optional<? extends HolderGetter<T>> getterOpt = registryAccess.lookup(registryKey);
+		if (getterOpt.isEmpty() || !(getterOpt.get() instanceof HolderLookup<T> lookup)) {
 			return null;
 		}
-		Registry<T> registry = registryOpt.get();
-		for (ResourceKey<T> key : registry.registryKeySet()) {
+		for (ResourceKey<T> key : (Iterable<ResourceKey<T>>) () -> lookup.listElementIds().iterator()) {
 			String ns = key.identifier().getNamespace().toLowerCase(Locale.ROOT);
 			if ("minecraft".equals(ns) || "outflow".equals(ns)) {
 				continue;
@@ -233,7 +238,7 @@ public final class MegaPresetDetector {
 		return null;
 	}
 
-	private static Optional<Integer> readOverworldHeight(RegistryAccess registryAccess) {
+	private static Optional<Integer> readOverworldHeight(HolderGetter.Provider registryAccess) {
 		return registryAccess.lookup(Registries.DIMENSION_TYPE)
 				.flatMap(reg -> reg.get(OVERWORLD_DIMENSION_TYPE))
 				.map(holder -> holder.value().height());

@@ -51,7 +51,7 @@ final class StandaloneGlacierDiscovery {
 		int minZ = profile.macroMinBlock(macroZ);
 		int macroSize = profile.macroSize;
 
-		NoiseBiomeResolver NoiseBiomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+		NoiseBiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
 		FastHeightSampler heightSampler = FastHeightSampler.forCurrentThread(
 				ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 		);
@@ -72,10 +72,10 @@ final class StandaloneGlacierDiscovery {
 			int wz = minZ + gz * stride + halfStride;
 			for (int gx = 0; gx < gridN; gx++) {
 				int wx = minX + gx * stride + halfStride;
-				Holder<Biome> bHigh = NoiseBiomeResolver.getNoiseBiome(wx >> 2, highQuartY, wz >> 2);
+				Holder<Biome> bHigh = biomeResolver.getNoiseBiome(wx >> 2, highQuartY, wz >> 2);
 				boolean match = CryoRegimeClassifier.isColdMountainSeedBiome(bHigh);
 				if (!match) {
-					Holder<Biome> bMid = NoiseBiomeResolver.getNoiseBiome(wx >> 2, midQuartY, wz >> 2);
+					Holder<Biome> bMid = biomeResolver.getNoiseBiome(wx >> 2, midQuartY, wz >> 2);
 					match = CryoRegimeClassifier.isColdMountainSeedBiome(bMid);
 				}
 				if (match) {
@@ -161,7 +161,7 @@ final class StandaloneGlacierDiscovery {
 			if (curH < minStartH) {
 				continue;
 			}
-			Holder<Biome> headBiome = NoiseBiomeResolver.getNoiseBiome(curX >> 2, curH >> 2, curZ >> 2);
+			Holder<Biome> headBiome = biomeResolver.getNoiseBiome(curX >> 2, curH >> 2, curZ >> 2);
 			if (!CryoRegimeClassifier.isColdMountainSeedBiome(headBiome)
 					&& !CryoRegimeClassifier.isGlacialPeakBiome(headBiome, curH, seaLevel)
 					&& !CryoRegimeClassifier.isAlpineValleyFloorBiome(headBiome, curH, seaLevel)) {
@@ -198,7 +198,7 @@ final class StandaloneGlacierDiscovery {
 			int midX = Math.round(spine.x()[midIdx]);
 			int midZ = Math.round(spine.z()[midIdx]);
 			int midY = Math.round(spine.floorY()[midIdx]);
-			Holder<Biome> midBiome = NoiseBiomeResolver.getNoiseBiome(midX >> 2, midY >> 2, midZ >> 2);
+			Holder<Biome> midBiome = biomeResolver.getNoiseBiome(midX >> 2, midY >> 2, midZ >> 2);
 			if (!CryoRegimeClassifier.isAlpineValleyFloorBiome(midBiome, midY, seaLevel)) {
 				continue;
 			}

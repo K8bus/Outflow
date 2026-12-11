@@ -36,7 +36,7 @@ final class SiaMassBalanceModel {
 	static boolean passesAlpinePreScreen(
 			MegaRegion mega,
 			FastHeightSampler heightSampler,
-			NoiseBiomeResolver NoiseBiomeResolver,
+			NoiseBiomeResolver biomeResolver,
 			int originBlockX,
 			int originBlockZ,
 			int spanBlocks,
@@ -53,7 +53,7 @@ final class SiaMassBalanceModel {
 				int prelim = heightSampler.samplePrelimHeight(wx, wz);
 				if (prelim < minScreenElev - 14.0f) continue;
 
-				Holder<Biome> biome = NoiseBiomeResolver.getNoiseBiome(wx >> 2, Math.max(seaLevel, prelim) >> 2, qz);
+				Holder<Biome> biome = biomeResolver.getNoiseBiome(wx >> 2, Math.max(seaLevel, prelim) >> 2, qz);
 				Biome bVal = biome.value();
 				if (!bVal.hasPrecipitation()) continue;
 				if (bVal.getBaseTemperature() > 0.36f) continue;

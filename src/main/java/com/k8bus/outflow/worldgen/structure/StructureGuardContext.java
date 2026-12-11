@@ -8,7 +8,7 @@ import com.k8bus.outflow.worldgen.lake.ResolvedGridWaterworks;
 import com.k8bus.outflow.worldgen.region.MacroRegion;
 import com.k8bus.outflow.worldgen.region.RegionPos;
 import java.util.concurrent.atomic.AtomicInteger;
-import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelHeightAccessor;
@@ -80,7 +80,7 @@ public final class StructureGuardContext {
 		/** Aktualnie generowana lub sprawdzana struktura. */
 		final Structure structure;
 		/** Dostęp do rejestrów świata (m.in. funkcji gęstości i biomów). */
-		final RegistryAccess registryAccess;
+		final HolderGetter.Provider registryAccess;
 		/** Zakres wysokości świata używany do próbkowania terenu. */
 		final LevelHeightAccessor heightAccessor;
 		/** Generator chunków dostarczający wysokość terenu i źródło biomów. */
@@ -110,7 +110,7 @@ public final class StructureGuardContext {
 		 */
 		ActiveContext(
 				Structure structure,
-				RegistryAccess registryAccess,
+				HolderGetter.Provider registryAccess,
 				LevelHeightAccessor heightAccessor,
 				ChunkGenerator chunkGenerator,
 				RandomState randomState,
@@ -208,7 +208,7 @@ public final class StructureGuardContext {
 
 	public static ActiveContext pushContext(
 			Structure structure,
-			RegistryAccess registryAccess,
+			HolderGetter.Provider registryAccess,
 			LevelHeightAccessor heightAccessor,
 			ChunkGenerator chunkGenerator,
 			RandomState randomState,

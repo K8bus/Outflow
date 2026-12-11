@@ -1,9 +1,9 @@
 package com.k8bus.outflow.worldgen.region;
 
 import com.k8bus.outflow.config.ScalePreset;
-import net.minecraft.commands.arguments.FloatArgument;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.FloatArgument;
 import net.minecraft.server.level.ServerLevel;
 
 /**

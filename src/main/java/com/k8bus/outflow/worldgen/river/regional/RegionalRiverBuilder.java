@@ -124,12 +124,12 @@ final class RegionalRiverBuilder {
 		FastHeightSampler heightSampler = FastHeightSampler.forCurrentThread(
 				ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 		);
-		NoiseBiomeResolver NoiseBiomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+		NoiseBiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
 		int oceanWaterY = seaLevel - 1;
 
 		AlgebraicReach reach = LakeSpilloverRouter.buildLakeSpilloverReach(
 				lake, targetLakes, lakeMegaBundle.rivers(), lakeMegaBundle.net(),
-				heightSampler, NoiseBiomeResolver, ctx.worldSeed(), isLitho, seaLevel, oceanWaterY
+				heightSampler, biomeResolver, ctx.worldSeed(), isLitho, seaLevel, oceanWaterY
 		);
 		if (reach == null) {
 			return null;

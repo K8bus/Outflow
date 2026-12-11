@@ -78,13 +78,13 @@ public final class BasinGlacierSystem {
 	public static CryoRegime classifyBasinRegime(
 			RegionPos.RegionContext ctx,
 			MegaRegion mega,
-			NoiseBiomeResolver NoiseBiomeResolver,
+			NoiseBiomeResolver biomeResolver,
 			FastHeightSampler heightSampler,
 			Holder<Biome> centerBiome,
 			LakeBasinData lake,
 			int seaLevel
 	) {
-		return CryoRegimeClassifier.classifyBasinRegime(ctx, mega, NoiseBiomeResolver, heightSampler, centerBiome, lake, seaLevel);
+		return CryoRegimeClassifier.classifyBasinRegime(ctx, mega, biomeResolver, heightSampler, centerBiome, lake, seaLevel);
 	}
 
 	/**

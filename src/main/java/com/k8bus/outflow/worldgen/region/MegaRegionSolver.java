@@ -82,9 +82,9 @@ final class MegaRegionSolver {
 
 		// Etap 2: Równoległa klasyfikacja CryoRegime oraz wyznaczenie lokalnego dopływu opadów wody i akumulacji lodu
 		if (stripes <= 1) {
-			NoiseBiomeResolver NoiseBiomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+			NoiseBiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
 			classifyBiomeRows(0, side, side, halo, cellShift, halfCell, minBlockX, minBlockZ, seaLevel,
-					NoiseBiomeResolver, prelimY, regime, localWaterYield, localIceYield);
+					biomeResolver, prelimY, regime, localWaterYield, localIceYield);
 		} else {
 			ParallelRowExecutor.runParallelRows(stripes, stripe -> {
 				int z0 = (stripe * side) / stripes;
@@ -338,7 +338,7 @@ final class MegaRegionSolver {
 			int minBlockX,
 			int minBlockZ,
 			int seaLevel,
-			NoiseBiomeResolver NoiseBiomeResolver,
+			NoiseBiomeResolver biomeResolver,
 			short[] prelimY,
 			byte[] regime,
 			float[] localWaterYield,
@@ -357,7 +357,7 @@ final class MegaRegionSolver {
 				if (pz + 1 < side) relief = Math.max(relief, Math.abs(h - prelimY[idx + side]));
 
 				int wx = minBlockX + ((px - halo) << cellShift) + halfCell;
-				Holder<Biome> biome = NoiseBiomeResolver.getNoiseBiome(wx >> 2, Math.max(seaLevel, h) >> 2, wz >> 2);
+				Holder<Biome> biome = biomeResolver.getNoiseBiome(wx >> 2, Math.max(seaLevel, h) >> 2, wz >> 2);
 				CryoRegime r = CryoRegime.classify(biome, h, relief, seaLevel);
 				regime[idx] = r.id;
 

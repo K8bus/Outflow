@@ -182,12 +182,12 @@ public enum BiomeLakeArchetype {
 	 * Próbkuje biom w podanych współrzędnych kwartowych i sprawdza, czy jest to wykluczony biom wodny/plażowy.
 	 */
 	public static boolean isDisallowedWaterBiome(
-			NoiseBiomeResolver NoiseBiomeResolver,
+			NoiseBiomeResolver biomeResolver,
 			int quartX,
 			int quartY,
 			int quartZ
 	) {
-		Holder<Biome> biome = NoiseBiomeResolver.getNoiseBiome(quartX, quartY, quartZ);
+		Holder<Biome> biome = biomeResolver.getNoiseBiome(quartX, quartY, quartZ);
 		return isDisallowedWaterBiome(biome);
 	}
 }

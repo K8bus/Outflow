@@ -30,7 +30,7 @@ public final class LakeSpilloverRouter {
 			RegionalRiver[] megaRivers,
 			SolvedDrainageNetwork net,
 			FastHeightSampler heightSampler,
-			NoiseBiomeResolver NoiseBiomeResolver,
+			NoiseBiomeResolver biomeResolver,
 			long worldSeed,
 			boolean isLitho,
 			int seaLevel,
@@ -243,7 +243,7 @@ public final class LakeSpilloverRouter {
 						&& !heightSampler.isSolid(uBlockX, oceanWaterY, uBlockZ)
 						&& !heightSampler.isSolid(uBlockX, oceanWaterY - 1, uBlockZ);
 				if (openSeaWater) {
-					Holder<Biome> uBiome = NoiseBiomeResolver.getNoiseBiome(uBlockX >> 2, seaLevel >> 2, uBlockZ >> 2);
+					Holder<Biome> uBiome = biomeResolver.getNoiseBiome(uBlockX >> 2, seaLevel >> 2, uBlockZ >> 2);
 					boolean isOcean = uBiome.is(BiomeTags.IS_OCEAN) || uBiome.is(BiomeTags.IS_DEEP_OCEAN);
 					boolean isVanillaRiver = uBiome.is(Biomes.RIVER) || uBiome.is(Biomes.FROZEN_RIVER);
 					if (isOcean || isVanillaRiver || !heightSampler.isSolid(uBlockX, oceanWaterY - 2, uBlockZ)) {

@@ -83,9 +83,9 @@ final class PetaRegionSolver {
 		// Etap 2: Równoległa klasyfikacja CryoRegime i wyznaczenie kontynentalnego zasilania opadami/lodem
 		int oceanCellCount = 0;
 		if (stripes <= 1) {
-			NoiseBiomeResolver NoiseBiomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+			NoiseBiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
 			oceanCellCount = classifyBiomeRows(0, side, side, halo, cellShift, cellSize, minBlockX, minBlockZ,
-					seaLevel, NoiseBiomeResolver, minPrelimY, meanPrelimY, hasOceanSubSample,
+					seaLevel, biomeResolver, minPrelimY, meanPrelimY, hasOceanSubSample,
 					regime, localWaterYield, localIceYield);
 		} else {
 			int[] stripeOceanCounts = new int[stripes];
@@ -282,7 +282,7 @@ final class PetaRegionSolver {
 			int minBlockX,
 			int minBlockZ,
 			int seaLevel,
-			NoiseBiomeResolver NoiseBiomeResolver,
+			NoiseBiomeResolver biomeResolver,
 			short[] minPrelimY,
 			short[] meanPrelimY,
 			boolean[] hasOceanSubSample,
@@ -305,7 +305,7 @@ final class PetaRegionSolver {
 				if (pz + 1 < side) relief = Math.max(relief, Math.abs(avgH - meanPrelimY[idx + side]));
 
 				int wx = minBlockX + ((px - halo) << cellShift) + (cellSize >> 1);
-				Holder<Biome> biome = NoiseBiomeResolver.getNoiseBiome(wx >> 2, Math.max(seaLevel, avgH) >> 2, wz >> 2);
+				Holder<Biome> biome = biomeResolver.getNoiseBiome(wx >> 2, Math.max(seaLevel, avgH) >> 2, wz >> 2);
 				boolean isOceanBiome = biome != null && (biome.is(BiomeTags.IS_OCEAN) || biome.is(BiomeTags.IS_DEEP_OCEAN));
 				CryoRegime r;
 				if (isOceanBiome || hasOceanSubSample[idx]) {
