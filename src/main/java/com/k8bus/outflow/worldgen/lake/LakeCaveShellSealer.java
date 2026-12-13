@@ -6,7 +6,6 @@ import com.k8bus.outflow.worldgen.region.NanoRegion;
 import com.k8bus.outflow.worldgen.region.OutflowRegions;
 import com.k8bus.outflow.worldgen.region.RegionPos;
 import com.k8bus.outflow.worldgen.util.ChunkColumnUtil;
-import com.k8bus.outflow.worldgen.util.WorldgenMath;
 import java.util.Arrays;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -19,61 +18,22 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
- * Uszczelnia jaskinie i pustki pod nieckami jezior oraz wokół ich obrzeży w etapie 2.1
- * ({@link AlpineTarnFeature}), wyznaczając trójwymiarową skorupę na podstawie odległości poziomej
- * od maski {@link NanoRegion#FLAG_LAKE}.
- *
- * <p>Skorupa składa się z twardego uszczelnienia (~2 bloki gwarantujące pełną wodoszczelność)
- * oraz miękkiego wypełnienia (0–6 bloków) o nieregularnym brzegu i erozji, sięgając maksymalnie
- * do wysokości lustra {@code lakeWaterY} (powyżej lustra teren pozostaje bez zmian).
+ * Uszczelnia jaskinie bezpośrednio wzdłuż niecki jeziora w etapie 2.1 ({@link AlpineTarnFeature}):
+ * <ul>
+ *   <li>pod zalanym dnem kładzie cienką, 2–3 blokową warstwę skalną wzdłuż wyliczonego dna niecki,</li>
+ *   <li>na krawędziach jeziora tworzy pojedynczą, 1-blokową ścianę oporową do wysokości lustra {@code lakeWaterY},</li>
+ *   <li>pozostawia resztę jaskini pod spodem i obok nietkniętą.</li>
+ * </ul>
  */
 final class LakeCaveShellSealer {
-	/** Maksymalny zasięg poziomy i pionowy skorupy w blokach (2 twarde + 6 miękkich). */
-	static final int MAX_SHELL_RADIUS = 8;
-	private static final int HARD_RADIUS_SQ = 4;
-	private static final int MAX_RADIUS_SQ = MAX_SHELL_RADIUS * MAX_SHELL_RADIUS;
+	/** Zasięg poziomy ściany oporowej przy jeziorze (1 blok wokół kolumn wody, d2 <= 2). */
+	static final int MAX_SHELL_RADIUS = 1;
+	/** Liczba bloków uszczelnienia pod dnem niecki (zapewnia wodoszczelność nad jaskinią bez jej zamurowania). */
+	private static final int BED_SEAL_THICKNESS = 2;
 	private static final int WIN_SIZE = 16 + MAX_SHELL_RADIUS * 2;
 	private static final int WIN_AREA = WIN_SIZE * WIN_SIZE;
-	private static final int MAX_PARETO_CANDIDATES = 64;
-
-	/**
-	 * Przesunięcia (dx, dz) w kole o promieniu 8 bloków posortowane rosnąco według kwadratu odległości {@code d2}.
-	 * Pozwala wyznaczyć najbliższą komórkę {@code FLAG_LAKE} oraz zdominowane kandydaty w jednym przebiegu.
-	 */
-	private static final int[] DISK_DX;
-	private static final int[] DISK_DZ;
-	private static final int[] DISK_D2;
-
-	static {
-		int count = 0;
-		for (int dz = -MAX_SHELL_RADIUS; dz <= MAX_SHELL_RADIUS; dz++) {
-			for (int dx = -MAX_SHELL_RADIUS; dx <= MAX_SHELL_RADIUS; dx++) {
-				if (dx * dx + dz * dz <= MAX_RADIUS_SQ) {
-					count++;
-				}
-			}
-		}
-		int[] tmpDx = new int[count];
-		int[] tmpDz = new int[count];
-		int[] tmpD2 = new int[count];
-		int idx = 0;
-		for (int d2Target = 0; d2Target <= MAX_RADIUS_SQ; d2Target++) {
-			for (int dz = -MAX_SHELL_RADIUS; dz <= MAX_SHELL_RADIUS; dz++) {
-				for (int dx = -MAX_SHELL_RADIUS; dx <= MAX_SHELL_RADIUS; dx++) {
-					int d2 = dx * dx + dz * dz;
-					if (d2 == d2Target) {
-						tmpDx[idx] = dx;
-						tmpDz[idx] = dz;
-						tmpD2[idx] = d2;
-						idx++;
-					}
-				}
-			}
-		}
-		DISK_DX = tmpDx;
-		DISK_DZ = tmpDz;
-		DISK_D2 = tmpD2;
-	}
+	private static final int[] NEIGHBOR_DX = {0, 1, -1, 0, 0, 1, 1, -1, -1};
+	private static final int[] NEIGHBOR_DZ = {0, 0, 0, 1, -1, 1, -1, 1, -1};
 
 	private static final ThreadLocal<ShellWorkspace> WORKSPACE = ThreadLocal.withInitial(ShellWorkspace::new);
 
@@ -83,9 +43,6 @@ final class LakeCaveShellSealer {
 		final short[] winWaterY = new short[WIN_AREA];
 		final short[] winBedTopY = new short[WIN_AREA];
 		final byte[] winPendingImpounded = new byte[WIN_AREA];
-		final int[] candD2 = new int[MAX_PARETO_CANDIDATES];
-		final short[] candBedTopY = new short[MAX_PARETO_CANDIDATES];
-		final short[] candWaterY = new short[MAX_PARETO_CANDIDATES];
 		final SiaColumnSample siaSample = new SiaColumnSample();
 	}
 
@@ -149,7 +106,6 @@ final class LakeCaveShellSealer {
 
 		Arrays.fill(ws.winHasLake, (byte) 0);
 		Arrays.fill(ws.winPendingImpounded, (byte) 0);
-		int floorGuardOffset = profile.cellSize + 4;
 		boolean anyLakeFlag = false;
 
 		for (int lz = 0; lz < WIN_SIZE; lz++) {
@@ -161,34 +117,55 @@ final class LakeCaveShellSealer {
 
 			for (int lx = 0; lx < WIN_SIZE; lx++) {
 				int wx = winMinX + lx;
-				int nrX = (wx >> NanoRegion.NANO_SHIFT) == nX0 ? 0 : 1;
-				NanoRegion nr = ws.nanos[nrZ | nrX];
-				if (nr.isEmpty() || !nr.hasFlag(wx, wz, NanoRegion.FLAG_LAKE)) {
-					continue;
-				}
 				int wIdx = wRow + lx;
-				short waterY = (short) nr.lakeWaterYAt(wx, wz);
-				if (waterY == Short.MIN_VALUE) {
-					continue;
-				}
-				anyLakeFlag = true;
-				ws.winHasLake[wIdx] = 1;
-				ws.winWaterY[wIdx] = waterY;
-
 				int clx = wx - chunkMinX;
 				if (inChunkZ && clx >= 0 && clx < 16) {
 					int cIdx = (clx << 4) | clz;
 					if (colPlacedWater[cIdx]) {
+						anyLakeFlag = true;
+						ws.winHasLake[wIdx] = 1;
 						ws.winWaterY[wIdx] = colWaterLevel[cIdx];
 						ws.winBedTopY[wIdx] = (short) (colWaterFloorY[cIdx] - 1);
 						continue;
 					}
 				}
 
+				int nrX = (wx >> NanoRegion.NANO_SHIFT) == nX0 ? 0 : 1;
+				NanoRegion nr = ws.nanos[nrZ | nrX];
+				if (nr.isEmpty() || !nr.hasFlag(wx, wz, NanoRegion.FLAG_LAKE)) {
+					continue;
+				}
+				short waterY = (short) nr.lakeWaterYAt(wx, wz);
+				if (waterY == Short.MIN_VALUE) {
+					continue;
+				}
+
+				if (inChunkZ && clx >= 0 && clx < 16) {
+					// W bieżącym chunku kolumna nie otrzymała wody jeziornej — uwzględniamy tylko oczekujące jeziora zaporowe SIA
+					SiaGlacierField sia = nr.siaGlacier();
+					if (sia != null && !sia.isEmpty()) {
+						sia.evaluateColumn(wx, wz, ws.siaSample);
+						if (ws.siaSample.isImpoundedLake) {
+							int impFloor = Math.max(minY + 4, Math.min(waterY, (int) Math.floor(ws.siaSample.bedInterp)));
+							anyLakeFlag = true;
+							ws.winHasLake[wIdx] = 1;
+							ws.winPendingImpounded[wIdx] = 1;
+							ws.winWaterY[wIdx] = waterY;
+							ws.winBedTopY[wIdx] = (short) (impFloor - 1);
+						}
+					}
+					continue;
+				}
+
 				short estBedTop = estimateNeighborBedTopY(
-						nr, wx, wz, waterY, minY, floorGuardOffset, ws.siaSample, ws.winPendingImpounded, wIdx
+						nr, wx, wz, waterY, minY, ws.siaSample, ws.winPendingImpounded, wIdx
 				);
-				ws.winBedTopY[wIdx] = estBedTop;
+				if (estBedTop < waterY) {
+					anyLakeFlag = true;
+					ws.winHasLake[wIdx] = 1;
+					ws.winWaterY[wIdx] = waterY;
+					ws.winBedTopY[wIdx] = estBedTop;
+				}
 			}
 		}
 
@@ -197,9 +174,6 @@ final class LakeCaveShellSealer {
 		}
 
 		boolean placedAny = false;
-		int[] candD2 = ws.candD2;
-		short[] candBedTopY = ws.candBedTopY;
-		short[] candWaterY = ws.candWaterY;
 
 		for (int lx = 0; lx < 16; lx++) {
 			int wx = chunkMinX + lx;
@@ -209,46 +183,27 @@ final class LakeCaveShellSealer {
 				int colIdx = (lx << 4) | lz;
 				int centerWinIdx = ((lz + MAX_SHELL_RADIUS) * WIN_SIZE) + (lx + MAX_SHELL_RADIUS);
 
-				// Zbierz niezdominowanych kandydatów FLAG_LAKE w zasięgu 8 bloków (posortowanych po d2 rosnąco)
-				int candCount = 0;
-				int minHorizD2 = Integer.MAX_VALUE;
 				int minReachBedTop = Integer.MAX_VALUE;
 				int maxReachWaterY = Integer.MIN_VALUE;
+				boolean hasNearbyWater = false;
 
-				for (int i = 0; i < DISK_DX.length; i++) {
-					int wIdx = centerWinIdx + DISK_DZ[i] * WIN_SIZE + DISK_DX[i];
+				for (int i = 0; i < NEIGHBOR_DX.length; i++) {
+					int wIdx = centerWinIdx + NEIGHBOR_DZ[i] * WIN_SIZE + NEIGHBOR_DX[i];
 					if (ws.winHasLake[wIdx] == 0) {
 						continue;
 					}
-					int d2 = DISK_D2[i];
+					hasNearbyWater = true;
 					short cBedTop = ws.winBedTopY[wIdx];
 					short cWaterY = ws.winWaterY[wIdx];
-					if (d2 < minHorizD2) {
-						minHorizD2 = d2;
-					}
 					if (cBedTop < minReachBedTop) {
 						minReachBedTop = cBedTop;
 					}
 					if (cWaterY > maxReachWaterY) {
 						maxReachWaterY = cWaterY;
 					}
-
-					boolean dominated = false;
-					for (int c = 0; c < candCount; c++) {
-						if (candD2[c] <= d2 && candBedTopY[c] <= cBedTop && candWaterY[c] >= cWaterY) {
-							dominated = true;
-							break;
-						}
-					}
-					if (!dominated && candCount < MAX_PARETO_CANDIDATES) {
-						candD2[candCount] = d2;
-						candBedTopY[candCount] = cBedTop;
-						candWaterY[candCount] = cWaterY;
-						candCount++;
-					}
 				}
 
-				if (candCount == 0) {
+				if (!hasNearbyWater) {
 					continue;
 				}
 
@@ -294,16 +249,14 @@ final class LakeCaveShellSealer {
 					}
 				}
 
-				int shellLowY = Math.max(minY + 1, minReachBedTop - MAX_SHELL_RADIUS);
+				int shellLowY = Math.max(minY + 1, minReachBedTop - BED_SEAL_THICKNESS);
 				int shellHighY;
 				if (isWaterCol) {
 					shellHighY = colWaterFloorY[colIdx] - 1;
 				} else if (isPendingImpoundedCol) {
 					shellHighY = ws.winBedTopY[centerWinIdx];
 				} else {
-					shellHighY = minHorizD2 <= HARD_RADIUS_SQ
-							? maxReachWaterY
-							: Math.min(maxReachWaterY, groundY);
+					shellHighY = maxReachWaterY;
 
 					// Jeśli kolumnę przykrywa jęzor lodowca SIA schodzący poniżej lustra jeziora,
 					// nie wypełniamy skałą przestrzeni zarezerwowanej w etapie 2.3 dla lodu lodowcowego.
@@ -329,45 +282,31 @@ final class LakeCaveShellSealer {
 						continue;
 					}
 
-					int minD3DSq = Integer.MAX_VALUE;
-					int minHorizD2AtY = Integer.MAX_VALUE;
 					int activeWaterY = Integer.MIN_VALUE;
-					for (int c = 0; c < candCount; c++) {
-						short cWaterY = candWaterY[c];
-						if (y > cWaterY) {
-							continue;
+					if (isWaterCol || isPendingImpoundedCol) {
+						activeWaterY = ws.winWaterY[centerWinIdx];
+					} else {
+						for (int i = 1; i < NEIGHBOR_DX.length; i++) {
+							int wIdx = centerWinIdx + NEIGHBOR_DZ[i] * WIN_SIZE + NEIGHBOR_DX[i];
+							if (ws.winHasLake[wIdx] == 0) {
+								continue;
+							}
+							short nWaterY = ws.winWaterY[wIdx];
+							if (y <= nWaterY && y >= ws.winBedTopY[wIdx] - BED_SEAL_THICKNESS) {
+								if (nWaterY > activeWaterY) {
+									activeWaterY = nWaterY;
+								}
+							}
 						}
-						int d2 = candD2[c];
-						if (d2 < minHorizD2AtY) {
-							minHorizD2AtY = d2;
-						}
-						int dDown = y < candBedTopY[c] ? (candBedTopY[c] - y) : 0;
-						int d3Sq = d2 + dDown * dDown;
-						if (d3Sq < minD3DSq || (d3Sq == minD3DSq && cWaterY > activeWaterY)) {
-							minD3DSq = d3Sq;
-							activeWaterY = cWaterY;
-						}
-					}
-
-					if (minD3DSq > MAX_RADIUS_SQ) {
-						continue;
-					}
-					// Poza twardą 2-blokową ścianą nie budujemy skalnych półek w otwartym powietrzu ponad terenem
-					if (!isWaterCol && !isPendingImpoundedCol && minHorizD2AtY > HARD_RADIUS_SQ && y > groundY) {
-						continue;
-					}
-					if (minD3DSq > HARD_RADIUS_SQ) {
-						double dist = Math.sqrt(minD3DSq);
-						if (!isInsideSoftErodedShell(worldSeed, wx, y, wz, dist)) {
+						if (activeWaterY == Integer.MIN_VALUE) {
 							continue;
 						}
 					}
 
 					BlockState fillState;
-					if (!isWaterCol && !isPendingImpoundedCol && y == activeWaterY && y > groundY && minHorizD2AtY <= HARD_RADIUS_SQ) {
-						fillState = (groundY >= activeWaterY - 2 && origTop != null && LakeBedPalette.isSolidTerrainBlock(origTop))
-								? origTop
-								: (surfaceCap != null ? surfaceCap : LakeBedPalette.GRASS_BLOCK_STATE);
+					if (!isWaterCol && !isPendingImpoundedCol && y == activeWaterY && y > groundY
+							&& groundY >= activeWaterY - 2 && origTop != null && LakeBedPalette.isSolidTerrainBlock(origTop)) {
+						fillState = origTop;
 					} else {
 						fillState = selectCaveSealRock(bedTheme, y, activeWaterY);
 					}
@@ -400,7 +339,6 @@ final class LakeCaveShellSealer {
 			int wz,
 			short waterY,
 			int minY,
-			int floorGuardOffset,
 			SiaColumnSample siaScratch,
 			byte[] winPendingImpounded,
 			int wIdx
@@ -439,12 +377,10 @@ final class LakeCaveShellSealer {
 			double basinWeight = w0 + (w1 - w0) * fz;
 			boolean inWaterContour = basinCorners == 4 || (basinWeight >= 0.35 && interpH <= lake.waterLevel + 0.5);
 			if (inWaterContour) {
-				int estFloor = Math.max(
-						minY + 4,
-						Math.max(lake.minBasinY - 2, (int) Math.floor(interpH) - floorGuardOffset)
-				);
-				if (estFloor > waterY) {
-					estFloor = waterY;
+				int safeSurfaceY = (int) Math.round(lake.estimateCaveSafeInterpH(gx, gz, fx, fz));
+				int estFloor = Math.max(minY + 4, Math.min(waterY, safeSurfaceY));
+				if (basinCorners == 4 && estFloor >= waterY && waterY - 1 >= minY + 4) {
+					estFloor = waterY - 1;
 				}
 				return (short) (estFloor - 1);
 			}
@@ -494,36 +430,6 @@ final class LakeCaveShellSealer {
 				&& !state.is(Blocks.ICE)
 				&& !state.is(BlockTags.LOGS)
 				&& !state.is(BlockTags.LEAVES);
-	}
-
-	/**
-	 * Wyznacza w 3D nieregularną granicę oraz erozję miękkiej warstwy skorupy (0–6 bloków poza twardą 2-blokową ścianą).
-	 */
-	private static boolean isInsideSoftErodedShell(long seed, int wx, int y, int wz, double dist) {
-		double lobeA = WorldgenMath.valueNoise2D(wx * 0.13 + y * 0.08, wz * 0.13 - y * 0.07, seed ^ 0x4A7C159E3779B97FL);
-		double lobeB = WorldgenMath.valueNoise2D(wx * 0.27 - y * 0.17, wz * 0.27 + y * 0.15, seed ^ 0xBF58476D1CE4E5B9L);
-		double lobe = lobeA * 0.65 + lobeB * 0.35;
-		double normalizedLobe = WorldgenMath.clampDouble((lobe - 0.18) / 0.64, 0.0, 1.0);
-		double rawSoft = normalizedLobe * 6.0;
-
-		double erosionNoise = WorldgenMath.valueNoise2D(
-				wx * 0.55 + y * 0.41,
-				wz * 0.55 - y * 0.37,
-				seed ^ 0x94D049BB133111EBL
-		);
-		double shellReach = 2.0 + Math.max(0.0, rawSoft - erosionNoise * 1.4);
-		if (dist > shellReach) {
-			return false;
-		}
-		if (dist > shellReach - 1.1 && dist > 2.15) {
-			long h = WorldgenMath.mix64(seed ^ (wx * 73856093L) ^ (y * 83492791L) ^ (wz * 19349663L));
-			double chipProb = (dist - (shellReach - 1.1)) / 1.1;
-			double roll = ((h >>> 40) & 0xFFFFL) / 65536.0;
-			if (roll < chipProb * 0.55) {
-				return false;
-			}
-		}
-		return true;
 	}
 
 	private static BlockState selectCaveSealRock(LakeBedTheme theme, int y, int waterY) {

@@ -15,13 +15,13 @@
   - 4-connected regional Priority-Flood basin discovery at any altitude with `3×3` cross-grid deduplication and watertight sub-bed cave sealing.
   - **6 Biome Lake Archetypes** (`TAIGA`, `WETLAND_JUNGLE`, `ALPINE`, `TEMPERATE`, `TUNDRA`, `ARID`) and **13 Biome-Adapted Bed Themes** with tailored sediments, aquatic flora, and elevation-aware surface freezing.
 - **2D Shallow Ice Approximation (SIA) Alpine Glaciers (`worldgen.glacier.sia`):**
-  - Regional glacier physics solver modeling firn cirques, avalanche snow redistribution (MFD), valley ice tongues, moraine debris advection, and glacier-dammed lakes (*jökulhlaup* & flotation criteria).
-  - **Volumetric 3D Calving Cliffs:** Undercut waterline grottos, overhanging serac ribs, macro bays, calving benches, vertical fissures, diagonal scars, and grounded underwater blue-ice keels.
-  - **Two-Layer Ice & Snow Architecture:** Strictly isolated ice-core and snow-cap smoothing across `16×16` chunk borders, plus stray glacier tree cleanup.
+  - Regional glacier physics solver modeling firn cirques, avalanche snow redistribution (MFD), valley ice tongues, moraine debris advection, cross-`MacroRegion` stitched borders (`SiaBoundaryStitcher`), and glacier-dammed lakes (*jökulhlaup* & flotation criteria).
+  - **Volumetric 3D Calving Cliffs, Plateaus & Wind-Eroded Stacks:** Undercut waterline grottos, overhanging serac ribs, macro bays, 360°-cliff ice plateaus (`SiaCollisionAnalyzer`), wind-scoured blue-ice ostańce, steep fractured crevasses, and meandering glacial canyons.
+  - **Two-Layer Ice & Snow Architecture:** Strictly isolated ice-core and snow-cap smoothing across `16×16` chunk borders (with preserved `POWDER_SNOW` drifts), plus stray glacier tree cleanup.
 - **Organic Shoreline Ice-Shove Ridges (`worldgen.glacier.basin`):**
   - Curved shoreline pressure hummocks and `BLUE_ICE` fracture ridges along cold frozen-plains lake edges (`ICE_SHOVE_PLAINS`).
 - **Angular Ice Floes & Frozen Water Regimes (`worldgen.feature.icefloe`):**
-  - Multi-scale Voronoi ice floes split across proglacial lagoons (`COLD_OCEAN` with calved icebergs & growlers), frozen lakes (`FROZEN_OCEAN` with thermal leads & winddrifts), and frozen rivers (`FROZEN_RIVER`).
+  - Non-periodic multi-scale Voronoi ice floes split cleanly per block across proglacial lagoons (`COLD_OCEAN` with calved icebergs & growlers), frozen lakes (`FROZEN_OCEAN` with thermal leads & winddrifts), and frozen rivers (`FROZEN_RIVER`).
 - **Global Overworld Snow Layer Smoothing:**
   - Smooth `1..7`-layer snow ramps across snowy slopes, windblown plains snowdrifts, and canopy-aware taiga/grove smoothing.
 - **Exposed Rock Cliffs & Steep-Slope Fix:**

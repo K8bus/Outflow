@@ -96,7 +96,7 @@ final class MacroRegionBuilder {
 		}
 
 		// Zunifikowany solver alpejskich lodowców 2D SIA na obszarze regionu Macro wraz z marginesem halo
-		SiaGlacierField siaGlacier = SiaGlacierField.getOrCompute(ctx, mega, macroX, macroZ, lakes);
+		SiaGlacierField siaGlacier = SiaGlacierField.getOrCompute(ctx, mega, macroX, macroZ, lakeWaterworks.neighborhoodLakes());
 		BasinGlacierPlan[] valleyGlaciers = MacroRegion.EMPTY_LAKE_GLACIERS;
 
 		int minBlockX = profile.macroMinBlock(macroX);

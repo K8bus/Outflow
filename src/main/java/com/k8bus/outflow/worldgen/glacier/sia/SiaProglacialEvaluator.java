@@ -18,19 +18,15 @@ final class SiaProglacialEvaluator {
 	 * powinna pojawić się spójna łacha zgrupowanej kaszy lodowej (bez pojedynczych 1×1 pikseli).
 	 */
 	static boolean sampleBrashApron(int wx, int wz, float distInFront, long worldSeed) {
-		if (distInFront > 5.8f) {
+		if (distInFront > 7.5f) {
 			return false;
 		}
-		double brashEdge = 2.8 + Math.sin(wx * 0.14 - wz * 0.11 + ((worldSeed >>> 4) & 255)) * 1.6
-				+ Math.cos(wx * 0.21 + wz * 0.18) * 1.0;
+		double brashEdge = 3.2 + WorldgenMath.fbm2D(wx * 0.065, wz * 0.065, worldSeed ^ 0x3D91F02AL, 2) * 4.3;
 		if (distInFront > brashEdge) {
 			return false;
 		}
-		// Gładkie skupiska zamiast wysokoczęstotliwościowych grzbietów Woronoja (unikamy samotnych kafelków 1×1)
-		double cluster = 0.5
-				+ 0.30 * WorldgenMath.fastSin(wx * 0.24 + wz * 0.19 + ((worldSeed >>> 7) & 255))
-				+ 0.20 * WorldgenMath.fastCos(wx * 0.17 - wz * 0.27 + ((worldSeed >>> 15) & 255));
-		double threshold = 0.26 + (distInFront / Math.max(1.2, brashEdge)) * 0.44;
+		double cluster = WorldgenMath.fbm2D(wx * 0.12, wz * 0.12, worldSeed ^ 0x8A15E4C3L, 2);
+		double threshold = 0.20 + (distInFront / Math.max(1.5, brashEdge)) * 0.48;
 		return cluster > threshold;
 	}
 
@@ -74,27 +70,28 @@ final class SiaProglacialEvaluator {
 			);
 		}
 
-		// 4. Dryfujące wyspy i skupiska kier lodowych dla IceFloePhase (6,0..148 bloków)
-		// Zasiewamy wyłącznie płyty oddzielone szerokim kanałem wody (edgeDist >= 0.098),
-		// eliminując sub-blokowe szwy 1x1 oraz luźne piksele na otwartej wodzie.
-		if (!out.isIceberg && !out.isGrowler && distInFront >= 6.0f && distInFront <= 148.0f && waterDepth >= 2.2f) {
+		// 4. Dryfujące wyspy i skupiska kier lodowych dla IceFloePhase (4,0..142 bloków)
+		// Zasiewamy wyłącznie płyty oddzielone kanałem wody (edgeDist >= 0.098),
+		// eliminując sub-blokowe szwy 1x1 oraz płynnie przechodząc z laguny w zamarznięte jezioro.
+		if (!out.isIceberg && !out.isGrowler && distInFront >= 4.0f && distInFront <= 142.0f && waterDepth >= 2.2f) {
 			FloePlateSample plate = out.floeScratch;
 			IceFloeVoronoiSampler.sampleFloePlate(wx, wz, worldSeed, plate);
 			if (plate.edgeDist >= 0.098) {
 				float plateDist = SiaBicubicSampler.sampleProglacialDistPadded(
 						field, plate.cellCenterX, plate.cellCenterZ, distInFront
 				);
-				if (plateDist >= 5.5f && plateDist <= 148.0f) {
+				if (plateDist >= 4.0f && plateDist <= 142.0f) {
 					double ccx = plate.cellCenterX;
 					double ccz = plate.cellCenterZ;
-					double plume = 0.50
-							+ 0.30 * Math.sin(ccx * 0.024 + ccz * 0.014 + ((worldSeed >>> 6) & 255))
-							+ 0.20 * Math.cos(ccx * 0.012 - ccz * 0.029 + ((worldSeed >>> 14) & 255));
-					if (plate.sizeClass == 0 && (plume < 0.36 || plateDist > 82.0f)) {
+					double pWarpX = (WorldgenMath.fbm2D(ccx * 0.007, ccz * 0.007, worldSeed ^ 0x91B2C3D4L, 2) - 0.5) * 28.0;
+					double pWarpZ = (WorldgenMath.fbm2D(ccx * 0.007, ccz * 0.007, worldSeed ^ 0x55E6F708L, 2) - 0.5) * 28.0;
+					double plume = WorldgenMath.fbm2D((ccx + pWarpX) * 0.011, (ccz + pWarpZ) * 0.011, worldSeed ^ 0x24A86C1EL, 3);
+					if (plate.sizeClass == 0 && (plume < 0.34 || plateDist > 92.0f)) {
 						return;
 					}
-					double distKeep = 1.0 - WorldgenMath.smoothstep(42.0, 145.0, plateDist);
-					float keepProb = WorldgenMath.clamp((float) (distKeep * (0.44 + 0.44 * plume)), 0.0f, 0.80f);
+					double nearCliffDensity = 1.0 - WorldgenMath.smoothstep(22.0, 96.0, plateDist);
+					double outerMerge = WorldgenMath.smoothstep(84.0, 148.0, plateDist);
+					float keepProb = WorldgenMath.clamp((float) (nearCliffDensity * (0.48 + 0.42 * plume) + outerMerge * 0.96), 0.0f, 0.98f);
 					double plateRoll = ((WorldgenMath.mix64(plate.cellHash ^ 0x51AF10EL) >>> 16) & 0xFFFFL) / 65536.0;
 					if (plateRoll < keepProb) {
 						out.seedFloeIce = true;

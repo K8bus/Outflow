@@ -108,10 +108,17 @@ public final class SiaColumnSample {
 	public float cliffDamSafety;
 	/** Lokalny wskaźnik kształtu linii cielenia: {@code +1} = wysunięte żebro seraka, {@code -1} = wklęsła zatoka cielenia. */
 	public float cliffRibFactor;
+	/** Wysokość bazowa Y styku ściany nasunięcia z powierzchnią niższego lodowca (lub {@link Integer#MIN_VALUE}). */
+	public int cliffRefBaseY;
 	/** Intensywność ściany/grubości lodu (0..100) przekazywana do kafelka {@link NanoRegion}. */
 	public byte wallIntensity;
 	/** Bufor roboczy do bezalokacyjnego próbkowania wielokątnych płyt kry z {@link IceFloePhase}. */
 	final FloePlateSample floeScratch = new FloePlateSample();
+	/** Bufory robocze współdzielonego rzeźbienia szczelin i kanionów bez alokacji. */
+	float crevasseCutScratch;
+	float crevasseLipFadeScratch;
+	boolean crevasseHitWallScratch;
+	int crevasseWallBaseYScratch;
 
 	/** Zeruje wszystkie pola przed ponowną ewaluacją kolejnej kolumny. */
 	public void reset() {
@@ -168,6 +175,11 @@ public final class SiaColumnSample {
 		cliffWarp = 0.0f;
 		cliffDamSafety = 1.0f;
 		cliffRibFactor = 0.0f;
+		cliffRefBaseY = Integer.MIN_VALUE;
 		wallIntensity = 0;
+		crevasseCutScratch = 0.0f;
+		crevasseLipFadeScratch = 1.0f;
+		crevasseHitWallScratch = false;
+		crevasseWallBaseYScratch = 0;
 	}
 }

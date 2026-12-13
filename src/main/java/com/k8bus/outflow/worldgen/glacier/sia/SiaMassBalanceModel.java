@@ -43,13 +43,18 @@ final class SiaMassBalanceModel {
 			float minScreenElev,
 			boolean isLitho
 	) {
-		int samples = isLitho ? 24 : 20;
-		int step = Math.max(16, spanBlocks / samples);
+		int step = isLitho ? 64 : 48;
+		int startX = Math.floorDiv(originBlockX, step) * step;
+		int startZ = Math.floorDiv(originBlockZ, step) * step;
+		int endX = originBlockX + spanBlocks;
+		int endZ = originBlockZ + spanBlocks;
 		int seaLevel = mega.seaLevel;
 
-		for (int wz = originBlockZ; wz <= originBlockZ + spanBlocks; wz += step) {
+		for (int wz = startZ; wz <= endZ; wz += step) {
+			if (wz < originBlockZ) continue;
 			int qz = wz >> 2;
-			for (int wx = originBlockX; wx <= originBlockX + spanBlocks; wx += step) {
+			for (int wx = startX; wx <= endX; wx += step) {
+				if (wx < originBlockX) continue;
 				int prelim = heightSampler.samplePrelimHeight(wx, wz);
 				if (prelim < minScreenElev - 14.0f) continue;
 

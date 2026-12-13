@@ -9,7 +9,8 @@
 		"LevelLoadingScreenMixin",
 		"StructureMixin",
 		"StructureCheckMixin",
-		"JigsawPlacerMixin"
+		"JigsawPlacerMixin",
+		"SnowAndFreezeFeatureMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

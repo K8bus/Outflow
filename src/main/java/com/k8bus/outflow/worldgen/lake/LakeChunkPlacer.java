@@ -118,9 +118,7 @@ final class LakeChunkPlacer {
 		double invCellSize = profile.invCellSize;
 		int maxEdgeDrop = profile.cellSize + 2;
 		int floorGuardOffset = profile.cellSize + 4;
-		int maxNormalDrop = 4;
-		int caveBridgeDrop = 3;
-		int maxCaveBridgeDepth = 7;
+		int maxNormalDrop = isVanilla ? 5 : (profile.cellSize + 2);
 
 		PlacerWorkspace ws = WORKSPACE.get();
 		ws.reset();
@@ -202,7 +200,6 @@ final class LakeChunkPlacer {
 					double h1 = h01 + (h11 - h01) * fx;
 					double interpH = h0 + (h1 - h0) * fz;
 					double maxCornerH = Math.max(Math.max(h00, h10), Math.max(h01, h11));
-					double minCornerH = Math.min(Math.min(h00, h10), Math.min(h01, h11));
 
 					// Dwuliniowa waga przynależności do niecki zapobiega przelewaniu się przez wąskie granie górskie
 					double w0 = b00 + (b10 - b00) * fx;
@@ -288,31 +285,14 @@ final class LakeChunkPlacer {
 						if (groundY >= waterLevel) {
 							continue;
 						}
-						if (!isVanilla && basinCorners < 4 && groundY < waterLevel - maxEdgeDrop) {
+						if (!isVanilla && basinCorners < 4 && maxCornerH < waterLevel - maxEdgeDrop) {
 							continue;
 						}
 
-						int floorY;
-						if (isVanilla) {
-							floorY = computeColumnFloorY(
-									minY, waterLevel, groundY, interpH, maxCornerH, minCornerH, basinCorners, isBadlands,
-									maxNormalDrop, caveBridgeDrop, floorGuardOffset, maxCaveBridgeDepth
-							);
-						} else {
-							int minSafeFloor = Math.max(minY + 4, (int) Math.floor(interpH) - floorGuardOffset);
-							floorY = Math.max(groundY + 1, minSafeFloor);
-							int naturalDepth = waterLevel - groundY;
-							if (basinCorners == 4 && naturalDepth < 5 && groundY + 1 >= minSafeFloor && !isBadlands) {
-								double interiorFactor = Math.min(1.0, Math.max(0.0, (waterLevel - interpH) / 3.0));
-								int extraDepth = (int) Math.round((5 - naturalDepth) * interiorFactor * 0.6);
-								if (extraDepth > 0) {
-									floorY = Math.max(minY + 4, floorY - extraDepth);
-								}
-							}
-							if (floorY > waterLevel) {
-								floorY = waterLevel;
-							}
-						}
+						int floorY = computeColumnFloorY(
+								lake, gx, gz, fx, fz, minY, waterLevel, groundY, interpH, basinCorners,
+								isBadlands, maxNormalDrop, floorGuardOffset
+						);
 
 						Holder<Biome> lakeBiome;
 						if (bedTheme == LakeBedTheme.SWAMP) {
@@ -534,28 +514,33 @@ final class LakeChunkPlacer {
 	}
 
 	private static int computeColumnFloorY(
+			LakeBasinData lake,
+			int gx,
+			int gz,
+			double fx,
+			double fz,
 			int minY,
 			int waterLevel,
 			int groundY,
 			double interpH,
-			double maxCornerH,
-			double minCornerH,
 			int basinCorners,
 			boolean isBadlands,
 			int maxNormalDrop,
-			int caveBridgeDrop,
-			int floorGuardOffset,
-			int maxCaveBridgeDepth
+			int floorGuardOffset
 	) {
-		int interpSurfaceY = (int) Math.floor(interpH);
-		boolean caveBreach = groundY + 1 < interpSurfaceY - maxNormalDrop;
-		int minSafeFloor;
-		if (caveBreach) {
-			// Wyrwa jaskiniowa lub wąwóz pod dnem: mostkujemy na naturalnej głębokości dna zamiast wpuszczać wodę w szyb
-			minSafeFloor = Math.max(minY + 4, Math.min(waterLevel - 1, interpSurfaceY - caveBridgeDrop));
-		} else {
-			minSafeFloor = Math.max(minY + 4, interpSurfaceY - floorGuardOffset);
+		double safeInterpH = lake.estimateCaveSafeInterpH(gx, gz, fx, fz);
+		int safeSurfaceY = (int) Math.round(safeInterpH);
+		// Wykrywamy wyłącznie realne wyrwy jaskiniowe (nagły spadek gruntu względem gładkiej powierzchni niecki)
+		if (groundY + 1 < safeSurfaceY - maxNormalDrop) {
+			int floorY = Math.max(minY + 4, Math.min(waterLevel, safeSurfaceY));
+			if (basinCorners == 4 && floorY >= waterLevel && waterLevel - 1 >= minY + 4) {
+				floorY = waterLevel - 1;
+			}
+			return floorY;
 		}
+
+		int interpSurfaceY = (int) Math.floor(interpH);
+		int minSafeFloor = Math.max(minY + 4, interpSurfaceY - floorGuardOffset);
 		int floorY = Math.max(groundY + 1, minSafeFloor);
 
 		// Delikatnie pogłębiamy wnętrze płytkich niecek łąkowych i śnieżnych (bez naruszania linii brzegowej)
@@ -565,17 +550,6 @@ final class LakeChunkPlacer {
 			int extraDepth = (int) Math.round((5 - naturalDepth) * interiorFactor * 0.6);
 			if (extraDepth > 0) {
 				floorY = Math.max(minY + 4, floorY - extraDepth);
-			}
-		}
-
-		// Ochrona przed zapadliskami jaskiniowymi wciągającymi narożniki siatki w głąb (unikamy 20+ blokowych ścian bunkrowych)
-		int cappedCaveFloor = Math.max(minY + 4, waterLevel - maxCaveBridgeDepth);
-		if (floorY < cappedCaveFloor) {
-			boolean caveCornerDip = (maxCornerH - minCornerH) >= 8.0 && groundY < cappedCaveFloor - 2;
-			boolean deepBridgedVoid = groundY < floorY - 2 && (maxCornerH >= cappedCaveFloor - 3 || waterLevel - groundY > 20);
-			boolean caveEdgeBreach = caveBreach && (maxCornerH >= cappedCaveFloor - 3 || waterLevel - groundY > 20);
-			if (caveCornerDip || deepBridgedVoid || caveEdgeBreach) {
-				floorY = cappedCaveFloor;
 			}
 		}
 

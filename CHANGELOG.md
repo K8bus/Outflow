@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.1 (Unreleased)
+
+### SIA Cross-Macro Continuity, Ice Plateaus & Wind-Eroded Stacks
+- Expanded SIA glacier solver halos (`SiaGlacierConfig`: `VANILLA_HALO_CELLS = 64`, `LITHOSPHERE_HALO_CELLS = 72`) and added `SiaBoundaryStitcher` (`BLEND_CELLS = 4`) backed by split `RAW_CACHE` / `CACHE` single-flight storage in `SiaGlacierField` for seamless glacier borders across `MacroRegion` seams.
+- Enabled `ENABLE_GLACIER_COLLISIONS = true` with sparse clustered, twisted 360°-cliff flat-topped ice plateaus (`SiaCollisionAnalyzer`) featuring vertical wall cracks, sharp ice walls all around, and clustered **wind-eroded blue-ice ostańce** (`sampleWindErodedPillarField` aligned to `field.windX` / `field.windZ` with windward scour moats and leeward snow-drift tails) in `SiaColumnEvaluator`.
+
+### Steep Fractured Crevasses, Glacial Canyons & Powder Snow Drifts
+- Replaced smooth geometric V-grooves in `SiaColumnEvaluator` with steep, organically fractured chasm walls (`steepFracturedProfile`) biased toward narrow deep slots while keeping wider/shallower variants, varied floor elevations, meandering flat-field glacial canyons, and tension cracks behind calving cliff crowns.
+- Excluded field crevasses, Voronoi rifts, and canyons from steep slopes (`surfSlopeMag >= 0.42f`) and lake calving cliffs (`SiaCliffColumnEvaluator`), keeping notched vertical cracks in plateau walls.
+- Fixed `1×1` sunken pits around `Blocks.POWDER_SNOW` by treating powder snow as normal solid snow terrain in `ChunkColumnUtil.isSolidGlacierSubstrate`, `SiaSnowSurfaceGrid`, and `SiaSnowPostSmoother`, and added organic domain-warped `fbm2D` `POWDER_SNOW` drifts on snowy glacier surfaces (`SiaChunkPlacer.evalGlacierPowderSnowDepth`).
+- Fixed `8×8`-cell / `16×16`-chunk rectangular cutoffs skipping crevasse, rift, canyon, and wind-eroded pillar carving (`SiaColumnEvaluator`) by replacing discontinuous corner `bestLakeW` checks with smooth `lakeWeight`-blended floors (`computeSafeLakeFloor`) and surface-clearance envelopes (`computeLakeAndCalvingSurfaceEnv`).
+
+### Seamless Proglacial Lagoons & Non-Periodic Ice Floes
+- Replaced periodic sinusoidal drift/thaw grids with non-periodic domain-warped `WorldgenMath.fbm2D` across `IceFloeVoronoiSampler`, `IceFloePhase`, `IceFloeBlockPlacer`, `SiaProglacialEvaluator`, and `SiaBlockPalette`.
+- Broke axis-aligned Voronoi grid rotations in `IceFloeVoronoiSampler` (`~19°`, `~47°`, `~-38°`) with stronger multi-scale warping and cell-site jitter.
+- Updated `IceFloeFeature` / `IceFloePhase` to query `SiaGlacierField` per block (`lagoonMix`) and extended `lagoonBiome` (`COLD_OCEAN`) coverage in `SiaChunkPlacer` (`proglacialDist <= 154.0f`, `groundY <= waterLevel`), eliminating `4×4` biome quart staircases along lake-to-lagoon borders.
+- Added `SnowAndFreezeFeatureMixin` (`@WrapOperation` on `Biome.shouldFreeze` inside vanilla `SnowAndFreezeFeature`) and unified `SiaGlacierField.computeProglacialClearEdge` with `IceFloePhase` open-water cleanup so neighbor-chunk Voronoi biome bleeding cannot freeze `1–2`-block chunk-border strips in elevated proglacial lagoons (`COLD_OCEAN`/`OCEAN`/`LUKEWARM_OCEAN`) into phantom `ICE` / floe frames.
+
 ## 0.1.0
 
 ### Angular Ice Floes, Icebergs & Frozen Water Regimes

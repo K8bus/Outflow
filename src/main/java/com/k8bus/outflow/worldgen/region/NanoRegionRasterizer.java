@@ -91,7 +91,13 @@ final class NanoRegionRasterizer {
 							BasinGlacierSystem.evaluateColumn(glacierPlan, wx, wz, glacierSample);
 							if (glacierSample.hasIce) {
 								int colIdx = row | lx;
-								flags[colIdx] |= modeFlag;
+								short colFlags = glacierSample.isSheerFace
+										? (short) (modeFlag | NanoRegion.FLAG_ICE_WALL)
+										: modeFlag;
+								if (glacierSample.isCrevasse || glacierSample.isFluteRecess) {
+									colFlags |= NanoRegion.FLAG_CREVASSE;
+								}
+								flags[colIdx] |= colFlags;
 								short bY = (short) glacierSample.iceBottomY;
 								short tY = (short) glacierSample.iceTopY;
 								if (iceBottomY[colIdx] == 0 || bY < iceBottomY[colIdx]) {
@@ -208,7 +214,8 @@ final class NanoRegionRasterizer {
 				sia.evaluateColumn(wx, wz, siaSample);
 				if (siaSample.hasIce) {
 					int colIdx = row | lx;
-					flags[colIdx] |= siaSample.isSheerCliff
+					boolean isIceWall = siaSample.isSheerCliff || siaSample.isThrustCliff;
+					flags[colIdx] |= isIceWall
 							? (short) (NanoRegion.FLAG_GLACIER | NanoRegion.FLAG_ICE_WALL)
 							: NanoRegion.FLAG_GLACIER;
 					if (siaSample.isCrevasse) {

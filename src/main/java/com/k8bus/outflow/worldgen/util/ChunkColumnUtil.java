@@ -90,13 +90,15 @@ public final class ChunkColumnUtil {
 		}
 	}
 
-	/** Zwraca {@code true}, jeśli stan bloku reprezentuje stałe podłoże pod lodowcem (bez lodu, sypkiego śniegu, drewna). */
+	/** Zwraca {@code true}, jeśli stan bloku reprezentuje stałe podłoże pod lodowcem (bez lodu i drewna). */
 	public static boolean isSolidGlacierSubstrate(BlockState state) {
+		if (state.is(Blocks.POWDER_SNOW)) {
+			return true;
+		}
 		return state.isSolidRender()
 				&& !state.is(Blocks.ICE)
 				&& !state.is(Blocks.PACKED_ICE)
 				&& !state.is(Blocks.BLUE_ICE)
-				&& !state.is(Blocks.POWDER_SNOW)
 				&& !state.is(BlockTags.LOGS)
 				&& !state.is(BlockTags.LEAVES)
 				&& !state.is(BlockTags.PLANKS);

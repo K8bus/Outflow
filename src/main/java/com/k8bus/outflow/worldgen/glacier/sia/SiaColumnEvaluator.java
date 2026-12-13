@@ -232,103 +232,237 @@ final class SiaColumnEvaluator {
 			}
 		}
 
-		// Pionowa ściana (klif na klifie) z białego lodu na zderzeniu wyższego i niższego lodowca —
-		// geometria wzorowana na klifach cielenia nad jeziorami (łukowa sylwetka, pionowe żłobienia,
-		// wcinające się pęknięcia Woronoja i zaokrąglona śnieżna korona), lecz opadająca prosto w niższy lodowiec.
-		boolean isThrustCliff = false;
-		boolean isThrustPrecipice = false;
-		boolean isThrustFlute = false;
-		float thrustShoulderSnowFade = 1.0f;
-		float minSafeCrevY = Math.max(bedInterp + 2.5f,
-				bestLakeW != SiaGlacierConfig.UNSET_LAKE
-						? bestLakeW + (anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 2.5f)
-						: Float.NEGATIVE_INFINITY);
-		if (SiaGlacierConfig.ENABLE_GLACIER_COLLISIONS
-				&& field.collisionIntensity != null && field.collisionSide != null
-				&& calvingBlend < 0.40f && hRender >= 4.0f) {
-			float rawCollInt = (field.collisionIntensity[idx00] * w00 + field.collisionIntensity[idx10] * w10
-					+ field.collisionIntensity[idx01] * w01 + field.collisionIntensity[idx11] * w11) * 0.01f;
-			float collInt = rawCollInt
-					* (1.0f - (float) WorldgenMath.smoothstep(0.10, 0.38, calvingBlend))
-					* (float) WorldgenMath.smoothstep(4.0, 9.5, hRender);
-			if (collInt > 0.02f) {
-				float collSide = (field.collisionSide[idx00] * w00 + field.collisionSide[idx10] * w10
-						+ field.collisionSide[idx01] * w01 + field.collisionSide[idx11] * w11) * 0.01f;
-
-				double cArc = WorldgenMath.fastSin(wx * 0.040 + wz * 0.034 + ((worldSeed >>> 9) & 255)) * 0.058
-						+ WorldgenMath.fastCos(wx * 0.029 - wz * 0.044 + ((worldSeed >>> 19) & 255)) * 0.038;
-				double cFlute = WorldgenMath.fastSin(worldWaveA * 1.75 + ((worldSeed >>> 7) & 255)) * 0.026
-						+ WorldgenMath.fastCos(worldWaveB * 2.95 - ((worldSeed >>> 15) & 255)) * 0.015;
-				double cCrackRidge = WorldgenMath.sampleVoronoiRidge(wx * (1.0 / 26.0), wz * (1.0 / 26.0), worldSeed ^ 0x7C011D51AL);
-				double cCrackGateWave = WorldgenMath.fastSin(wx * 0.041 - wz * 0.035 + ((worldSeed >>> 23) & 255)) * 0.62
-						+ WorldgenMath.fastCos(wx * 0.027 + wz * 0.047 + ((worldSeed >>> 12) & 255)) * 0.38;
-				float cCrackGate = (float) WorldgenMath.smoothstep(-0.08, 0.42, cCrackGateWave);
-				float cCrackNotch = (cCrackRidge < 0.14 && cCrackGate > 0.05f)
-						? (float) ((1.0 - cCrackRidge / 0.14) * 0.052 * cCrackGate)
-						: 0.0f;
-				float cliffThreshold = (float) (cArc + cFlute) + cCrackNotch;
-				float distIntoCliff = collSide - cliffThreshold;
-
-				float rawWallH = WorldgenMath.clamp(6.0f + hRender * 0.28f, 6.5f, 12.5f)
-						* (float) WorldgenMath.smootherstep(0.14, 0.85, collInt);
-				if (rawWallH > 0.05f) {
-					float tipSoft = (float) WorldgenMath.smootherstep(5.5, 1.0, rawWallH);
-					float stepHalfW = 0.008f + tipSoft * 0.075f;
-					float cliffRise = (float) WorldgenMath.smootherstep(-stepHalfW, stepHalfW, distIntoCliff);
-					float backRamp = 1.0f - (float) WorldgenMath.smootherstep(0.14, 0.96, distIntoCliff);
-					float uplift = cliffRise * backRamp * rawWallH;
-
-					boolean isThrustCrack = false;
-					if (distIntoCliff >= 0.0f && rawWallH >= 3.5f) {
-						if (distIntoCliff < 0.112f) {
-							float edgeT = 1.0f - WorldgenMath.clamp(distIntoCliff / 0.112f, 0.0f, 1.0f);
-							float crownDrop = Math.min(1.8f, rawWallH * 0.16f) * edgeT * edgeT * (1.25f - 0.25f * edgeT);
-							double bevelWave = WorldgenMath.fastSin(wx * 0.08 + wz * 0.06 + ((worldSeed >>> 11) & 255)) * 0.20 * edgeT;
-							uplift = Math.max(0.0f, uplift - crownDrop + (float) bevelWave);
-						}
-						if (cCrackRidge < 0.16 && cCrackGate > 0.18f && distIntoCliff < 0.085f && rawWallH >= 4.5f) {
-							float crackCenter = (float) WorldgenMath.smoothstep(0.16, 0.02, cCrackRidge);
-							float depthFade = 1.0f - (float) WorldgenMath.smoothstep(0.020, 0.085, distIntoCliff);
-							float crackStrength = crackCenter * depthFade * cCrackGate;
-							if (crackStrength > 0.20f) {
-								float cut = crackStrength * Math.min(3.8f, rawWallH * 0.36f);
-								if (cut > 0.45f) {
-									uplift = Math.max(0.0f, uplift - cut);
-									isThrustCrack = cCrackRidge < 0.115 && depthFade * cCrackGate > 0.45f;
-								}
-							}
-						}
-					} else if (distIntoCliff < 0.0f && distIntoCliff > -0.14f && rawWallH >= 4.0f) {
-						float footT = (float) WorldgenMath.smootherstep(-0.14, -0.005, distIntoCliff);
-						double footWave = 0.72 + 0.28 * WorldgenMath.fastSin(wx * 0.13 - wz * 0.11 + ((worldSeed >>> 5) & 255));
-						uplift += (float) (footT * footWave) * Math.min(1.4f, rawWallH * 0.12f);
-					}
-
-					topYFloat += uplift;
-					isThrustCliff = rawWallH >= 3.0f && distIntoCliff >= -0.005f && distIntoCliff < 0.062f;
-					isThrustPrecipice = rawWallH >= 3.0f && ((distIntoCliff >= -0.005f && distIntoCliff < 0.028f) || isThrustCrack);
-					isThrustFlute = isThrustCliff && (cFlute > 0.010 || isThrustCrack);
-					if (rawWallH >= 3.0f && distIntoCliff >= 0.0f && distIntoCliff < 0.072f) {
-						thrustShoulderSnowFade = (float) WorldgenMath.smoothstep(0.026, 0.072, distIntoCliff);
-					}
-				}
-			}
-		}
-
 		// Wieloskalowe falowanie powierzchni lodowca (kopuły i niecki lodowe + poprzeczne fale ciśnieniowe ogiwów):
 		// wspólne i identyczne dla śniegu ORAZ nagiego lodu — obie warstwy wyginają się razem bez skoków wysokości!
 		float swellCrestSignal = 0.0f;
+		float appliedReliefOut = 0.0f;
 		if (hRender >= 2.4f) {
 			float swellMask = (float) WorldgenMath.smootherstep(2.4, 8.0, hRender)
 					* (1.0f - (float) WorldgenMath.smootherstep(0.35, 0.70, calvingBlend));
 			if (swellMask > 0.01f) {
 				float reliefOut = computeGlacialRelief(wx, wz, worldSeed, ogiveWave, strainVal, swellMask);
-				float minSafeReliefY = Math.max(bedInterp + 1.25f,
-						bestLakeW != SiaGlacierConfig.UNSET_LAKE
-								? bestLakeW + (anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 2.0f)
-								: Float.NEGATIVE_INFINITY);
+				float minSafeReliefY = computeSafeLakeFloor(
+						bedInterp, 1.25f, bestLakeW, lakeWeight,
+						anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 2.0f
+				);
+				float prevTop = topYFloat;
 				topYFloat = Math.max(minSafeReliefY, topYFloat + reliefOut);
+				appliedReliefOut = topYFloat - prevTop;
 				swellCrestSignal = computeSwellCrestSignal(wx, wz, worldSeed);
+			}
+		}
+
+		// Czoło wyższego lodowca B nasuwającego się na niższy lodowiec A — rzeźbione w stylu klifów cielenia nad wodą
+		// (zatoki i żebra seraków, ząbkowana korona, podcięcie przy styku z lodowcem A, pionowe szczeliny oraz przewieszki).
+		boolean isThrustCliff = false;
+		boolean isThrustPrecipice = false;
+		boolean isThrustFlute = false;
+		boolean isThrustCrack = false;
+		boolean isThrustOverhang = false;
+		int thrustOverhangBotY = Integer.MIN_VALUE;
+		int thrustRefBaseY = Integer.MIN_VALUE;
+		float thrustShoulderSnowFade = 1.0f;
+		float ostaniecSnowFactor = 1.0f;
+		float plateauTopMask = 0.0f;
+		float rawCollIntVal = 0.0f;
+		float rawCollSideVal = 0.0f;
+		int pillarWallIntensity = 0;
+		float minSafeCrevY = computeSafeLakeFloor(
+				bedInterp, 1.5f, bestLakeW, lakeWeight,
+				anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 2.5f
+		);
+		if (SiaGlacierConfig.ENABLE_GLACIER_COLLISIONS
+				&& field.collisionIntensity != null && field.collisionSide != null
+				&& calvingBlend < 0.40f && hRender >= 4.0f) {
+			float rawCollInt = (field.collisionIntensity[idx00] * w00 + field.collisionIntensity[idx10] * w10
+					+ field.collisionIntensity[idx01] * w01 + field.collisionIntensity[idx11] * w11) * 0.01f;
+			rawCollIntVal = rawCollInt;
+			rawCollSideVal = (field.collisionSide[idx00] * w00 + field.collisionSide[idx10] * w10
+					+ field.collisionSide[idx01] * w01 + field.collisionSide[idx11] * w11) * 0.01f;
+			float collInt = rawCollInt
+					* (1.0f - (float) WorldgenMath.smoothstep(0.10, 0.38, calvingBlend))
+					* (float) WorldgenMath.smoothstep(1.8, 3.2, hRender);
+			if (collInt > 0.02f) {
+				float cs00 = field.collisionSide[idx00];
+				float cs10 = field.collisionSide[idx10];
+				float cs01 = field.collisionSide[idx01];
+				float cs11 = field.collisionSide[idx11];
+				float collSide = (cs00 * w00 + cs10 * w10 + cs01 * w01 + cs11 * w11) * 0.01f;
+				float sideGradX = ((cs10 - cs00) * (1.0f - fz) + (cs11 - cs01) * fz);
+				float sideGradZ = ((cs01 - cs00) * (1.0f - fx) + (cs11 - cs10) * fx);
+				float sgLen = WorldgenMath.fastHypot(sideGradX, sideGradZ);
+				float windFacing = sgLen > 0.002f ? (float) ((sideGradX * field.windX + sideGradZ * field.windZ) / sgLen) : 0.0f;
+
+				double cMacro = WorldgenMath.fastSin(wx * 0.062 + wz * 0.052 + ((worldSeed >>> 9) & 255)) * 0.042
+						+ WorldgenMath.fastCos(wx * 0.044 - wz * 0.066 + ((worldSeed >>> 19) & 255)) * 0.028;
+				double cScA = WorldgenMath.fastSin(wx * 0.115 + wz * 0.095 + ((worldSeed >>> 8) & 255));
+				double cScB = WorldgenMath.fastCos(wx * 0.082 - wz * 0.125 + ((worldSeed >>> 16) & 255));
+				double cAbsScallop = Math.abs(cScA * 0.64 + cScB * 0.36);
+				double cFlute = WorldgenMath.fastSin(worldWaveA * 1.85 + ((worldSeed >>> 7) & 255)) * 0.038
+						+ WorldgenMath.fastCos(worldWaveB * 2.95 - ((worldSeed >>> 15) & 255)) * 0.022;
+				float cScallopShift = (float) ((cAbsScallop - 0.40) * 0.085 + cFlute * 0.70);
+				float thrustRibFactor = WorldgenMath.clamp((float) ((0.40 - cAbsScallop) * 2.2 - cFlute * 8.0), -1.0f, 1.0f);
+
+				double cCrackRidge = WorldgenMath.sampleVoronoiRidge(wx * (1.0 / 24.0), wz * (1.0 / 24.0), worldSeed ^ 0x7C011D51AL);
+				double cCrackGateWave = WorldgenMath.fastSin(wx * 0.041 - wz * 0.035 + ((worldSeed >>> 23) & 255)) * 0.62
+						+ WorldgenMath.fastCos(wx * 0.027 + wz * 0.047 + ((worldSeed >>> 12) & 255)) * 0.38;
+				float cCrackGate = (float) WorldgenMath.smoothstep(-0.18, 0.35, cCrackGateWave);
+				float cCrackWidthT = (float) WorldgenMath.smoothstep(0.22, 0.78,
+						WorldgenMath.fbm2D(wx * 0.024, wz * 0.024, worldSeed ^ 0x7C011D51L, 2));
+				float cCrackDepthT = (float) WorldgenMath.smoothstep(0.18, 0.82,
+						WorldgenMath.fbm2D(wx * 0.020, wz * 0.020, worldSeed ^ 0x39A17F4CL, 2));
+				double cCrackMaxRidge = 0.075 + 0.135 * (cCrackWidthT * cCrackWidthT);
+				float cCrackNotch = (cCrackRidge < cCrackMaxRidge && cCrackGate > 0.05f)
+						? (float) ((1.0 - cCrackRidge / cCrackMaxRidge) * (0.045 + 0.065 * cCrackDepthT) * cCrackGate)
+						: 0.0f;
+				float rawWallH = collInt * 17.5f;
+				float cornerSmooth = (float) WorldgenMath.smoothstep(2.6, 6.8, rawWallH);
+				float cliffThreshold = 0.085f + (float) cMacro * (0.45f + 0.55f * cornerSmooth)
+						+ (cScallopShift + cCrackNotch) * cornerSmooth;
+				float distIntoCliff = collSide - cliffThreshold;
+
+				float effectiveWallH = rawWallH * (float) WorldgenMath.smootherstep(1.8, 4.8, rawWallH);
+				if (effectiveWallH > 0.05f) {
+					float preThrustTopY = topYFloat;
+					int thrustBaseY = Math.max((int) Math.floor(bedInterp) + 2, Math.round(preThrustTopY));
+
+					float tipSoft = (float) WorldgenMath.smootherstep(3.2, 0.8, effectiveWallH);
+					float stepHalfW = 0.004f + tipSoft * 0.009f;
+					float cliffRise = (float) WorldgenMath.smootherstep(-stepHalfW, stepHalfW, distIntoCliff);
+					float uplift = cliffRise * effectiveWallH;
+
+					if (distIntoCliff >= 0.0f && effectiveWallH >= 3.2f) {
+						if (distIntoCliff < 0.085f) {
+							float rimSpan = 0.068f + Math.max(0.0f, windFacing) * 0.017f;
+							if (distIntoCliff < rimSpan) {
+								float edgeT = 1.0f - WorldgenMath.clamp(distIntoCliff / rimSpan, 0.0f, 1.0f);
+								float crownFade = cliffRise * (float) WorldgenMath.smoothstep(0.0, 0.018, distIntoCliff);
+								float windBevelExtra = Math.max(0.0f, windFacing) * 1.15f;
+								float crownDrop = (Math.min(1.0f, effectiveWallH * 0.10f) + windBevelExtra)
+										* edgeT * edgeT * (1.25f - 0.25f * edgeT) * crownFade;
+								double bevelWave = WorldgenMath.fastSin(wx * 0.08 + wz * 0.06 + ((worldSeed >>> 11) & 255)) * 0.16 * edgeT * crownFade;
+								uplift = Math.max(0.0f, uplift - crownDrop + (float) bevelWave);
+							}
+						}
+						// Ząbkowane zęby seraków na koronie czoła lodowca B
+						float seracEnv = (1.0f - (float) WorldgenMath.smoothstep(0.035, 0.095, distIntoCliff))
+								* cliffRise
+								* (float) WorldgenMath.smoothstep(4.5, 10.0, effectiveWallH);
+						if (seracEnv > 0.01f) {
+							double serA = WorldgenMath.fastSin(wx * 0.145 + wz * 0.118 + ((worldSeed >>> 12) & 255));
+							double serB = WorldgenMath.fastCos(wx * 0.095 - wz * 0.165 + ((worldSeed >>> 20) & 255));
+							float seracDelta = (float) (serA * 0.62 + serB * 0.38) * 1.85f * seracEnv;
+							uplift = Math.max(0.0f, uplift + seracDelta);
+						}
+						if (cCrackRidge < cCrackMaxRidge && cCrackGate > 0.14f && distIntoCliff < 0.095f && effectiveWallH >= 3.8f) {
+							float crackCenter = (float) WorldgenMath.smoothstep(cCrackMaxRidge, 0.015, cCrackRidge);
+							float depthFade = 1.0f - (float) WorldgenMath.smoothstep(0.020, 0.095, distIntoCliff);
+							float crackStrength = crackCenter * depthFade * cCrackGate;
+							if (crackStrength > 0.16f) {
+								float targetFrac = 0.22f + 0.64f * (float) Math.sqrt(cCrackDepthT);
+								float cut = crackStrength * Math.min(effectiveWallH * 0.90f, Math.max(2.4f, effectiveWallH * targetFrac));
+								if (cut > 0.45f) {
+									uplift = Math.max(0.0f, uplift - cut);
+									isThrustCrack = cut >= 0.55f || (cCrackRidge < cCrackMaxRidge * 0.72 && depthFade * cCrackGate > 0.38f);
+								}
+							}
+						}
+					}
+					if (distIntoCliff < stepHalfW && distIntoCliff > -0.055f && effectiveWallH >= 3.0f) {
+						float footT = (float) WorldgenMath.smootherstep(-0.055, -0.004, distIntoCliff) * (1.0f - cliffRise);
+						double footWave = 0.68 + 0.32 * WorldgenMath.fastSin(wx * 0.13 - wz * 0.11 + ((worldSeed >>> 5) & 255));
+						uplift += (float) (footT * footWave) * Math.min(0.65f, effectiveWallH * 0.06f);
+					}
+
+					if (distIntoCliff >= -0.005f) {
+						plateauTopMask = cliffRise
+								* (float) WorldgenMath.smoothstep(0.06, 0.16, distIntoCliff)
+								* (float) WorldgenMath.smoothstep(2.4, 4.8, effectiveWallH);
+						topYFloat += uplift - 0.88f * plateauTopMask * appliedReliefOut;
+						isThrustCliff = effectiveWallH >= 1.6f && (distIntoCliff < 0.105f || cliffRise < 0.992f);
+						isThrustPrecipice = effectiveWallH >= 2.0f && (distIntoCliff < 0.068f || cliffRise < 0.985f || isThrustCrack);
+						isThrustFlute = isThrustCliff && (thrustRibFactor < -0.15f || cFlute > 0.010 || isThrustCrack);
+						float shoulderSpan = 0.110f + Math.max(0.0f, windFacing) * 0.045f;
+						if (effectiveWallH >= 1.6f && (distIntoCliff < shoulderSpan || cliffRise < 0.985f)) {
+							thrustShoulderSnowFade = cliffRise < 0.96f
+									? 0.0f
+									: (float) WorldgenMath.smoothstep(0.055, shoulderSpan, distIntoCliff);
+						}
+						if (isThrustCliff && effectiveWallH >= 3.2f) {
+							SiaCliffProfile3D.populateThrustCliffParams(
+									wx, wz, distIntoCliff, effectiveWallH, cFlute, thrustRibFactor, isThrustCrack, worldSeed, out
+							);
+							thrustRefBaseY = thrustBaseY;
+						}
+					} else if (effectiveWallH >= 6.0f && distIntoCliff * (4.0f * SiaGlacierConfig.CELL_SIZE) >= -2.15f) {
+						SiaCliffProfile3D.populateThrustCliffParams(
+								wx, wz, distIntoCliff, effectiveWallH, cFlute, thrustRibFactor, false, worldSeed, out
+						);
+						float overhangTopF = preThrustTopY + effectiveWallH * 0.90f - Math.max(0.0f, -out.cliffFrontSigned) * 0.22f;
+						int overhangIceTop = (int) Math.floor(overhangTopF);
+						int ohBotY = SiaCliffProfile3D.findForwardOverhangBottomY(
+								wx, wz, thrustBaseY, overhangIceTop, out, worldSeed
+						);
+						if (ohBotY != Integer.MIN_VALUE) {
+							isThrustOverhang = true;
+							isThrustCliff = true;
+							isThrustPrecipice = true;
+							thrustOverhangBotY = ohBotY;
+							thrustRefBaseY = thrustBaseY;
+							topYFloat = overhangTopF;
+						} else {
+							out.cliffFrontSigned = 0.0f;
+							out.cliffWallFade = 0.0f;
+							out.cliffUndercutDepth = 0.0f;
+							out.cliffOverhangReach = 0.0f;
+							topYFloat += uplift;
+						}
+					} else {
+						topYFloat += uplift;
+						// Wywiana niecka od strony nawietrznej oraz zaspa zawietrzna u podnóża płaskowyżu/ostańca
+						if (distIntoCliff > -0.36f && effectiveWallH >= 3.2f) {
+							float ring = (float) (WorldgenMath.smoothstep(-0.36, -0.12, distIntoCliff)
+									* WorldgenMath.smoothstep(0.0, -0.10, distIntoCliff));
+							if (windFacing > 0.08f) {
+								float scour = 0.90f * windFacing * ring;
+								topYFloat = Math.max(bedInterp + 1.5f, topYFloat - scour);
+								ostaniecSnowFactor = Math.min(ostaniecSnowFactor, 1.0f - 0.78f * windFacing * ring);
+							} else if (windFacing < -0.08f) {
+								topYFloat += 0.85f * (-windFacing) * ring;
+							}
+						}
+					}
+				}
+			}
+		}
+
+		// Rzadkie, wywiane przez wiatr ostańce z niebieskiego lodu (asymetryczne profile, żłobienia + niecka/ogon)
+		float nearClusterSignal = rawCollIntVal;
+		float surfaceLakeCalvEnv = computeLakeAndCalvingSurfaceEnv(topYFloat, bestLakeW, lakeWeight, calvingBlend);
+		if (SiaGlacierConfig.ENABLE_GLACIER_COLLISIONS && nearClusterSignal > 0.02f && surfaceLakeCalvEnv > 0.02f
+				&& hRender >= 3.8f && rockD >= 6.0f
+				&& !isThrustCliff && !isThrustOverhang && plateauTopMask < 0.04f) {
+			float floorSlope = WorldgenMath.fastHypot(surfGradX, surfGradZ);
+			if (floorSlope < 0.44f) {
+				float clusterMask = (float) WorldgenMath.smoothstep(0.02, 0.12, nearClusterSignal) * surfaceLakeCalvEnv;
+				out.crevasseCutScratch = 0.0f;
+				out.crevasseLipFadeScratch = 1.0f;
+				float pillarLift = sampleWindErodedPillarField(wx, wz, worldSeed, (float) field.windX, (float) field.windZ, out) * clusterMask;
+				if (pillarLift >= 1.5f) {
+					thrustRefBaseY = Math.max((int) Math.floor(bedInterp) + 2, Math.round(topYFloat));
+					topYFloat += pillarLift;
+					isThrustCliff = true;
+					isThrustPrecipice = true;
+					pillarWallIntensity = Math.min(100, Math.round(pillarLift * 8.5f));
+				} else if (Math.abs(out.crevasseCutScratch) > 0.01f || out.crevasseLipFadeScratch < 0.99f) {
+					float scourDelta = out.crevasseCutScratch * clusterMask;
+					if (scourDelta < 0.0f) {
+						topYFloat = Math.max(bedInterp + 1.5f, topYFloat + scourDelta);
+					} else if (scourDelta > 0.0f) {
+						topYFloat += scourDelta;
+					}
+					ostaniecSnowFactor = Math.min(ostaniecSnowFactor, 1.0f - (1.0f - out.crevasseLipFadeScratch) * clusterMask);
+				}
 			}
 		}
 
@@ -343,103 +477,118 @@ final class SiaColumnEvaluator {
 					distBackBroad, Math.max(0.0f, hRender - 1.5f), wx, wz, worldSeed
 			);
 			if (broadCrownDrop > 0.005f) {
-				float safeCrownFloor = Math.max(bedInterp + 1.5f,
-						bestLakeW != SiaGlacierConfig.UNSET_LAKE
-								? bestLakeW + (anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 4.0f)
-								: Float.NEGATIVE_INFINITY);
+				float safeCrownFloor = computeSafeLakeFloor(
+						bedInterp, 1.5f, bestLakeW, lakeWeight,
+						anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 4.0f
+				);
 				topYFloat = Math.max(safeCrownFloor, topYFloat - broadCrownDrop);
 			}
 		}
 
-		// Pęknięcia i szczeliny wcinające się w głąb lodowca z normowaniem odległości w blokach świata (SDF),
-		// gwarantującym ciągłą szerokość >= 2 bloków pod każdym kątem (zero 1x1 dziur i pasów poziomicowych).
-		boolean isCrevasse = false;
+		// Pęknięcia i szczeliny poza klifami nad jeziorem oraz poza mocnymi stokami (ściany płaskowyżów zostają nacinane)
+		boolean isCrevasse = isThrustCrack;
 		float crevasseLipFade = 1.0f;
-		if (hRender >= 8.0f && !isThrustCliff && topYFloat > minSafeCrevY + 1.0f) {
-			float maxSafeCut = Math.min(4.6f, topYFloat - minSafeCrevY);
-			float thickScale = (float) WorldgenMath.smoothstep(8.0, 17.0, hRender);
-
-			// 1. Pęknięcia napięciowe równoległe za ścianą cielenia (do 2 ciągłych pęknięć w odległości ~10,5 i ~22,5 bloku)
+		float appliedCrackCut = 0.0f;
+		float surfSlopeMag = WorldgenMath.fastHypot(surfGradX, surfGradZ);
+		if (hRender >= 2.8f && surfSlopeMag < 0.42f && topYFloat > minSafeCrevY + 0.35f) {
+			float preCrevTopY = topYFloat;
+			float maxSafeCut = Math.max(0.0f, topYFloat - minSafeCrevY);
+			float thickScale = (float) WorldgenMath.smoothstep(2.8, 10.5, hRender);
+			boolean hitCliffWall = false;
+			int gorgeWallBaseY = Math.round(minSafeCrevY);
 			float crackCut = 0.0f;
-			if (calvingBlend >= 0.25f) {
+
+			// 1. Pęknięcia napięciowe równoległe za ścianą cielenia — zróżnicowana szerokość, głębokość i wysokość dna
+			if (calvingBlend >= 0.15f) {
 				float distBack = SiaBicubicSampler.sampleCliffBackDist(
 						field, idx00, idx10, idx01, idx11, w00, w10, w01, w11, 0.45f
 				);
-				if (distBack > 4.0f && distBack < 30.0f) {
-					double backWarp = WorldgenMath.fastSin(wx * 0.045 + wz * 0.039 + ((worldSeed >>> 7) & 255)) * 1.8
-							+ WorldgenMath.fastCos(wx * 0.031 - wz * 0.048 + ((worldSeed >>> 17) & 255)) * 1.1;
+				if (distBack > 2.2f && distBack < 44.0f) {
+					double backWarp = WorldgenMath.fastSin(wx * 0.045 + wz * 0.039 + ((worldSeed >>> 7) & 255)) * 2.1
+							+ WorldgenMath.fastCos(wx * 0.031 - wz * 0.048 + ((worldSeed >>> 17) & 255)) * 1.3
+							+ (WorldgenMath.fbm2D(wx * 0.08, wz * 0.08, worldSeed ^ 0x62A9D143L, 2) - 0.5) * 2.4;
 					float uBack = distBack + (float) backWarp;
-					float d1 = Math.abs(uBack - 10.5f);
+					float d1 = Math.abs(uBack - 10.0f);
 					float d2 = Math.abs(uBack - 22.5f);
-					float bDist = Math.min(d1, d2);
-					int slotId = d1 <= d2 ? 1 : 2;
-					if (bDist < 2.75f) {
-						long bHash = WorldgenMath.mix64(worldSeed ^ (slotId * 0x517CC1B727220A95L));
-						double bAlong1 = WorldgenMath.fastSin(wx * 0.048 + wz * 0.042 + (bHash & 1023L) * 0.01);
-						double bAlong2 = WorldgenMath.fastCos(wx * 0.029 - wz * 0.053 + ((bHash >>> 12) & 1023L) * 0.01);
-						float bLenEnv = (float) WorldgenMath.smoothstep(0.18, 0.65, bAlong1 * 0.62 + bAlong2 * 0.38);
-						float bCalvEnv = (float) WorldgenMath.smoothstep(0.25, 0.60, calvingBlend);
-						float bStrength = bLenEnv * bCalvEnv * (0.65f + 0.35f * thickScale);
-						if (bStrength > 0.30f) {
-							float bRamp = (float) WorldgenMath.smootherstep(0.30, 0.56, bStrength);
-							float lipT = (float) WorldgenMath.smoothstep(2.75, 1.15, bDist);
-							float coreT = (float) WorldgenMath.smoothstep(1.30, 0.55, bDist);
-							float cut = (lipT * 1.0f + coreT * 3.4f) * bStrength * bRamp;
-							crackCut = Math.max(crackCut, cut);
-							crevasseLipFade = Math.min(crevasseLipFade, 1.0f - lipT * 0.28f * bStrength * bRamp);
-							if (bStrength >= 0.48f && bDist <= 1.15f) {
+					float d3 = Math.abs(uBack - 35.5f);
+					float bDist = Math.min(d1, Math.min(d2, d3));
+					int slotId = d1 <= d2 && d1 <= d3 ? 1 : (d2 <= d3 ? 2 : 3);
+					long bHash = WorldgenMath.mix64(worldSeed ^ (slotId * 0x517CC1B727220A95L));
+					float wNoise = (float) WorldgenMath.fbm2D(wx * 0.024, wz * 0.024, bHash ^ 0x1B873593L, 2);
+					float dNoise = (float) WorldgenMath.fbm2D(wx * 0.020, wz * 0.020, bHash ^ 0x85EBCA6BL, 2);
+					float eNoise = (float) WorldgenMath.fbm2D(wx * 0.017, wz * 0.017, bHash ^ 0xC2B2AE35L, 2);
+					float widthT = (float) WorldgenMath.smoothstep(0.24, 0.76, wNoise);
+					float depthT = (float) Math.sqrt(WorldgenMath.smoothstep(0.20, 0.80, dNoise));
+					float elevT = (float) WorldgenMath.smoothstep(0.22, 0.78, eNoise);
+					float halfW = 1.40f + 2.60f * (widthT * widthT);
+					if (bDist < halfW) {
+						double bAlong1 = WorldgenMath.fastSin(wx * 0.042 + wz * 0.038 + (bHash & 1023L) * 0.01);
+						double bAlong2 = WorldgenMath.fastCos(wx * 0.025 - wz * 0.049 + ((bHash >>> 12) & 1023L) * 0.01);
+						float bLenEnv = (float) WorldgenMath.smoothstep(0.08, 0.56, bAlong1 * 0.62 + bAlong2 * 0.38);
+						float bCalvEnv = (float) WorldgenMath.smoothstep(0.15, 0.52, calvingBlend);
+						float bSlopeEnv = 1.0f - (float) WorldgenMath.smoothstep(0.24, 0.42, surfSlopeMag);
+						float bStrength = bLenEnv * bCalvEnv * bSlopeEnv * (0.65f + 0.35f * thickScale);
+						if (bStrength > 0.20f) {
+							float bRamp = (float) WorldgenMath.smootherstep(0.20, 0.45, bStrength);
+							float u = bDist / halfW;
+							float vProfile = steepFracturedProfile(u, wx, wz, bHash);
+							float shallowTarget = Math.min(maxSafeCut, 2.6f + hRender * 0.22f);
+							float deepTarget = maxSafeCut * (0.65f + 0.35f * elevT);
+							float targetDepth = shallowTarget + (deepTarget - shallowTarget) * depthT;
+							float cut = vProfile * targetDepth * bStrength * bRamp;
+							if (cut > crackCut) {
+								crackCut = cut;
+								gorgeWallBaseY = Math.round(preCrevTopY - targetDepth);
+							}
+							float lipFade = 1.0f - (float) WorldgenMath.smoothstep(halfW, halfW * 0.72f, bDist) * 0.85f * bStrength * bRamp;
+							crevasseLipFade = Math.min(crevasseLipFade, lipFade);
+							if (cut >= 0.55f) {
 								isCrevasse = true;
+								hitCliffWall = cut >= 1.25f;
 							}
 						}
 					}
 				}
 			}
 
-			// 2. Skupiska poprzecznych szczelin w strefach realnych naprężeń i załamań spadku (z normowaniem szerokości w blokach)
-			if (strainVal >= 0.28f) {
-				float slopeMag = WorldgenMath.fastHypot(surfGradX, surfGradZ);
-				if (slopeMag >= 0.18f) {
-					double a1 = wx * 0.028 + wz * 0.021 + ((worldSeed >>> 10) & 255);
-					double a2 = wx * 0.019 - wz * 0.031 + ((worldSeed >>> 18) & 255);
-					double dwDx = WorldgenMath.fastCos(a1) * (1.15 * 0.028) - WorldgenMath.fastSin(a2) * (0.75 * 0.019);
-					double dwDz = WorldgenMath.fastCos(a1) * (1.15 * 0.021) + WorldgenMath.fastSin(a2) * (0.75 * 0.031);
-					double phi = topYFloat * 0.22 + warp * 0.55 + ((worldSeed >>> 12) & 255);
-					double dPhiDx = surfGradX * 0.22 + dwDx * 0.55;
-					double dPhiDz = surfGradZ * 0.22 + dwDz * 0.55;
-					double gradMag = WorldgenMath.fastHypot(dPhiDx, dPhiDz);
-					if (gradMag >= 0.045) {
-						double halfSpacing = (Math.PI * 0.5) / gradMag;
-						if (halfSpacing >= 5.0) {
-							long crevId = Math.round(phi / Math.PI);
-							double phaseDist = Math.abs(phi - crevId * Math.PI);
-							float distBlocks = (float) (phaseDist / gradMag);
-							if (distBlocks < 2.75f) {
-								long cHash = WorldgenMath.mix64(worldSeed ^ (crevId * 0x9E3779B97F4A7C15L));
-								double cAlong1 = WorldgenMath.fastSin(wx * 0.045 - wz * 0.039 + (cHash & 1023L) * 0.01);
-								double cAlong2 = WorldgenMath.fastCos(wx * 0.027 + wz * 0.051 + ((cHash >>> 12) & 1023L) * 0.01);
-								float lenEnv = (float) WorldgenMath.smoothstep(0.24, 0.72, cAlong1 * 0.62 + cAlong2 * 0.38);
-								float strainEnv = (float) WorldgenMath.smoothstep(0.28, 0.58, strainVal);
-								float slopeEnv = (float) WorldgenMath.smoothstep(0.18, 0.30, slopeMag);
-								float spacingEnv = (float) WorldgenMath.smoothstep(5.0, 8.5, halfSpacing);
-								float strength = lenEnv * strainEnv * slopeEnv * spacingEnv * thickScale;
-								if (strength > 0.04f) {
-									float lipT = (float) WorldgenMath.smoothstep(2.75, 1.10, distBlocks);
-									float coreT = (float) WorldgenMath.smoothstep(1.25, 0.55, distBlocks);
-									float cut = (lipT * 1.0f + coreT * 3.4f) * strength;
-									crackCut = Math.max(crackCut, cut);
-									crevasseLipFade = Math.min(crevasseLipFade, 1.0f - lipT * 0.28f * strength);
-									if (strength >= 0.52f && distBlocks <= 1.10f) {
-										isCrevasse = true;
-									}
-								}
-							}
-						}
-					}
+			// 2–4. Szczeliny napięciowe, rysy Voronoi oraz kaniony lodowcowe — wygaszane płynnie wyłącznie na klifach i cienkim lodzie nad wodą
+			float crevSurfaceEnv = computeLakeAndCalvingSurfaceEnv(preCrevTopY, bestLakeW, lakeWeight, calvingBlend);
+			if (crevSurfaceEnv > 0.02f) {
+				out.crevasseCutScratch = crackCut;
+				out.crevasseLipFadeScratch = crevasseLipFade;
+				out.crevasseHitWallScratch = hitCliffWall;
+				out.crevasseWallBaseYScratch = gorgeWallBaseY;
+				if (evalSharedCrevassesRiftsAndCanyons(
+						wx, wz, worldSeed, preCrevTopY, hRender, rockD, strainVal,
+						surfGradX, surfGradZ, true, warp, minSafeCrevY, thickScale, crevSurfaceEnv, out
+				)) {
+					isCrevasse = true;
 				}
+				crackCut = out.crevasseCutScratch;
+				crevasseLipFade = out.crevasseLipFadeScratch;
+				hitCliffWall = out.crevasseHitWallScratch;
+				gorgeWallBaseY = out.crevasseWallBaseYScratch;
 			}
 
 			if (crackCut > 0.01f) {
-				topYFloat -= Math.min(maxSafeCut, crackCut);
+				float actualCut = Math.min(maxSafeCut, crackCut);
+				appliedCrackCut = actualCut;
+				topYFloat -= actualCut;
+				if (isThrustOverhang && actualCut >= 1.20f) {
+					isThrustOverhang = false;
+					thrustOverhangBotY = Integer.MIN_VALUE;
+				}
+				if (hitCliffWall && actualCut >= 1.35f) {
+					isThrustCliff = true;
+					isThrustPrecipice = true;
+					out.cliffWallFade = 0.0f;
+					out.cliffFrontSigned = 0.0f;
+					thrustRefBaseY = Math.min(
+							thrustRefBaseY == Integer.MIN_VALUE ? Integer.MAX_VALUE : thrustRefBaseY,
+							gorgeWallBaseY
+					);
+					pillarWallIntensity = Math.max(pillarWallIntensity, Math.min(100, Math.round(actualCut * 8.0f)));
+				}
 			}
 		}
 
@@ -448,11 +597,14 @@ final class SiaColumnEvaluator {
 				+ ogiveWave * 0.10f
 				- swellCrestSignal * 0.14f
 				- strainVal * 0.14f
+				+ plateauTopMask * 0.38f
 				+ computeSnowPatch(wx, wz, worldSeed);
 		float snowCover = (isCrevasse || isThrustPrecipice) ? 0.0f
-				: (float) WorldgenMath.smoothstep(-0.22, 0.16, snowSignal) * crevasseLipFade * thrustShoulderSnowFade * snoutSnowFade;
-		boolean hasSnowLayer = !isCrevasse && !isThrustPrecipice && snowCover >= SiaGlacierConfig.SNOW_LAYER_MIN_COVER;
+				: (float) WorldgenMath.smoothstep(-0.22, 0.16, snowSignal)
+						* crevasseLipFade * thrustShoulderSnowFade * snoutSnowFade * ostaniecSnowFactor;
 		boolean hasSurfaceSnow = !isCrevasse && !isThrustPrecipice && snowCover >= SiaGlacierConfig.SNOW_LAYER_FULL_COVER;
+		boolean hasSnowLayer = !isCrevasse && !isThrustPrecipice && (!isThrustCliff || hasSurfaceSnow)
+				&& snowCover >= SiaGlacierConfig.SNOW_LAYER_MIN_COVER;
 		out.snowCover = snowCover;
 		out.hasSnowLayer = hasSnowLayer;
 		out.hasSnowSurface = hasSurfaceSnow;
@@ -469,7 +621,8 @@ final class SiaColumnEvaluator {
 					* (float) WorldgenMath.smootherstep(0.45, 0.96, snowCover)
 					* crevasseLipFade
 					* (float) WorldgenMath.smootherstep(2.4, 6.5, hRender)
-					* (1.0f - (float) WorldgenMath.smoothstep(0.25, 0.55, calvingBlend));
+					* (1.0f - (float) WorldgenMath.smoothstep(0.25, 0.55, calvingBlend))
+					* (1.0f - 0.86f * plateauTopMask);
 			if (driftAmp > 0.01f) {
 				double alongW = wx * field.windX + wz * field.windZ;
 				double acrossW = -wx * field.windZ + wz * field.windX;
@@ -495,10 +648,10 @@ final class SiaColumnEvaluator {
 
 				float wallShelter = (float) (WorldgenMath.smoothstep(4.0, 12.0, rockD) * (1.0 - WorldgenMath.smoothstep(20.0, 40.0, rockD)));
 				float driftDelta = (bigDrift * (1.80f + wallShelter * 0.95f) - scourTrough * 1.25f + fineSastrugi) * driftAmp;
-				float minSafeDriftY = Math.max(bedInterp + 1.25f,
-						bestLakeW != SiaGlacierConfig.UNSET_LAKE
-								? bestLakeW + (anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 2.0f)
-								: Float.NEGATIVE_INFINITY);
+				float minSafeDriftY = computeSafeLakeFloor(
+						bedInterp, 1.25f, bestLakeW, lakeWeight,
+						anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 2.0f
+				);
 				topYFloat = Math.max(minSafeDriftY, topYFloat + driftDelta);
 			}
 		}
@@ -506,13 +659,15 @@ final class SiaColumnEvaluator {
 		// Subtelny organiczny mikro-relief ablacyjny na nagim lodzie (dodany NA wspólne falowanie glacialRelief,
 		// dzięki czemu nagi lód wygina się płynnie razem ze śniegiem bez skoków i schodów na granicy)
 		float bareWeight = 1.0f - (float) WorldgenMath.smootherstep(0.05, 0.45, snowCover);
-		if (bareWeight > 0.01f && !isCrevasse && !isThrustCliff && hRender >= 2.5f) {
+		float crackRimSuppression = 1.0f - (float) WorldgenMath.smoothstep(0.15, 0.95, appliedCrackCut);
+		if (bareWeight > 0.01f && !isCrevasse && !isThrustCliff && crackRimSuppression > 0.01f && hRender >= 2.5f) {
 			float hummock = computeBareIceHummock(wx, wz, worldSeed);
-			float reliefAmp = bareWeight * (float) WorldgenMath.smootherstep(2.5, 6.5, hRender);
-			float minSafeBareY = Math.max(bedInterp + 1.25f,
-					bestLakeW != SiaGlacierConfig.UNSET_LAKE
-							? bestLakeW + (anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 2.0f)
-							: Float.NEGATIVE_INFINITY);
+			float reliefAmp = bareWeight * crackRimSuppression
+					* (float) WorldgenMath.smootherstep(2.5, 6.5, hRender) * (1.0f - 0.85f * plateauTopMask);
+			float minSafeBareY = computeSafeLakeFloor(
+					bedInterp, 1.25f, bestLakeW, lakeWeight,
+					anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 2.0f
+			);
 			topYFloat = Math.max(minSafeBareY, topYFloat + hummock * reliefAmp);
 			iceSurfaceBaseY = Math.max(minSafeBareY, iceSurfaceBaseY + hummock * reliefAmp);
 		}
@@ -523,10 +678,10 @@ final class SiaColumnEvaluator {
 		if (hasSnowLayer) {
 			// Warstwa śniegu leży zawsze >= poziomu nagiego lodu (Math.floor(topYFloat)); w etapie post-processingu
 			// może delikatnie wejść na 2-3 bloki nagiego lodu i zejść płynnie warstwami 1..7 do jego wysokości
-			float minSafeSnowY = Math.max(bedInterp + 1.0f,
-					bestLakeW != SiaGlacierConfig.UNSET_LAKE
-							? bestLakeW + (anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 2.0f)
-							: Float.NEGATIVE_INFINITY);
+			float minSafeSnowY = computeSafeLakeFloor(
+					bedInterp, 1.0f, bestLakeW, lakeWeight,
+					anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 2.0f
+			);
 			topYFloat = Math.max(minSafeSnowY, topYFloat);
 			int totalEighths = Math.round(topYFloat * 8.0f);
 			topY = Math.floorDiv(totalEighths, 8);
@@ -547,7 +702,9 @@ final class SiaColumnEvaluator {
 		}
 
 		int iceBottomY = (int) Math.floor(bedInterp) - 1;
-		if (isOverLake && bestLakeW != SiaGlacierConfig.UNSET_LAKE) {
+		if (isThrustOverhang) {
+			iceBottomY = thrustOverhangBotY;
+		} else if (isOverLake && bestLakeW != SiaGlacierConfig.UNSET_LAKE) {
 			float cliffThresh = SiaCliffColumnEvaluator.computeCliffThreshold(wx, wz, anyImpounded, worldSeed);
 			float distBack = SiaBicubicSampler.sampleCliffBackDist(
 					field, idx00, idx10, idx01, idx11, w00, w10, w01, w11, cliffThresh
@@ -560,9 +717,11 @@ final class SiaColumnEvaluator {
 
 		out.hasIce = true;
 		out.isSheerCliff = false;
+		out.isCliffOverhang = isThrustOverhang;
 		out.isThrustCliff = isThrustCliff;
 		out.isFluteRecess = isThrustFlute;
 		out.isCrevasse = isCrevasse;
+		out.cliffRefBaseY = thrustRefBaseY;
 		out.isBergschrund = false;
 		out.isIcefall = false;
 		out.isMeltChannel = false;
@@ -575,7 +734,321 @@ final class SiaColumnEvaluator {
 		out.iceCoreTopY = iceCoreTopY;
 		out.iceBottomY = iceBottomY;
 		out.snowCapLayers = snowLayers;
-		out.wallIntensity = (byte) Math.min(95, Math.max(8, Math.round(hRender * 3.0f)));
+		out.wallIntensity = (byte) Math.min(100, Math.max(8, Math.max(Math.round(hRender * 3.0f), pillarWallIntensity)));
+	}
+
+	/**
+	 * Wyznacza deterministycznie 1–3 wywiane przez wiatr ostańce z niebieskiego i zbitego lodu przy klastrach
+	 * płaskowyżów (aerodynamiczny obrys wzdłuż wektora wiatru, pochylona wywiana korona, żłobienia boczne
+	 * oraz wywiana niecka od strony nawietrznej i zawietrzny ogon nawiewowy).
+	 */
+	private static float sampleWindErodedPillarField(
+			int wx,
+			int wz,
+			long worldSeed,
+			float windX,
+			float windZ,
+			SiaColumnSample out
+	) {
+		final int GROUP_STEP = 128;
+		int gx = Math.floorDiv(wx, GROUP_STEP);
+		int gz = Math.floorDiv(wz, GROUP_STEP);
+		long gh = WorldgenMath.mix64(worldSeed ^ (gx * 0x9E3779B97F4A7C15L) ^ (gz * 0xBF58476D1CE4E5B9L) ^ 0x1C39177A5L);
+		int count = 1 + (int) (Math.abs(gh >>> 8) % 3L); // 1..3 ostańce przy klastrach
+		float bestLift = 0.0f;
+		float bestScourDelta = 0.0f;
+		float minSnowFactor = 1.0f;
+
+		for (int i = 0; i < count; i++) {
+			long ph = WorldgenMath.mix64(gh ^ (i * 0x94D049BB133111EBL));
+			float cx = gx * GROUP_STEP + 14.0f + (((ph >>> 12) & 255L) / 255.0f) * (GROUP_STEP - 28.0f);
+			float cz = gz * GROUP_STEP + 14.0f + (((ph >>> 20) & 255L) / 255.0f) * (GROUP_STEP - 28.0f);
+			float r = 1.35f + (((ph >>> 28) & 255L) / 255.0f) * 2.15f;
+			float rx = wx - cx;
+			float rz = wz - cz;
+			float rawDist = WorldgenMath.fastHypot(rx, rz);
+			if (rawDist > r * 3.8f) {
+				continue;
+			}
+
+			float along = rx * windX + rz * windZ;
+			float across = -rx * windZ + rz * windX;
+			float alongScale = along >= 0.0f ? 1.48f : 0.84f;
+			float eX = along / alongScale;
+			float eZ = across / 0.88f;
+			float eDist = WorldgenMath.fastHypot(eX, eZ);
+
+			double phi = Math.atan2(eZ, eX);
+			float p1 = (((ph >>> 36) & 255L) / 255.0f) * (float) (Math.PI * 2.0);
+			float p2 = (((ph >>> 44) & 255L) / 255.0f) * (float) (Math.PI * 2.0);
+			float angJag = 1.0f
+					+ 0.17f * (float) WorldgenMath.fastSin(3.0 * phi + p1)
+					+ 0.13f * (float) WorldgenMath.fastCos(5.0 * phi + p2)
+					+ 0.10f * ((float) WorldgenMath.fbm2D(wx * 0.22, wz * 0.22, ph, 2) - 0.5f);
+			float effR = Math.max(0.70f, r * angJag);
+			float dRatio = eDist / effR;
+
+			if (dRatio < 1.0f) {
+				float pillarH = 5.5f + (((ph >>> 52) & 255L) / 255.0f) * 9.5f;
+				float rise = (float) WorldgenMath.smootherstep(1.0, 0.78, dRatio);
+				float windBias = WorldgenMath.clamp(along / Math.max(0.8f, r * 1.25f), -1.0f, 1.0f);
+				float windCrownSlope = 0.62f + 0.38f * (0.5f + 0.5f * windBias);
+				float windGroove = (float) WorldgenMath.fastSin(across * 1.55 + along * 0.30 + p1) * 0.95f
+						* (float) WorldgenMath.smoothstep(0.86, 0.32, dRatio);
+				float crownJag = ((float) WorldgenMath.fbm2D(wx * 0.30, wz * 0.30, ph ^ 0x55AA55L, 2) - 0.42f) * 2.6f
+						* (float) WorldgenMath.smoothstep(0.82, 0.28, dRatio);
+				float lift = Math.max(0.0f, pillarH * rise * windCrownSlope + (windGroove + crownJag) * rise);
+				if (lift > bestLift) {
+					bestLift = lift;
+				}
+			} else if (dRatio < 3.4f) {
+				if (dRatio < 2.25f && along < r * 0.45f) {
+					float moatRing = (float) (WorldgenMath.smoothstep(1.0, 1.25, dRatio)
+							* WorldgenMath.smoothstep(2.25, 1.25, dRatio));
+					float windwardMask = (float) WorldgenMath.smoothstep(0.45 * r, -0.35 * r, along);
+					float moat = -1.35f * moatRing * windwardMask;
+					if (moat < bestScourDelta) {
+						bestScourDelta = moat;
+					}
+					minSnowFactor = Math.min(minSnowFactor, 1.0f - 0.85f * moatRing * windwardMask);
+				} else if (along > 0.1f * r) {
+					float tailAlong = (float) (WorldgenMath.smoothstep(0.95, 1.35, dRatio)
+							* WorldgenMath.smoothstep(3.4, 1.4, dRatio));
+					float tailLateral = (float) WorldgenMath.smoothstep(r * 1.15f, 0.0f, Math.abs(across));
+					float drift = 1.05f * tailAlong * tailLateral;
+					if (drift > bestScourDelta && bestScourDelta >= 0.0f) {
+						bestScourDelta = drift;
+					}
+				}
+			}
+		}
+		out.crevasseCutScratch = bestScourDelta;
+		out.crevasseLipFadeScratch = minSnowFactor;
+		return bestLift;
+	}
+
+	/**
+	 * Wyznacza ciągłą podłogę bezpieczeństwa powyżej podłoża oraz lustra wody jeziora z płynnym przejściem
+	 * względem {@code lakeWeight}, eliminując skoki wysokości na krawędziach komórek {@code 8x8}.
+	 */
+	private static float computeSafeLakeFloor(
+			float bedInterp,
+			float bedMargin,
+			int bestLakeW,
+			float lakeWeight,
+			float lakeMargin
+	) {
+		float bedFloor = bedInterp + bedMargin;
+		if (bestLakeW == SiaGlacierConfig.UNSET_LAKE || lakeWeight <= 0.0f) {
+			return bedFloor;
+		}
+		float lakeFloor = bestLakeW + lakeMargin;
+		if (lakeFloor <= bedFloor) {
+			return bedFloor;
+		}
+		float blend = (float) WorldgenMath.smoothstep(0.0, 0.30, lakeWeight);
+		return bedFloor + (lakeFloor - bedFloor) * blend;
+	}
+
+	/**
+	 * Zwraca ciągłą obwiednię [0..1] dla szczelin, kanionów i ostańców: wygasza je wyłącznie na czole klifu cielenia
+	 * oraz tam, gdzie nad czynnym zbiornikiem wodnym zalega cienka pokrywa lodowa (unikając nagłych ucięć 8x8 i 16x16).
+	 */
+	private static float computeLakeAndCalvingSurfaceEnv(
+			float topYFloat,
+			int bestLakeW,
+			float lakeWeight,
+			float calvingBlend
+	) {
+		float calvEnv = 1.0f - (float) WorldgenMath.smoothstep(0.05, 0.35, calvingBlend);
+		if (calvEnv <= 0.0f) {
+			return 0.0f;
+		}
+		if (bestLakeW == SiaGlacierConfig.UNSET_LAKE || lakeWeight <= 0.0f) {
+			return calvEnv;
+		}
+		float lakeBlend = (float) WorldgenMath.smoothstep(0.0, 0.30, lakeWeight);
+		float iceHeightEnv = (float) WorldgenMath.smoothstep(3.0, 6.5, topYFloat - bestLakeW);
+		float waterEnv = 1.0f - (1.0f - iceHeightEnv) * lakeBlend;
+		return calvEnv * waterEnv;
+	}
+
+	static boolean evalSharedCrevassesRiftsAndCanyons(
+			int wx,
+			int wz,
+			long worldSeed,
+			float preCrevTopY,
+			float hRender,
+			float rockD,
+			float strainVal,
+			float surfGradX,
+			float surfGradZ,
+			boolean useStrainCrevasses,
+			double warp,
+			float minSafeCrevY,
+			float thickScale,
+			float surfaceEnv,
+			SiaColumnSample out
+	) {
+		float slopeMag = WorldgenMath.fastHypot(surfGradX, surfGradZ);
+		if (slopeMag >= 0.42f || surfaceEnv <= 0.02f) {
+			return false;
+		}
+		float gentleSlopeEnv = 1.0f - (float) WorldgenMath.smoothstep(0.24, 0.42, slopeMag);
+		float maxSafeCut = Math.max(0.0f, preCrevTopY - minSafeCrevY);
+		if (maxSafeCut <= 0.35f) {
+			return false;
+		}
+		boolean anyCrevasse = false;
+
+		// Szczeliny w strefach umiarkowanych naprężeń (wygaszone na mocnych stokach)
+		if (useStrainCrevasses && strainVal >= 0.24f && slopeMag >= 0.14f) {
+				double a1 = wx * 0.028 + wz * 0.021 + ((worldSeed >>> 10) & 255);
+				double a2 = wx * 0.019 - wz * 0.031 + ((worldSeed >>> 18) & 255);
+				double dwDx = WorldgenMath.fastCos(a1) * (1.15 * 0.028) - WorldgenMath.fastSin(a2) * (0.75 * 0.019);
+				double dwDz = WorldgenMath.fastCos(a1) * (1.15 * 0.021) + WorldgenMath.fastSin(a2) * (0.75 * 0.031);
+				double phi = preCrevTopY * 0.18 + warp * 0.55 + ((worldSeed >>> 12) & 255);
+				double dPhiDx = surfGradX * 0.18 + dwDx * 0.55;
+				double dPhiDz = surfGradZ * 0.18 + dwDz * 0.55;
+				double gradMag = WorldgenMath.fastHypot(dPhiDx, dPhiDz);
+				if (gradMag >= 0.035) {
+					double halfSpacing = (Math.PI * 0.5) / gradMag;
+					if (halfSpacing >= 6.5) {
+						long crevId = Math.round(phi / Math.PI);
+						double phaseDist = Math.abs(phi - crevId * Math.PI);
+						float distBlocks = (float) (phaseDist / gradMag);
+						long cHash = WorldgenMath.mix64(worldSeed ^ (crevId * 0x9E3779B97F4A7C15L));
+						float widthVar = ((cHash >>> 24) & 255L) / 255.0f;
+						float depthVar = ((cHash >>> 32) & 255L) / 255.0f;
+						float maxDist = 1.55f + 1.85f * (widthVar * widthVar);
+						if (distBlocks < maxDist) {
+							double cAlong1 = WorldgenMath.fastSin(wx * 0.038 - wz * 0.034 + (cHash & 1023L) * 0.01);
+							double cAlong2 = WorldgenMath.fastCos(wx * 0.024 + wz * 0.044 + ((cHash >>> 12) & 1023L) * 0.01);
+							float lenEnv = (float) WorldgenMath.smoothstep(0.26, 0.74, cAlong1 * 0.62 + cAlong2 * 0.38);
+							float strainEnv = (float) WorldgenMath.smoothstep(0.24, 0.56, strainVal);
+							float slopeEnv = (float) WorldgenMath.smoothstep(0.14, 0.25, slopeMag) * gentleSlopeEnv;
+							float spacingEnv = (float) WorldgenMath.smoothstep(6.5, 9.5, halfSpacing);
+							float strength = lenEnv * strainEnv * slopeEnv * spacingEnv * thickScale * surfaceEnv;
+							if (strength > 0.06f) {
+								float u = distBlocks / maxDist;
+								float vProfile = steepFracturedProfile(u, wx, wz, cHash);
+								float depthScale = 0.65f + 0.65f * (float) Math.sqrt(depthVar);
+								float cut = vProfile * (5.2f + hRender * 0.78f) * depthScale * strength;
+								if (cut > out.crevasseCutScratch) {
+									out.crevasseCutScratch = cut;
+									out.crevasseWallBaseYScratch = Math.min(out.crevasseWallBaseYScratch,
+											Math.round(preCrevTopY - Math.min(maxSafeCut, cut)));
+								}
+								float lipFade = 1.0f - (float) WorldgenMath.smoothstep(maxDist, maxDist * 0.70f, distBlocks) * 0.85f * strength;
+								out.crevasseLipFadeScratch = Math.min(out.crevasseLipFadeScratch, lipFade);
+								if (cut >= 0.55f) {
+									anyCrevasse = true;
+									if (cut >= 1.25f) {
+										out.crevasseHitWallScratch = true;
+									}
+								}
+							}
+						}
+					}
+				}
+		}
+
+		// Wybiórcze pęknięcia na płaskich polach lodowca (wykluczone mocne stoki)
+		if (hRender >= 2.8f) {
+			double riftRaw = WorldgenMath.fbm2D(wx * 0.0085, wz * 0.0085, worldSeed ^ 0x8F23B91AL, 2);
+			double riftContrast = 0.50 + (riftRaw - 0.50) * 1.65;
+			float zoneEnv = (float) WorldgenMath.smoothstep(0.56, 0.74, riftContrast) * gentleSlopeEnv * surfaceEnv;
+			if (zoneEnv > 0.05f) {
+				double rWx = (WorldgenMath.fbm2D(wx * 0.018, wz * 0.018, worldSeed ^ 0x2B71C409L, 2) - 0.5) * 16.0
+						+ (WorldgenMath.fbm2D(wx * 0.068, wz * 0.068, worldSeed ^ 0x5A1C3E8BL, 2) - 0.5) * 4.5;
+				double rWz = (WorldgenMath.fbm2D(wx * 0.018, wz * 0.018, worldSeed ^ 0x6E95A13DL, 2) - 0.5) * 16.0
+						+ (WorldgenMath.fbm2D(wx * 0.068, wz * 0.068, worldSeed ^ 0xB4719C2EL, 2) - 0.5) * 4.5;
+				double ridge = WorldgenMath.sampleVoronoiRidge((wx + rWx) * 0.0085, (wz + rWz) * 0.0085, worldSeed ^ 0xC4EA55E5L) * 0.85;
+				float rWidthT = (float) WorldgenMath.smoothstep(0.22, 0.78,
+						WorldgenMath.fbm2D(wx * 0.022, wz * 0.022, worldSeed ^ 0x4C11DB7L, 2));
+				float rDepthT = (float) Math.sqrt(WorldgenMath.smoothstep(0.18, 0.82,
+						WorldgenMath.fbm2D(wx * 0.019, wz * 0.019, worldSeed ^ 0x9E3779B1L, 2)));
+				double ridgeLimit = 0.030 + 0.044 * (rWidthT * rWidthT);
+				if (ridge < ridgeLimit) {
+					float u = (float) (ridge / ridgeLimit);
+					float vProfile = steepFracturedProfile(u, wx, wz, worldSeed ^ 0xC4EA55E5L);
+					float targetDepth = maxSafeCut * (0.50f + 0.50f * rDepthT);
+					float fullCut = vProfile * targetDepth * zoneEnv;
+					if (fullCut > out.crevasseCutScratch) {
+						out.crevasseCutScratch = fullCut;
+						out.crevasseWallBaseYScratch = Math.min(out.crevasseWallBaseYScratch,
+								Math.round(preCrevTopY - targetDepth * zoneEnv));
+					}
+					float lipFade = 1.0f - (float) WorldgenMath.smoothstep(ridgeLimit, ridgeLimit * 0.72, ridge) * 0.88f * zoneEnv;
+					out.crevasseLipFadeScratch = Math.min(out.crevasseLipFadeScratch, lipFade);
+					if (fullCut >= 0.55f) {
+						anyCrevasse = true;
+						if (fullCut >= 1.25f) {
+							out.crevasseHitWallScratch = true;
+						}
+					}
+				}
+			}
+		}
+
+		// Szerokie, meandrujące kaniony lodowcowe — na równinach i łagodnych polach lodowca (bez mocnych stoków i klifów)
+		if (hRender >= 3.2f && rockD >= 2.0f) {
+			float canyonThickEnv = (float) WorldgenMath.smoothstep(3.0, 5.2, hRender);
+			double fCanyon = evalCanyonField(wx, wz, worldSeed);
+			if (Math.abs(fCanyon) < 0.055) {
+				double cGateRaw = WorldgenMath.fbm2D(wx * 0.0032, wz * 0.0032, worldSeed ^ 0x3F90E1A7L, 2);
+				float canyonEnv = (float) WorldgenMath.smoothstep(0.45, 0.56, 0.50 + (cGateRaw - 0.50) * 1.65)
+						* canyonThickEnv * gentleSlopeEnv;
+				if (canyonEnv > 0.22f) {
+					double gradX = (evalCanyonField(wx + 2, wz, worldSeed) - evalCanyonField(wx - 2, wz, worldSeed)) * 0.25;
+					double gradZ = (evalCanyonField(wx, wz + 2, worldSeed) - evalCanyonField(wx, wz - 2, worldSeed)) * 0.25;
+					double gradMag = WorldgenMath.fastHypot(gradX, gradZ);
+					float distBlocks = (float) (Math.abs(fCanyon) / Math.max(0.0005, gradMag));
+					if (distBlocks < 11.0f) {
+						float floorHalfW = 2.1f + 2.1f * (float) WorldgenMath.fbm2D(wx * 0.016, wz * 0.016, worldSeed ^ 0xA91C3E5BL, 2);
+						float wallScallop = (float) (WorldgenMath.fastSin(wx * 0.11 + wz * 0.08 + ((worldSeed >>> 8) & 255)) * 0.65
+								+ WorldgenMath.fastCos(wx * 0.07 - wz * 0.13 + ((worldSeed >>> 16) & 255)) * 0.55
+								+ (WorldgenMath.fbm2D(wx * 0.055, wz * 0.055, worldSeed ^ 0x7D41B82EL, 2) - 0.5) * 2.2);
+						float effDist = distBlocks + wallScallop;
+						float wallHalfW = 1.05f;
+						if (effDist < floorHalfW + wallHalfW) {
+							float canyonT = effDist <= floorHalfW
+									? 1.0f
+									: (float) WorldgenMath.smootherstep(floorHalfW + wallHalfW, floorHalfW, effDist);
+							float effectiveCanyonEnv = canyonEnv * surfaceEnv;
+							float canyonCut = canyonT * maxSafeCut * effectiveCanyonEnv;
+							if (canyonCut > out.crevasseCutScratch) {
+								out.crevasseCutScratch = canyonCut;
+								out.crevasseWallBaseYScratch = Math.round(preCrevTopY - maxSafeCut * effectiveCanyonEnv);
+							}
+							float rimFade = (float) WorldgenMath.smoothstep(floorHalfW + wallHalfW + 0.8f, floorHalfW + wallHalfW * 0.78f, effDist);
+							out.crevasseLipFadeScratch = Math.min(out.crevasseLipFadeScratch, 1.0f - rimFade * 0.92f * effectiveCanyonEnv);
+							if (canyonCut >= 0.45f || effDist <= floorHalfW + wallHalfW * 0.96f) {
+								anyCrevasse = true;
+								if (canyonCut >= 1.25f) {
+									out.crevasseHitWallScratch = true;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		return anyCrevasse;
+	}
+
+	private static float steepFracturedProfile(float u, int wx, int wz, long seed) {
+		double fJag = (WorldgenMath.fbm2D(wx * 0.14, wz * 0.14, seed ^ 0x93C467E3L, 2) - 0.5) * 0.28
+				+ WorldgenMath.fastSin(wx * 0.27 - wz * 0.23 + ((seed >>> 9) & 255)) * 0.08;
+		float uc = WorldgenMath.clamp(u + (float) fJag * (0.35f + 0.65f * u), 0.0f, 1.0f);
+		return (float) (1.0 - Math.pow(uc, 2.75));
+	}
+
+	private static double evalCanyonField(int wx, int wz, long worldSeed) {
+		double cWarpX = (WorldgenMath.fbm2D(wx * 0.007, wz * 0.007, worldSeed ^ 0x17A9C3E1L, 2) - 0.5) * 44.0;
+		double cWarpZ = (WorldgenMath.fbm2D(wx * 0.007, wz * 0.007, worldSeed ^ 0x82E4B609L, 2) - 0.5) * 44.0;
+		return WorldgenMath.fbm2D((wx + cWarpX) * 0.0046, (wz + cWarpZ) * 0.0046, worldSeed ^ 0xCA4104D5L, 2) - 0.50;
 	}
 
 	static float computeSnoutSnowFade(boolean isOverLake, float calvingBlend, float hRaw, float zoneVal) {

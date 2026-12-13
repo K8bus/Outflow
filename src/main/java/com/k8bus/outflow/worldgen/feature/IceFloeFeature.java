@@ -41,7 +41,7 @@ public final class IceFloeFeature implements Feature {
 		int chunkX = origin.getX() >> 4;
 		int chunkZ = origin.getZ() >> 4;
 		if (OutflowConfig.features().iceFloesEnabled) {
-			IceFloePhase.apply(level, chunkX, chunkZ, level.getSeed());
+			IceFloePhase.apply(level, chunkGenerator, chunkX, chunkZ, level.getSeed());
 		}
 		SiaGlacierField.smoothGlacierSnowInChunk(level, chunkGenerator, chunkX, chunkZ);
 		return true;

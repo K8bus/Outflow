@@ -249,7 +249,10 @@ final class SiaMorphologyBuilder {
 		if (SiaGlacierConfig.ENABLE_GLACIER_COLLISIONS) {
 			collIntFull = new float[area];
 			collSideFull = new float[area];
+			int originCellX = (macroMinX >> SiaGlacierConfig.CELL_SHIFT) - halo;
+			int originCellZ = (macroMinZ >> SiaGlacierConfig.CELL_SHIFT) - halo;
 			SiaCollisionAnalyzer.computeGlacierCollisions(
+					seed, originCellX, originCellZ,
 					bed, surf, ice, flowXFull, flowZFull, slopeArr,
 					lakeW, impoundedWaterFull, calvingFull, seaLevel,
 					gridW, gridH, collIntFull, collSideFull

@@ -1,5 +1,6 @@
 package com.k8bus.outflow.worldgen.glacier.sia;
 
+import com.k8bus.outflow.worldgen.util.WorldgenMath;
 import com.google.common.cache.Cache;
 import com.k8bus.outflow.config.OutflowConfig;
 import com.google.common.cache.CacheBuilder;
@@ -43,7 +44,15 @@ public final class SiaGlacierField {
 	/** Bieżący opis tekstowy etapu obliczeń lodowców SIA dla ekranu postępu / diagnostyki. */
 	public static volatile String currentGlacierworksStatus = "Initializing...";
 
-	/** Pamięć podręczna rozwiązanych pól lodowcowych SIA indeksowana regionem Macro i mnożnikiem skali. */
+	/** Pamięć podręczna surowych pól SIA (przed zszyciem granic). */
+	private static final Cache<SiaCacheKey, SiaGlacierField> RAW_CACHE = CacheBuilder.newBuilder()
+			.maximumSize(512L)
+			.concurrencyLevel(32)
+			.build();
+	/** Deduplikacja równoległych obliczeń surowych pól SIA pod C2ME. */
+	private static final ConcurrentHashMap<SiaCacheKey, CompletableFuture<SiaGlacierField>> RAW_IN_FLIGHT = new ConcurrentHashMap<>();
+
+	/** Pamięć podręczna rozwiązanych (zszytych) pól lodowcowych SIA indeksowana regionem Macro i mnożnikiem skali. */
 	private static final Cache<SiaCacheKey, SiaGlacierField> CACHE = CacheBuilder.newBuilder()
 			.maximumSize(512L)
 			.concurrencyLevel(32)
@@ -103,7 +112,7 @@ public final class SiaGlacierField {
 	final byte[] snoutMoraine;
 	final byte[] collisionIntensity;
 	final byte[] collisionSide;
-	private final boolean[] activeNanos;
+	final boolean[] activeNanos;
 	/** Rozwiązany trójwymiarowy system hydrologii glacjalnej (supraglacjalnej, englacjalnej, podglacjalnej i proglacjalnej). */
 	public final GlacialHydrologyData hydrology;
 
@@ -326,7 +335,49 @@ public final class SiaGlacierField {
 	}
 
 	/**
-	 * Pobiera z pamięci podręcznej lub oblicza pole lodowcowe SIA dla regionu Macro {@code (macroX, macroZ)},
+	 * Pobiera z pamięci podręcznej lub oblicza surowe (niezszyte) pole lodowcowe SIA dla regionu Macro {@code (macroX, macroZ)}.
+	 */
+	static SiaGlacierField getRawOrCompute(
+			RegionPos.RegionContext ctx,
+			MegaRegion mega,
+			int macroX,
+			int macroZ,
+			LakeBasinData[] macroLakes
+	) {
+		if (!OutflowConfig.glaciers().enabled) {
+			return EMPTY;
+		}
+		RegionProfile profile = ctx.profile();
+		int scaleKey = Math.round(BasinGlacierSystem.wallHeightScale * 100.0f);
+		SiaCacheKey key = new SiaCacheKey(ctx.worldSeed(), macroX, macroZ, profile, scaleKey);
+		SiaGlacierField cached = RAW_CACHE.getIfPresent(key);
+		if (cached != null) {
+			return cached;
+		}
+
+		CompletableFuture<SiaGlacierField> created = new CompletableFuture<>();
+		CompletableFuture<SiaGlacierField> existing = RAW_IN_FLIGHT.putIfAbsent(key, created);
+		if (existing != null) {
+			return existing.join();
+		}
+		calculatingGlacierworks.incrementAndGet();
+		currentGlacierworksStatus = "Screening alpine peaks...";
+		try {
+			SiaGlacierField computed = SiaGlacierSolver.compute(ctx, mega, macroX, macroZ, macroLakes);
+			RAW_CACHE.put(key, computed);
+			created.complete(computed);
+			return computed;
+		} catch (Throwable t) {
+			created.completeExceptionally(t);
+			throw t;
+		} finally {
+			calculatingGlacierworks.decrementAndGet();
+			RAW_IN_FLIGHT.remove(key, created);
+		}
+	}
+
+	/**
+	 * Pobiera z pamięci podręcznej lub oblicza zszyte na granicach pole lodowcowe SIA dla regionu Macro {@code (macroX, macroZ)},
 	 * z uwzględnieniem aktualnego mnożnika {@link BasinGlacierSystem#wallHeightScale}.
 	 */
 	public static SiaGlacierField getOrCompute(
@@ -353,10 +404,9 @@ public final class SiaGlacierField {
 		if (existing != null) {
 			return existing.join();
 		}
-		calculatingGlacierworks.incrementAndGet();
-		currentGlacierworksStatus = "Screening alpine peaks...";
 		try {
-			SiaGlacierField computed = SiaGlacierSolver.compute(ctx, mega, macroX, macroZ, macroLakes);
+			SiaGlacierField raw = getRawOrCompute(ctx, mega, macroX, macroZ, macroLakes);
+			SiaGlacierField computed = raw.isEmpty() ? EMPTY : SiaBoundaryStitcher.stitch(ctx, raw);
 			CACHE.put(key, computed);
 			created.complete(computed);
 			return computed;
@@ -364,7 +414,6 @@ public final class SiaGlacierField {
 			created.completeExceptionally(t);
 			throw t;
 		} finally {
-			calculatingGlacierworks.decrementAndGet();
 			IN_FLIGHT.remove(key, created);
 		}
 	}
@@ -373,6 +422,8 @@ public final class SiaGlacierField {
 	public static void clearCache() {
 		CACHE.invalidateAll();
 		IN_FLIGHT.clear();
+		RAW_CACHE.invalidateAll();
+		RAW_IN_FLIGHT.clear();
 		SiaTerrainTileCache.clearCache();
 	}
 
@@ -596,5 +647,13 @@ public final class SiaGlacierField {
 			float localThickness
 	) {
 		return SiaStructureProtection.computeStructureMask(boxes, wx, wz, surfaceY, localThickness);
+	}
+
+	/**
+	 * Wyznacza lokalną odległość od klifu cielenia, w obrębie której proglacjalna laguna pozostaje
+	 * otwartą wodą z rozdzielonymi krami (bez ciągłej tafli {@code ICE}).
+	 */
+	public static double computeProglacialClearEdge(int wx, int wz, long worldSeed) {
+		return 96.0 + (WorldgenMath.fbm2D(wx * 0.014, wz * 0.014, worldSeed ^ 0x31F2C409L, 2) - 0.5) * 26.0;
 	}
 }

@@ -1,6 +1,7 @@
 package com.k8bus.outflow.worldgen.feature.icefloe;
 
 import com.k8bus.outflow.config.OutflowConfig;
+import com.k8bus.outflow.worldgen.util.WorldgenMath;
 
 /**
  * Hierarchiczny, obrócony i kanciasto-spękany próbnik wieloskalowego pola kier Woronoja.
@@ -30,52 +31,49 @@ public final class IceFloeVoronoiSampler {
 	 * </ul>
 	 */
 	public static void sampleFloePlate(int wx, int wz, long seed, FloePlateSample out) {
-		// Zakrzywienie domeny w skali samej kry (~22–45 bloków), które łamie proste linie Woronoja w naturalne łuki
-		double s1 = (seed >>> 4) & 255L;
-		double s2 = (seed >>> 12) & 255L;
-		double warpX = Math.sin(wx * 0.115 + wz * 0.082 + s1) * 2.45
-				+ Math.cos(wz * 0.220 - wx * 0.155 + s2) * 0.95;
-		double warpZ = Math.cos(wz * 0.108 - wx * 0.088 + s2) * 2.45
-				+ Math.sin(wx * 0.215 + wz * 0.162 + s1) * 0.95;
-		double wwx = wx + warpX;
-		double wwz = wz + warpZ;
+		// Nieokresowe, wieloskalowe zakrzywienie domeny fBm rozbijające powtarzalną siatkę i proste krawędzie Woronoja
+		double broadWx = (WorldgenMath.fbm2D(wx * 0.011, wz * 0.011, seed ^ 0x1A2B3C4DL, 2) - 0.5) * 16.0;
+		double broadWz = (WorldgenMath.fbm2D(wx * 0.011, wz * 0.011, seed ^ 0x5E6F7A8BL, 2) - 0.5) * 16.0;
+		double medWx = (WorldgenMath.fbm2D(wx * 0.038, wz * 0.038, seed ^ 0x9C0D1E2FL, 2) - 0.5) * 7.6;
+		double medWz = (WorldgenMath.fbm2D(wx * 0.038, wz * 0.038, seed ^ 0x3A4B5C6DL, 2) - 0.5) * 7.6;
+		double fineWx = (WorldgenMath.fbm2D(wx * 0.095, wz * 0.095, seed ^ 0x2F41A8C3L, 2) - 0.5) * 2.6;
+		double fineWz = (WorldgenMath.fbm2D(wx * 0.095, wz * 0.095, seed ^ 0x8D14E57BL, 2) - 0.5) * 2.6;
+		double wwx = wx + broadWx + medWx + fineWx;
+		double wwz = wz + broadWz + medWz + fineWz;
 
 		// Lekkie anizotropowe wydłużenie w osi lokalnego dryfu (ok. 1.22x)
 		double rotDriftX = wwx * 0.848048 + wwz * 0.529919;
 		double rotDriftZ = (-wwx * 0.529919 + wwz * 0.848048) * 1.22;
 
-		// Niskoczęstotliwościowa falistość linii brzegowej bez pojedynczych pikseli 1x1
-		double shoreWaveBlocks = (Math.sin(wx * 0.19 + wz * 0.15 + ((seed >>> 18) & 255)) * 0.58
-				+ Math.cos(wx * 0.14 - wz * 0.22 + ((seed >>> 26) & 255)) * 0.42) * 0.34;
+		// Nieokresowa falistość linii brzegowej łamiąca proste cięcia bez pojedynczych pikseli 1x1
+		double shoreWaveBlocks = (WorldgenMath.fbm2D(wx * 0.092, wz * 0.092, seed ^ 0x71B3E5F9L, 2) - 0.5) * 1.55;
 
 		double floeScale = OutflowConfig.features().iceFloeScale;
 		double macroSize = MACRO_CELL_SIZE * floeScale;
 		double mediumSize = MEDIUM_CELL_SIZE * floeScale;
 		double smallSize = SMALL_CELL_SIZE * floeScale;
 
-		// 1. Makroskalowy Woronoj obrócony o ~37° z wyraźnie zaokrąglonymi narożnikami
-		double rxM = rotDriftX * 0.9659258 + rotDriftZ * 0.2588190;
-		double rzM = -rotDriftX * 0.2588190 + rotDriftZ * 0.9659258;
-		evalOrganicVoronoi(rxM, rzM, macroSize, macroSize * 0.20, seed ^ 0x243F6A8885A308D3L, out);
+		// 1. Makroskalowy Woronoj obrócony o ~19° z wyraźnie zaokrąglonymi narożnikami
+		double rxM = rotDriftX * 0.9455186 + rotDriftZ * 0.3255682;
+		double rzM = -rotDriftX * 0.3255682 + rotDriftZ * 0.9455186;
+		evalOrganicVoronoi(rxM, rzM, macroSize, macroSize * 0.22, seed ^ 0x243F6A8885A308D3L, out);
 		double macroCenterX = out.cellCenterX;
 		double macroCenterZ = out.cellCenterZ;
 		double macroEdgeBlocks = out.edgeDist;
 		long macroHash = out.cellHash;
 
 		// Odwrotna transformacja środka komórki z powrotem do współrzędnych świata
-		double mDriftX = macroCenterX * 0.9659258 - macroCenterZ * 0.2588190;
-		double mDriftZ = (macroCenterX * 0.2588190 + macroCenterZ * 0.9659258) / 1.22;
+		double mDriftX = macroCenterX * 0.9455186 - macroCenterZ * 0.3255682;
+		double mDriftZ = (macroCenterX * 0.3255682 + macroCenterZ * 0.9455186) / 1.22;
 		double macroWorldX = mDriftX * 0.848048 - mDriftZ * 0.529919;
 		double macroWorldZ = mDriftX * 0.529919 + mDriftZ * 0.848048;
 
 		out.macroEdgeDist = Math.max(0.0, macroEdgeBlocks + shoreWaveBlocks) * EDGE_NORM_SCALE;
 
-		// Regionalne odchylenie grupowania: strefy wielkich tafli vs. strefy drobniejszych kier
-		double clusterBias = 0.5
-				+ 0.32 * Math.sin(macroWorldX * 0.020 + macroWorldZ * 0.015 + ((seed >>> 16) & 255))
-				+ 0.24 * Math.cos(macroWorldX * 0.013 - macroWorldZ * 0.024 + ((seed >>> 24) & 255));
+		// Nieokresowe strefy wielkich tafli vs. strefy drobniejszych kier (brak okresowych pasów)
+		double clusterBias = WorldgenMath.fbm2D(macroWorldX * 0.0085, macroWorldZ * 0.0085, seed ^ 0x4F2A9D17L, 3);
 		double macroRoll = ((macroHash >>> 40) & 0xFFFFL) / 65536.0;
-		double adjustedRoll = macroRoll * 0.72 + clusterBias * 0.28;
+		double adjustedRoll = macroRoll * 0.65 + clusterBias * 0.35;
 
 		if (adjustedRoll < 0.38) {
 			// Jedna duża, organicznie załamana kra (~14–22 bloki szerokości)
@@ -88,34 +86,30 @@ public final class IceFloeVoronoiSampler {
 		}
 
 		if (adjustedRoll < 0.74) {
-			// Podział na 2–4 średnie kry (~8–12 bloków), obrócone o ~53°
-			double rx2 = rotDriftX * 0.7660444 + rotDriftZ * 0.6427876;
-			double rz2 = -rotDriftX * 0.6427876 + rotDriftZ * 0.7660444;
-			evalOrganicVoronoi(rx2, rz2, mediumSize, mediumSize * 0.20, seed ^ 0x6A09E667F3BCC909L, out);
+			// Podział na 2–4 średnie kry (~8–12 bloków), ukośnie względem osi świata (~47° bezpośrednio na wwx/wwz)
+			double rx2 = wwx * 0.6819984 + wwz * 0.7313537;
+			double rz2 = (-wwx * 0.7313537 + wwz * 0.6819984) * 1.15;
+			evalOrganicVoronoi(rx2, rz2, mediumSize, mediumSize * 0.22, seed ^ 0x6A09E667F3BCC909L, out);
 			double medX = out.cellCenterX;
-			double medZ = out.cellCenterZ;
-			double dX = medX * 0.7660444 - medZ * 0.6427876;
-			double dZ = (medX * 0.6427876 + medZ * 0.7660444) / 1.22;
-			out.cellCenterX = dX * 0.848048 - dZ * 0.529919;
-			out.cellCenterZ = dX * 0.529919 + dZ * 0.848048;
-			double combinedEdge = smin(macroEdgeBlocks, out.edgeDist, 2.0) + shoreWaveBlocks;
+			double medZ = out.cellCenterZ / 1.15;
+			out.cellCenterX = medX * 0.6819984 - medZ * 0.7313537;
+			out.cellCenterZ = medX * 0.7313537 + medZ * 0.6819984;
+			double combinedEdge = smin(macroEdgeBlocks, out.edgeDist, 2.2) + shoreWaveBlocks;
 			out.edgeDist = Math.max(0.0, combinedEdge) * EDGE_NORM_SCALE;
 			out.cellHash ^= 0x9E3779B97F4A7C15L;
 			out.sizeClass = 1;
 			return;
 		}
 
-		// Skupisko spójnych mniejszych kier (~5–8 bloków), obrócone o ~23°
-		double rx3 = rotDriftX * 0.9205049 - rotDriftZ * 0.3907311;
-		double rz3 = rotDriftX * 0.3907311 + rotDriftZ * 0.9205049;
-		evalOrganicVoronoi(rx3, rz3, smallSize, smallSize * 0.18, seed ^ 0xBB67AE8584CAA73BL, out);
+		// Skupisko spójnych mniejszych kier (~5–8 bloków), ukośnie względem osi świata (~-38° bezpośrednio na wwx/wwz)
+		double rx3 = wwx * 0.7880108 - wwz * 0.6156615;
+		double rz3 = (wwx * 0.6156615 + wwz * 0.7880108) * 1.18;
+		evalOrganicVoronoi(rx3, rz3, smallSize, smallSize * 0.20, seed ^ 0xBB67AE8584CAA73BL, out);
 		double smallX = out.cellCenterX;
-		double smallZ = out.cellCenterZ;
-		double dX = smallX * 0.9205049 + smallZ * 0.3907311;
-		double dZ = (-smallX * 0.3907311 + smallZ * 0.9205049) / 1.22;
-		out.cellCenterX = dX * 0.848048 - dZ * 0.529919;
-		out.cellCenterZ = dX * 0.529919 + dZ * 0.848048;
-		double combinedEdge = smin(macroEdgeBlocks, out.edgeDist, 1.3) + shoreWaveBlocks * 0.7;
+		double smallZ = out.cellCenterZ / 1.18;
+		out.cellCenterX = smallX * 0.7880108 + smallZ * 0.6156615;
+		out.cellCenterZ = -smallX * 0.6156615 + smallZ * 0.7880108;
+		double combinedEdge = smin(macroEdgeBlocks, out.edgeDist, 1.5) + shoreWaveBlocks * 0.85;
 		out.edgeDist = Math.max(0.0, combinedEdge) * EDGE_NORM_SCALE;
 		out.cellHash ^= 0xBF58476D1CE4E5B9L;
 		out.sizeClass = 0;
@@ -153,9 +147,9 @@ public final class IceFloeVoronoiSampler {
 				h *= -49064778989728563L;
 				h ^= h >>> 33;
 
-				// Wyważony rozrzut [0.12..0.88] zapobiega skrajnie wąskim szpilkom przy zachowaniu różnorodnych kształtów
-				double px = (cx + 0.12 + 0.76 * ((h & 65535L) / 65536.0)) * cellSize;
-				double pz = (cz + 0.12 + 0.76 * (((h >>> 16) & 65535L) / 65536.0)) * cellSize;
+				// Rozszerzony rozrzut [0.06..0.94] eliminuje regularną kratkę środków komórek
+				double px = (cx + 0.06 + 0.88 * ((h & 65535L) / 65536.0)) * cellSize;
+				double pz = (cz + 0.06 + 0.88 * (((h >>> 16) & 65535L) / 65536.0)) * cellSize;
 				double vx = x - px;
 				double vz = z - pz;
 				double distSq = vx * vx + vz * vz;
