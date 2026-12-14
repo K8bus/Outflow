@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1-beta.2 (MC 26.3)
+
+### Refined Glacial Moulins (`SiaMoulinCarver`)
+- Switched moulin placement from chunk-level ~18% checks to deterministic **`6×6`-chunk (`96×96`-block) sector spacing** (`~55%` active sectors, restricted to `[1..4]×[1..4]` interior chunks) to eliminate dense clusters and guarantee ≥32-block spacing between neighboring sectors.
+- Changed `findCaveDirectlyBelow` to stop at the **nearest reasonably spacious underground cave chamber** from the top down (`MIN_ROCK_ROOF_BLOCKS = 9`, `MIN_CAVE_HEIGHT_DRY = 6`, `MIN_CAVE_HEIGHT_WATER = 5`, cardinal + diagonal chamber clearance probes) rather than drilling down to near-bedrock levels.
+- Replaced strictly straight vertical bores with **angled and arched/curved moulin chutes** (`carveMoulinChute`) featuring organic spiraling oval cross-sections and asymmetric `BLUE_ICE`/`PACKED_ICE` melt funnels.
+- Removed the artificial cobbled plunge splash pool at the cave floor so shafts terminate cleanly inside open caverns.
+- Replaced static `COBBLESTONE` / `COBBLED_DEEPSLATE` aquifer wall seals with `pickSurroundingRockState` (`isNaturalSealMaterial`) so water barriers match surrounding cave-biome rock blocks.
+
 ## 0.1.1-beta (MC 26.3)
 
 ### Basic/Advanced Config UI & 4-Tier Scale Presets

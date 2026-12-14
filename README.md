@@ -2,7 +2,7 @@
 
 [![Minecraft](https://img.shields.io/badge/Minecraft-26.3%20%7C%2026.1.2%20%7C%201.21.1-blue.svg)](https://fabricmc.net/)
 [![Loader](https://img.shields.io/badge/Mod_Loader-Fabric-lightgrey.svg)](https://fabricmc.net/)
-[![Version](https://img.shields.io/badge/Version-0.1.1--beta-yellow.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-0.1.1--beta.2-yellow.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-All_Rights_Reserved-red.svg)](LICENSE)
 
 **Outflow** is a worldgen hydrology and cryology mod for **Fabric** that replaces Minecraft's sea-level-locked pools and floating water springs with watershed-driven lakes, physics-based alpine glaciers, 3D calving cliffs, angular ice floes, global snow-layer smoothing, and exposed rock cliffs.
@@ -16,7 +16,7 @@
   - **6 Biome Lake Archetypes** (`TAIGA`, `WETLAND_JUNGLE`, `ALPINE`, `TEMPERATE`, `TUNDRA`, `ARID`) and **13 Biome-Adapted Bed Themes** with tailored sediments, aquatic flora, and elevation-aware surface freezing.
 - **2D Shallow Ice Approximation (SIA) Alpine Glaciers (`worldgen.glacier.sia`):**
   - Regional glacier physics solver modeling firn cirques, avalanche snow redistribution (MFD), valley ice tongues, moraine debris advection, cross-`MacroRegion` stitched borders (`SiaBoundaryStitcher`), and glacier-dammed lakes (*jökulhlaup* & flotation criteria).
-  - **Volumetric 3D Calving Cliffs, Plateaus & Wind-Eroded Stacks:** Undercut waterline grottos, overhanging serac ribs, macro bays, 360°-cliff ice plateaus (`SiaCollisionAnalyzer`), wind-scoured blue-ice ostańce, steep fractured crevasses, and meandering glacial canyons.
+  - **Volumetric 3D Calving Cliffs, Plateaus, Wind-Eroded Stacks & Moulins:** Undercut waterline grottos, overhanging serac ribs, macro bays, 360°-cliff ice plateaus (`SiaCollisionAnalyzer`), wind-scoured blue-ice ostańce, steep fractured crevasses & rare Voronoi rifts, and curved sub-glacial moulins (`SiaMoulinCarver`) descending into caves.
   - **Two-Layer Ice & Snow Architecture:** Strictly isolated ice-core and snow-cap smoothing across `16×16` chunk borders (with preserved `POWDER_SNOW` drifts), plus stray glacier tree cleanup.
 - **Organic Shoreline Ice-Shove Ridges (`worldgen.glacier.basin`):**
   - Curved shoreline pressure hummocks and `BLUE_ICE` fracture ridges along cold frozen-plains lake edges (`ICE_SHOVE_PLAINS`).
@@ -29,7 +29,7 @@
 - **Early Structure Protection (`worldgen.structure`):**
   - Mixin-backed `LakeStructureGuard` preventing villages and surface structures from generating flooded inside lakes or buried under glaciers.
 - **4-Tier Spatial Region Engine & Scale Auto-Detection (`worldgen.region`):**
-  - Hierarchical `Peta → Mega → Macro → Nano` caching with lock-free tile sharing (`SiaTerrainTileCache`, `LakeHeightTileCache`), **C2ME** parallel worldgen compatibility, and automatic `VANILLA` vs. `MEGA` preset detection for **Lithosphere**, **Tectonic**, **Terratonic**, and **JJ Thunder To The Max**.
+  - Hierarchical `Peta → Mega → Macro → Nano` caching with lock-free tile sharing (`SiaTerrainTileCache`, `LakeHeightTileCache`), **C2ME** parallel worldgen compatibility, and automatic 4-tier (`VANILLA`, `MEDIUM`, `LARGE`, `MEGA`) preset detection for **Lithosphere**, **Tectonic**, **Terratonic**, and **JJ Thunder To The Max**.
 
 ---
 
@@ -37,7 +37,7 @@
 
 | Branch | Mod Version | Minecraft | Java | Fabric Loader | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `main` | `0.1.1-beta+26.3` | `26.3` | 25 | `>=0.20.1` | Primary target (Beta) |
+| `main` | `0.1.1-beta.2+26.3` | `26.3` | 25 | `>=0.20.1` | Primary target (Beta) |
 | `26.1` | `0.1.0+26.1.2` | `26.1.2` | 25 | `>=0.18.4` | Backport |
 | `1.21.1` | `0.1.0+1.21.1` | `1.21.1` | 21 | `>=0.16.0` | Legacy port |
 | `26.4` | `0.1.0+26.4-rc-1` | `26.4-rc-1` | 25 | `>=0.20.1` | Preview port |
