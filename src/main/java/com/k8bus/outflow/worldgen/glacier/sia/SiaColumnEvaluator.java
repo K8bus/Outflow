@@ -921,11 +921,13 @@ final class SiaColumnEvaluator {
 						long cHash = WorldgenMath.mix64(worldSeed ^ (crevId * 0x9E3779B97F4A7C15L));
 						float widthVar = ((cHash >>> 24) & 255L) / 255.0f;
 						float depthVar = ((cHash >>> 32) & 255L) / 255.0f;
-						float maxDist = 1.55f + 1.85f * (widthVar * widthVar);
+						float cWidthMod = (float) WorldgenMath.smoothstep(0.15, 0.85,
+								WorldgenMath.fbm2D(wx * 0.025, wz * 0.025, cHash ^ 0x5B21A409L, 2));
+						float maxDist = (1.15f + 2.25f * (widthVar * widthVar)) * (0.68f + 0.56f * cWidthMod);
 						if (distBlocks < maxDist) {
 							double cAlong1 = WorldgenMath.fastSin(wx * 0.038 - wz * 0.034 + (cHash & 1023L) * 0.01);
 							double cAlong2 = WorldgenMath.fastCos(wx * 0.024 + wz * 0.044 + ((cHash >>> 12) & 1023L) * 0.01);
-							float lenEnv = (float) WorldgenMath.smoothstep(0.26, 0.74, cAlong1 * 0.62 + cAlong2 * 0.38);
+							float lenEnv = (float) WorldgenMath.smoothstep(0.22, 0.72, cAlong1 * 0.62 + cAlong2 * 0.38);
 							float strainEnv = (float) WorldgenMath.smoothstep(0.24, 0.56, strainVal);
 							float slopeEnv = (float) WorldgenMath.smoothstep(0.14, 0.25, slopeMag) * gentleSlopeEnv;
 							float spacingEnv = (float) WorldgenMath.smoothstep(6.5, 9.5, halfSpacing);
@@ -933,7 +935,9 @@ final class SiaColumnEvaluator {
 							if (strength > 0.06f) {
 								float u = distBlocks / maxDist;
 								float vProfile = steepFracturedProfile(u, wx, wz, cHash);
-								float depthScale = 0.65f + 0.65f * (float) Math.sqrt(depthVar);
+								float cDepthMod = (float) WorldgenMath.smoothstep(0.15, 0.85,
+										WorldgenMath.fbm2D(wx * 0.021, wz * 0.021, cHash ^ 0x91D3C7EBL, 2));
+								float depthScale = (0.42f + 0.88f * (float) Math.sqrt(depthVar)) * (0.68f + 0.52f * cDepthMod);
 								float cut = vProfile * (5.2f + hRender * 0.78f) * depthScale * strength;
 								if (cut > out.crevasseCutScratch) {
 									out.crevasseCutScratch = cut;
@@ -954,85 +958,23 @@ final class SiaColumnEvaluator {
 				}
 		}
 
-		// Wybiórcze pęknięcia na płaskich polach lodowca (wykluczone mocne stoki)
+		// Spójne roje szczelin en-echelon na płaskich i łagodnych polach lodowca (bez 3-ramiennych gwiazd Voronoi i losowych odprysków)
 		if (hRender >= 2.8f) {
-			double riftRaw = WorldgenMath.fbm2D(wx * 0.0085, wz * 0.0085, worldSeed ^ 0x8F23B91AL, 2);
-			double riftContrast = 0.50 + (riftRaw - 0.50) * 1.65;
-			float zoneEnv = (float) WorldgenMath.smoothstep(0.56, 0.74, riftContrast) * gentleSlopeEnv * surfaceEnv;
-			if (zoneEnv > 0.05f) {
-				double rWx = (WorldgenMath.fbm2D(wx * 0.018, wz * 0.018, worldSeed ^ 0x2B71C409L, 2) - 0.5) * 16.0
-						+ (WorldgenMath.fbm2D(wx * 0.068, wz * 0.068, worldSeed ^ 0x5A1C3E8BL, 2) - 0.5) * 4.5;
-				double rWz = (WorldgenMath.fbm2D(wx * 0.018, wz * 0.018, worldSeed ^ 0x6E95A13DL, 2) - 0.5) * 16.0
-						+ (WorldgenMath.fbm2D(wx * 0.068, wz * 0.068, worldSeed ^ 0xB4719C2EL, 2) - 0.5) * 4.5;
-				double ridge = WorldgenMath.sampleVoronoiRidge((wx + rWx) * 0.0085, (wz + rWz) * 0.0085, worldSeed ^ 0xC4EA55E5L) * 0.85;
-				float rWidthT = (float) WorldgenMath.smoothstep(0.22, 0.78,
-						WorldgenMath.fbm2D(wx * 0.022, wz * 0.022, worldSeed ^ 0x4C11DB7L, 2));
-				float rDepthT = (float) Math.sqrt(WorldgenMath.smoothstep(0.18, 0.82,
-						WorldgenMath.fbm2D(wx * 0.019, wz * 0.019, worldSeed ^ 0x9E3779B1L, 2)));
-				double ridgeLimit = 0.030 + 0.044 * (rWidthT * rWidthT);
-				if (ridge < ridgeLimit) {
-					float u = (float) (ridge / ridgeLimit);
-					float vProfile = steepFracturedProfile(u, wx, wz, worldSeed ^ 0xC4EA55E5L);
-					float targetDepth = maxSafeCut * (0.50f + 0.50f * rDepthT);
-					float fullCut = vProfile * targetDepth * zoneEnv;
-					if (fullCut > out.crevasseCutScratch) {
-						out.crevasseCutScratch = fullCut;
-						out.crevasseWallBaseYScratch = Math.min(out.crevasseWallBaseYScratch,
-								Math.round(preCrevTopY - targetDepth * zoneEnv));
-					}
-					float lipFade = 1.0f - (float) WorldgenMath.smoothstep(ridgeLimit, ridgeLimit * 0.72, ridge) * 0.88f * zoneEnv;
-					out.crevasseLipFadeScratch = Math.min(out.crevasseLipFadeScratch, lipFade);
-					if (fullCut >= 0.55f) {
-						anyCrevasse = true;
-						if (fullCut >= 1.25f) {
-							out.crevasseHitWallScratch = true;
-						}
-					}
-				}
+			float fieldZoneBase = gentleSlopeEnv * surfaceEnv;
+			if (fieldZoneBase > 0.05f && evalEnEchelonFieldCrevasses(
+					wx, wz, worldSeed, preCrevTopY, maxSafeCut, fieldZoneBase, out
+			)) {
+				anyCrevasse = true;
 			}
 		}
 
-		// Szerokie, meandrujące kaniony lodowcowe — na równinach i łagodnych polach lodowca (bez mocnych stoków i klifów)
-		if (SiaGlacierConfig.ENABLE_GLACIAL_CANYONS && hRender >= 3.2f && rockD >= 2.0f) {
-			float canyonThickEnv = (float) WorldgenMath.smoothstep(3.0, 5.2, hRender);
-			double fCanyon = evalCanyonField(wx, wz, worldSeed);
-			if (Math.abs(fCanyon) < 0.055) {
-				double cGateRaw = WorldgenMath.fbm2D(wx * 0.0032, wz * 0.0032, worldSeed ^ 0x3F90E1A7L, 2);
-				float canyonEnv = (float) WorldgenMath.smoothstep(0.45, 0.56, 0.50 + (cGateRaw - 0.50) * 1.65)
-						* canyonThickEnv * gentleSlopeEnv;
-				if (canyonEnv > 0.22f) {
-					double gradX = (evalCanyonField(wx + 2, wz, worldSeed) - evalCanyonField(wx - 2, wz, worldSeed)) * 0.25;
-					double gradZ = (evalCanyonField(wx, wz + 2, worldSeed) - evalCanyonField(wx, wz - 2, worldSeed)) * 0.25;
-					double gradMag = WorldgenMath.fastHypot(gradX, gradZ);
-					float distBlocks = (float) (Math.abs(fCanyon) / Math.max(0.0005, gradMag));
-					if (distBlocks < 11.0f) {
-						float floorHalfW = 2.1f + 2.1f * (float) WorldgenMath.fbm2D(wx * 0.016, wz * 0.016, worldSeed ^ 0xA91C3E5BL, 2);
-						float wallScallop = (float) (WorldgenMath.fastSin(wx * 0.11 + wz * 0.08 + ((worldSeed >>> 8) & 255)) * 0.65
-								+ WorldgenMath.fastCos(wx * 0.07 - wz * 0.13 + ((worldSeed >>> 16) & 255)) * 0.55
-								+ (WorldgenMath.fbm2D(wx * 0.055, wz * 0.055, worldSeed ^ 0x7D41B82EL, 2) - 0.5) * 2.2);
-						float effDist = distBlocks + wallScallop;
-						float wallHalfW = 1.05f;
-						if (effDist < floorHalfW + wallHalfW) {
-							float canyonT = effDist <= floorHalfW
-									? 1.0f
-									: (float) WorldgenMath.smootherstep(floorHalfW + wallHalfW, floorHalfW, effDist);
-							float effectiveCanyonEnv = canyonEnv * surfaceEnv;
-							float canyonCut = canyonT * maxSafeCut * effectiveCanyonEnv;
-							if (canyonCut > out.crevasseCutScratch) {
-								out.crevasseCutScratch = canyonCut;
-								out.crevasseWallBaseYScratch = Math.round(preCrevTopY - maxSafeCut * effectiveCanyonEnv);
-							}
-							float rimFade = (float) WorldgenMath.smoothstep(floorHalfW + wallHalfW + 0.8f, floorHalfW + wallHalfW * 0.78f, effDist);
-							out.crevasseLipFadeScratch = Math.min(out.crevasseLipFadeScratch, 1.0f - rimFade * 0.92f * effectiveCanyonEnv);
-							if (canyonCut >= 0.45f || effDist <= floorHalfW + wallHalfW * 0.96f) {
-								anyCrevasse = true;
-								if (canyonCut >= 1.25f) {
-									out.crevasseHitWallScratch = true;
-								}
-							}
-						}
-					}
-				}
+		// Rzadkie, główne rysy Voronoi zastępujące szerokie kaniony na grubych, równinnych polach lodowca
+		if (hRender >= 3.8f && rockD >= 2.0f) {
+			float rareZoneBase = (float) WorldgenMath.smoothstep(3.4, 5.6, hRender) * gentleSlopeEnv * surfaceEnv;
+			if (rareZoneBase > 0.05f && evalRareVoronoiCrevasses(
+					wx, wz, worldSeed, preCrevTopY, maxSafeCut, rareZoneBase, out
+			)) {
+				anyCrevasse = true;
 			}
 		}
 
@@ -1046,10 +988,242 @@ final class SiaColumnEvaluator {
 		return (float) (1.0 - Math.pow(uc, 2.75));
 	}
 
-	private static double evalCanyonField(int wx, int wz, long worldSeed) {
-		double cWarpX = (WorldgenMath.fbm2D(wx * 0.007, wz * 0.007, worldSeed ^ 0x17A9C3E1L, 2) - 0.5) * 44.0;
-		double cWarpZ = (WorldgenMath.fbm2D(wx * 0.007, wz * 0.007, worldSeed ^ 0x82E4B609L, 2) - 0.5) * 44.0;
-		return WorldgenMath.fbm2D((wx + cWarpX) * 0.0046, (wz + cWarpZ) * 0.0046, worldSeed ^ 0xCA4104D5L, 2) - 0.50;
+	/**
+	 * Generuje spójne, zorientowane kierunkowo roje kulisowych (en-echelon) szczelin lodowcowych
+	 * zamiast izotropowych gwiazd Voronoi: wygięte, równolegle ułożone pasma o ostrych końcach
+	 * rozdzielone gładkimi przestrzeniami nienaruszonego lodu.
+	 */
+	private static boolean evalEnEchelonFieldCrevasses(
+			int wx,
+			int wz,
+			long worldSeed,
+			float preCrevTopY,
+			float maxSafeCut,
+			float fieldZoneBase,
+			SiaColumnSample out
+	) {
+		final double cellSize = 192.0;
+		int baseGx = (int) Math.floor(wx / cellSize);
+		int baseGz = (int) Math.floor(wz / cellSize);
+		boolean hitCrevasse = false;
+
+		for (int dz = -1; dz <= 1; dz++) {
+			long cz = baseGz + dz;
+			for (int dx = -1; dx <= 1; dx++) {
+				long cx = baseGx + dx;
+				long sHash = WorldgenMath.mix64(
+						worldSeed ^ (cx * 0x9E3779B97F4A7C15L) ^ (cz * 0xBF58476D1CE4E5B9L) ^ 0x51A9F30DL
+				);
+				// ~55% komórek tworzy skupiony rój szczelin — reszta zostaje gładką przestrzenią firnową
+				if (((sHash >>> 8) & 255L) < 115L) {
+					continue;
+				}
+				double sx = (cx + 0.5) * cellSize + ((((sHash >>> 16) & 255L) / 255.0) - 0.5) * 44.0;
+				double sz = (cz + 0.5) * cellSize + ((((sHash >>> 24) & 255L) / 255.0) - 0.5) * 44.0;
+				double rx = wx - sx;
+				double rz = wz - sz;
+				if (Math.abs(rx) > 106.0 || Math.abs(rz) > 106.0) {
+					continue;
+				}
+
+				double theta = (((sHash >>> 32) & 1023L) / 1023.0) * Math.PI;
+				double cosT = Math.cos(theta);
+				double sinT = Math.sin(theta);
+				double along = rx * cosT + rz * sinT;
+				double across = -rx * sinT + rz * cosT;
+
+				// Zróżnicowany charakter roju: ciasne drobne pęknięcia vs szerokie, zakrzywione pola rozpadlin
+				float swarmScaleStyle = ((sHash >>> 1) & 255L) / 255.0f;
+				double rAlong = 42.0 + (((sHash >>> 42) & 255L) / 255.0) * 44.0;
+				double rAcross = 30.0 + (((sHash >>> 50) & 255L) / 255.0) * 38.0;
+				double edgeWobble = (WorldgenMath.fbm2D(wx * 0.020, wz * 0.020, sHash ^ 0x7A21C3L, 2) - 0.5) * 0.34;
+				double ellipDist = Math.sqrt((along * along) / (rAlong * rAlong) + (across * across) / (rAcross * rAcross))
+						+ edgeWobble;
+				if (ellipDist >= 1.0) {
+					continue;
+				}
+				float swarmEnv = (float) WorldgenMath.smootherstep(1.0, 0.50, ellipDist) * fieldZoneBase;
+				if (swarmEnv <= 0.04f) {
+					continue;
+				}
+
+				float spacing = 9.0f + swarmScaleStyle * 10.5f;
+				double arcPhase = (((sHash >>> 2) & 255L) / 255.0) * (Math.PI * 2.0);
+				double arcAmp = 3.2 + (((sHash >>> 10) & 63L) / 63.0) * 6.8;
+				double arc = Math.sin(along * 0.023 + arcPhase) * arcAmp
+						+ Math.cos(along * 0.011 - arcPhase * 0.5) * (arcAmp * 0.55)
+						+ (WorldgenMath.fbm2D(wx * 0.034, wz * 0.034, sHash ^ 0x4B21L, 2) - 0.5) * 3.8;
+				double uAcross = across + arc;
+				long centerBand = Math.round(uAcross / spacing);
+				double arcCos = Math.cos(along * 0.023 + arcPhase) * (arcAmp * 0.023)
+						- Math.sin(along * 0.011 - arcPhase * 0.5) * (arcAmp * 0.55 * 0.011);
+
+				for (long bandId = centerBand - 2; bandId <= centerBand + 2; bandId++) {
+					long bHash = WorldgenMath.mix64(sHash ^ (bandId * 0x9E3779B97F4A7C15L));
+					if (((bHash >>> 4) & 255L) < 48L) {
+						continue; // naturalne przerwy między pasmami
+					}
+
+					float bandOffset = ((((bHash >>> 12) & 255L) / 255.0f) - 0.5f) * (spacing * 0.42f);
+					float bandSkew = ((((bHash >>> 20) & 255L) / 255.0f) - 0.5f) * 0.22f;
+					double segLen = 20.0 + (((bHash >>> 28) & 255L) / 255.0) * 58.0;
+					double segPhase = (((bHash >>> 36) & 255L) / 255.0) * segLen;
+					double sAlong = along + segPhase;
+					long segId = Math.round(sAlong / segLen);
+
+					long segHash = WorldgenMath.mix64(bHash ^ (segId * 0xBF58476D1CE4E5B9L));
+					if (((segHash >>> 6) & 255L) < 52L) {
+						continue;
+					}
+					double segFill = 0.36 + (((segHash >>> 30) & 255L) / 255.0) * 0.14;
+					double tSeg = Math.abs(sAlong - segId * segLen) / (segLen * segFill);
+					if (tSeg >= 1.0) {
+						continue;
+					}
+					float segTipEnv = (float) WorldgenMath.smoothstep(1.0, 0.22, tSeg);
+					if (segTipEnv <= 0.04f) {
+						continue;
+					}
+
+					// Korekta szerokości względem lokalnego nachylenia łuku (brak przewężeń na skosach)
+					double dArcDAlong = arcCos + bandSkew;
+					double perpNorm = 1.0 / Math.sqrt(1.0 + dArcDAlong * dArcDAlong);
+					float distBlocks = (float) (Math.abs(uAcross - (bandId * spacing + bandOffset - along * bandSkew)) * perpNorm);
+
+					float wRand = ((segHash >>> 14) & 255L) / 255.0f;
+					float dRand = ((segHash >>> 22) & 255L) / 255.0f;
+					float pinchWave = 0.5f + 0.5f * (float) WorldgenMath.fastSin(along * 0.085 + (segHash & 1023L) * 0.01);
+					float wNoise = (float) WorldgenMath.fbm2D(wx * 0.026, wz * 0.026, segHash ^ 0x4C11DB7L, 2);
+					float dNoise = (float) WorldgenMath.fbm2D(wx * 0.021, wz * 0.021, segHash ^ 0xA29E13C7L, 2);
+					float widthT = (float) WorldgenMath.smoothstep(0.12, 0.86, wRand * 0.45f + wNoise * 0.35f + pinchWave * 0.20f);
+					float depthT = (float) Math.sqrt(WorldgenMath.smoothstep(0.10, 0.88, dRand * 0.55f + dNoise * 0.45f));
+					float baseHalfW = 0.78f + (1.45f + swarmScaleStyle * 0.85f) * (widthT * widthT);
+					float effHalfW = baseHalfW * (0.36f + 0.64f * segTipEnv);
+					if (distBlocks >= effHalfW) {
+						continue;
+					}
+
+					float u = distBlocks / effHalfW;
+					float vProfile = steepFracturedProfile(u, wx, wz, segHash);
+					float targetDepth = maxSafeCut * (0.28f + 0.72f * depthT);
+					float totalEnv = swarmEnv * segTipEnv;
+					float fullCut = vProfile * targetDepth * totalEnv;
+					if (fullCut > out.crevasseCutScratch) {
+						out.crevasseCutScratch = fullCut;
+						out.crevasseWallBaseYScratch = Math.min(
+								out.crevasseWallBaseYScratch,
+								Math.round(preCrevTopY - targetDepth * totalEnv)
+						);
+					}
+					float lipFade = 1.0f - (float) WorldgenMath.smoothstep(effHalfW, effHalfW * 0.72f, distBlocks) * 0.88f * totalEnv;
+					out.crevasseLipFadeScratch = Math.min(out.crevasseLipFadeScratch, lipFade);
+					if (fullCut >= 0.55f) {
+						hitCrevasse = true;
+						if (fullCut >= 1.25f) {
+							out.crevasseHitWallScratch = true;
+						}
+					}
+				}
+			}
+		}
+		return hitCrevasse;
+	}
+
+	/**
+	 * Rzadkie, dynamiczne strefy pęknięć Voronoi z dużą wariacją szerokości (od wąskich rys i mostów
+	 * po szerokie rozpadliny), głębokości oraz odgałęzień wtórnych.
+	 */
+	private static boolean evalRareVoronoiCrevasses(
+			int wx,
+			int wz,
+			long worldSeed,
+			float preCrevTopY,
+			float maxSafeCut,
+			float rareZoneBase,
+			SiaColumnSample out
+	) {
+		double riftRaw = WorldgenMath.fbm2D(wx * 0.0052, wz * 0.0052, worldSeed ^ 0x8F23B91AL, 2);
+		double riftContrast = 0.50 + (riftRaw - 0.50) * 1.95;
+		float zoneEnv = (float) WorldgenMath.smoothstep(0.55, 0.70, riftContrast) * rareZoneBase;
+		if (zoneEnv <= 0.05f) {
+			return false;
+		}
+
+		// Silne wieloskalowe spaczenie przebiegu głównej rysy (łuki + ostre załamania)
+		double rWx = (WorldgenMath.fbm2D(wx * 0.009, wz * 0.009, worldSeed ^ 0x2B71C409L, 2) - 0.5) * 28.0
+				+ (WorldgenMath.fbm2D(wx * 0.032, wz * 0.032, worldSeed ^ 0x5A1C3E8BL, 2) - 0.5) * 11.0
+				+ (WorldgenMath.fbm2D(wx * 0.085, wz * 0.085, worldSeed ^ 0x13D8F2A1L, 2) - 0.5) * 3.5;
+		double rWz = (WorldgenMath.fbm2D(wx * 0.009, wz * 0.009, worldSeed ^ 0x6E95A13DL, 2) - 0.5) * 28.0
+				+ (WorldgenMath.fbm2D(wx * 0.032, wz * 0.032, worldSeed ^ 0xB4719C2EL, 2) - 0.5) * 11.0
+				+ (WorldgenMath.fbm2D(wx * 0.085, wz * 0.085, worldSeed ^ 0x7E49C02DL, 2) - 0.5) * 3.5;
+
+		boolean hitAny = false;
+
+		// 1) Główna siatka spękań Voronoi: duży rozrzut od wąskich szczelin/przewężeń po szerokie rozpadliny
+		double ridge = WorldgenMath.sampleVoronoiRidge((wx + rWx) * 0.0068, (wz + rWz) * 0.0068, worldSeed ^ 0xC4EA55E5L) * 0.85;
+		double pinchMod = 0.5 + 0.5 * WorldgenMath.fastSin(wx * 0.052 - wz * 0.044 + ((worldSeed >>> 11) & 255));
+		double wBase = WorldgenMath.fbm2D(wx * 0.017, wz * 0.017, worldSeed ^ 0x4C11DB7L, 2);
+		float rWidthT = (float) WorldgenMath.smoothstep(0.14, 0.84, wBase * 0.72 + pinchMod * 0.28);
+		float rDepthT = (float) Math.sqrt(WorldgenMath.smoothstep(0.12, 0.86,
+				WorldgenMath.fbm2D(wx * 0.015, wz * 0.015, worldSeed ^ 0x9E3779B1L, 2) * 0.75 + wBase * 0.25));
+		double ridgeLimit = 0.016 + 0.068 * (rWidthT * rWidthT);
+		if (ridge < ridgeLimit) {
+			float u = (float) (ridge / ridgeLimit);
+			float vProfile = steepFracturedProfile(u, wx, wz, worldSeed ^ 0xC4EA55E5L);
+			// Szerokie odcinki schodzą aż niemal do podłoża, przewężenia mogą tworzyć płytsze siodła
+			float targetDepth = maxSafeCut * (0.30f + 0.70f * rDepthT);
+			float fullCut = vProfile * targetDepth * zoneEnv;
+			if (fullCut > out.crevasseCutScratch) {
+				out.crevasseCutScratch = fullCut;
+				out.crevasseWallBaseYScratch = Math.min(out.crevasseWallBaseYScratch,
+						Math.round(preCrevTopY - targetDepth * zoneEnv));
+			}
+			float lipFade = 1.0f - (float) WorldgenMath.smoothstep(ridgeLimit, ridgeLimit * 0.72, ridge) * 0.90f * zoneEnv;
+			out.crevasseLipFadeScratch = Math.min(out.crevasseLipFadeScratch, lipFade);
+			if (fullCut >= 0.55f) {
+				hitAny = true;
+				if (fullCut >= 1.25f) {
+					out.crevasseHitWallScratch = true;
+				}
+			}
+		}
+
+		// 2) Wtórne, węższe odpryski i poprzeczne pęknięcia wewnątrz aktywnych stref spękań
+		if (zoneEnv > 0.30f) {
+			float branchEnv = (float) WorldgenMath.smoothstep(0.30, 0.68, zoneEnv) * rareZoneBase;
+			double bRidge = WorldgenMath.sampleVoronoiRidge(
+					(wx + rWx * 0.55) * 0.0145, (wz + rWz * 0.55) * 0.0145, worldSeed ^ 0xA51F92C3L
+			) * 0.85;
+			float bGate = (float) WorldgenMath.smoothstep(0.42, 0.72,
+					WorldgenMath.fbm2D(wx * 0.012, wz * 0.012, worldSeed ^ 0x3C71E59BL, 2));
+			if (bGate > 0.05f) {
+				float bWidthT = (float) WorldgenMath.smoothstep(0.20, 0.80,
+						WorldgenMath.fbm2D(wx * 0.031, wz * 0.031, worldSeed ^ 0x61C88647L, 2));
+				double bLimit = 0.020 + 0.028 * (bWidthT * bWidthT);
+				if (bRidge < bLimit) {
+					float bu = (float) (bRidge / bLimit);
+					float bv = steepFracturedProfile(bu, wx, wz, worldSeed ^ 0xA51F92C3L);
+					float bDepth = maxSafeCut * (0.28f + 0.44f * bWidthT);
+					float bEnv = branchEnv * bGate;
+					float bCut = bv * bDepth * bEnv;
+					if (bCut > out.crevasseCutScratch) {
+						out.crevasseCutScratch = bCut;
+						out.crevasseWallBaseYScratch = Math.min(out.crevasseWallBaseYScratch,
+								Math.round(preCrevTopY - bDepth * bEnv));
+					}
+					float bLip = 1.0f - (float) WorldgenMath.smoothstep(bLimit, bLimit * 0.72, bRidge) * 0.82f * bEnv;
+					out.crevasseLipFadeScratch = Math.min(out.crevasseLipFadeScratch, bLip);
+					if (bCut >= 0.55f) {
+						hitAny = true;
+						if (bCut >= 1.25f) {
+							out.crevasseHitWallScratch = true;
+						}
+					}
+				}
+			}
+		}
+
+		return hitAny;
 	}
 
 	static float computeSnoutSnowFade(boolean isOverLake, float calvingBlend, float hRaw, float zoneVal) {

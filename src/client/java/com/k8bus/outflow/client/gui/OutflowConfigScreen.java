@@ -388,6 +388,13 @@ public final class OutflowConfigScreen extends Screen {
 		);
 
 		addBooleanRow(
+				"Glacial Moulins",
+				"Carve vertical glacial moulin shafts plunging straight through ice and bedrock into underground caves.",
+				this.draftGlaciers.moulinsEnabled,
+				v -> this.draftGlaciers.moulinsEnabled = v
+		);
+
+		addBooleanRow(
 				"Structure Guard",
 				"Protect villages and surface structures from being flooded or overridden by Outflow lakes and glaciers.",
 				this.draftMain.structureGuardEnabled,
@@ -674,6 +681,13 @@ public final class OutflowConfigScreen extends Screen {
 				"Form steep Perito Moreno-style calving ice cliffs where glaciers meet deep water.",
 				this.draftGlaciers.calvingCliffsEnabled,
 				v -> this.draftGlaciers.calvingCliffsEnabled = v
+		);
+
+		addBooleanRow(
+				"Glacial Moulins",
+				"Carve vertical glacial moulin shafts plunging straight through ice and bedrock into underground caves.",
+				this.draftGlaciers.moulinsEnabled,
+				v -> this.draftGlaciers.moulinsEnabled = v
 		);
 
 		addBooleanRow(

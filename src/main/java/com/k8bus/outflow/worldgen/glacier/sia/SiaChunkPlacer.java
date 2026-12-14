@@ -605,6 +605,15 @@ final class SiaChunkPlacer {
 			}
 		}
 
+		// Pionowe studnie lodowcowe (mouliny) wbijające się przez lód i skałę prosto w głąb podziemnych jaskiń
+		if (SiaMoulinCarver.carveChunkMoulins(
+				field, chunk, sections, wsHeightmap,
+				minY, maxY, minSectionY,
+				chunkX, chunkZ, chunkMinX, chunkMinZ, structureBoxes, mutablePos
+		)) {
+			placedAny = true;
+		}
+
 		// Wolumetryczne rzeźbienie 3D rzek glacjalnych (supraglacjalnych, englacjalnych z moulinami,
 		// podglacjalnych kanałów Shreve'a z bramami lodowcowymi i strumieni proglacjalnych)
 		if (RegionProfile.ENABLE_RIVERS && !field.hydrology.isEmpty()) {

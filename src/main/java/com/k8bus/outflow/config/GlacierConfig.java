@@ -24,6 +24,9 @@ public final class GlacierConfig {
 	/** Czy formować strome klify cielenia (typu Perito Moreno) na styku lodowca z głęboką wodą. */
 	public boolean calvingCliffsEnabled = true;
 
+	/** Czy drążyć pionowe studnie lodowcowe (mouliny) przebijające lód i skałę aż do podziemnych jaskiń. */
+	public boolean moulinsEnabled = true;
+
 	/**
 	 * Skalarny mnożnik wysokości ścian i miąższości lodu lodowców (0.25..3.0).
 	 * Zsynchronizowany z komendą {@code /outflow glacier scale <multiplier>}.

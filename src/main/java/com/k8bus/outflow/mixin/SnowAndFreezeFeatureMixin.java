@@ -54,22 +54,28 @@ public class SnowAndFreezeFeatureMixin {
 			int wz = belowPos.getZ();
 			ChunkAccess chunk = genLevel.getChunk(wx >> 4, wz >> 4);
 			Holder<Biome> quartBiome = chunk.getNoiseBiome((wx & 15) >> 2, wy >> 2, (wz & 15) >> 2);
+			if (genLevel.getLevel() instanceof ServerLevel serverLevel) {
+				RegionPos.RegionContext ctx = RegionPos.RegionContext.of(
+						genLevel.registryAccess(),
+						genLevel,
+						serverLevel.getChunkSource().getGenerator(),
+						serverLevel.getChunkSource().randomState(),
+						genLevel.getSeed()
+				);
+				NanoRegion nano = OutflowRegions.getNanoForChunk(ctx, wx >> 4, wz >> 4);
+				if (!nano.isEmpty()) {
+					if (nano.hasFlag(wx, wz, NanoRegion.FLAG_GLACIER) && wy < nano.iceBottomYAt(wx, wz)) {
+						return false;
+					}
+					if ((quartBiome.is(Biomes.COLD_OCEAN) || quartBiome.is(Biomes.OCEAN) || quartBiome.is(Biomes.LUKEWARM_OCEAN))
+							&& nano.hasFlag(wx, wz, NanoRegion.FLAG_LAKE)) {
+						return false;
+					}
+				}
+			}
 			if (quartBiome.is(Biomes.COLD_OCEAN) || quartBiome.is(Biomes.OCEAN) || quartBiome.is(Biomes.LUKEWARM_OCEAN)) {
 				if (wy > genLevel.getSeaLevel() + 2) {
 					return false;
-				}
-				if (genLevel.getLevel() instanceof ServerLevel serverLevel) {
-					RegionPos.RegionContext ctx = RegionPos.RegionContext.of(
-							genLevel.registryAccess(),
-							genLevel,
-							serverLevel.getChunkSource().getGenerator(),
-							serverLevel.getChunkSource().randomState(),
-							genLevel.getSeed()
-					);
-					NanoRegion nano = OutflowRegions.getNanoForChunk(ctx, wx >> 4, wz >> 4);
-					if (!nano.isEmpty() && nano.hasFlag(wx, wz, NanoRegion.FLAG_LAKE)) {
-						return false;
-					}
 				}
 			}
 		}
