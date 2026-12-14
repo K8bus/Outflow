@@ -36,7 +36,7 @@ public final class ReachDecompositionEngine {
 			int maxReaches
 	) {
 		int area = net.side * net.side;
-		boolean isLitho = mega.profile == RegionProfile.MEGA;
+		boolean isLitho = mega.profile.isMegaGrid();
 
 		int[] heavyChild = new int[area];
 		Arrays.fill(heavyChild, -1);

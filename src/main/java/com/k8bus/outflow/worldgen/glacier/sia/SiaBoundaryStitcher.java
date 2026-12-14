@@ -295,7 +295,7 @@ final class SiaBoundaryStitcher {
 		int megaX = profile.macroToMega(nx);
 		int megaZ = profile.macroToMega(nz);
 		MegaRegion mega = MegaRegion.getOrCompute(ctx, megaX, megaZ);
-		BasinProfile basinProfile = profile == RegionProfile.MEGA ? BasinProfile.MEGA : BasinProfile.VANILLA;
+		BasinProfile basinProfile = profile.basinProfile();
 		int hintChunkX = profile.macroMinBlock(nx) >> 4;
 		int hintChunkZ = profile.macroMinBlock(nz) >> 4;
 		ResolvedGridWaterworks waterworks = LakeWaterworksCache.getResolvedGridWaterworks(

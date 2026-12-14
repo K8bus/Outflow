@@ -498,19 +498,19 @@ final class SiaColumnEvaluator {
 			int gorgeWallBaseY = Math.round(minSafeCrevY);
 			float crackCut = 0.0f;
 
-			// 1. Pęknięcia napięciowe równoległe za ścianą cielenia — zróżnicowana szerokość, głębokość i wysokość dna
-			if (calvingBlend >= 0.15f) {
+			// 1. Pęknięcia napięciowe równoległe za ścianą cielenia — wąskie/umiarkowane, bez wielkich zapadlisk przy krawędzi klifu
+			if (calvingBlend >= 0.14f) {
 				float distBack = SiaBicubicSampler.sampleCliffBackDist(
 						field, idx00, idx10, idx01, idx11, w00, w10, w01, w11, 0.45f
 				);
-				if (distBack > 2.2f && distBack < 44.0f) {
-					double backWarp = WorldgenMath.fastSin(wx * 0.045 + wz * 0.039 + ((worldSeed >>> 7) & 255)) * 2.1
-							+ WorldgenMath.fastCos(wx * 0.031 - wz * 0.048 + ((worldSeed >>> 17) & 255)) * 1.3
-							+ (WorldgenMath.fbm2D(wx * 0.08, wz * 0.08, worldSeed ^ 0x62A9D143L, 2) - 0.5) * 2.4;
+				if (distBack > 5.0f && distBack < 38.0f) {
+					double backWarp = WorldgenMath.fastSin(wx * 0.045 + wz * 0.039 + ((worldSeed >>> 7) & 255)) * 1.10
+							+ WorldgenMath.fastCos(wx * 0.031 - wz * 0.048 + ((worldSeed >>> 17) & 255)) * 0.65
+							+ (WorldgenMath.fbm2D(wx * 0.08, wz * 0.08, worldSeed ^ 0x62A9D143L, 2) - 0.5) * 1.3;
 					float uBack = distBack + (float) backWarp;
-					float d1 = Math.abs(uBack - 10.0f);
-					float d2 = Math.abs(uBack - 22.5f);
-					float d3 = Math.abs(uBack - 35.5f);
+					float d1 = Math.abs(uBack - 12.0f);
+					float d2 = Math.abs(uBack - 23.5f);
+					float d3 = Math.abs(uBack - 34.5f);
 					float bDist = Math.min(d1, Math.min(d2, d3));
 					int slotId = d1 <= d2 && d1 <= d3 ? 1 : (d2 <= d3 ? 2 : 3);
 					long bHash = WorldgenMath.mix64(worldSeed ^ (slotId * 0x517CC1B727220A95L));
@@ -520,20 +520,21 @@ final class SiaColumnEvaluator {
 					float widthT = (float) WorldgenMath.smoothstep(0.24, 0.76, wNoise);
 					float depthT = (float) Math.sqrt(WorldgenMath.smoothstep(0.20, 0.80, dNoise));
 					float elevT = (float) WorldgenMath.smoothstep(0.22, 0.78, eNoise);
-					float halfW = 1.40f + 2.60f * (widthT * widthT);
+					float halfW = 0.72f + 1.08f * (widthT * widthT);
 					if (bDist < halfW) {
 						double bAlong1 = WorldgenMath.fastSin(wx * 0.042 + wz * 0.038 + (bHash & 1023L) * 0.01);
 						double bAlong2 = WorldgenMath.fastCos(wx * 0.025 - wz * 0.049 + ((bHash >>> 12) & 1023L) * 0.01);
-						float bLenEnv = (float) WorldgenMath.smoothstep(0.08, 0.56, bAlong1 * 0.62 + bAlong2 * 0.38);
-						float bCalvEnv = (float) WorldgenMath.smoothstep(0.15, 0.52, calvingBlend);
+						float bLenEnv = (float) WorldgenMath.smoothstep(0.20, 0.66, bAlong1 * 0.62 + bAlong2 * 0.38);
+						float bCalvEnv = (float) WorldgenMath.smoothstep(0.14, 0.45, calvingBlend);
+						float bDistBackEnv = (float) WorldgenMath.smoothstep(5.0, 8.5, distBack);
 						float bSlopeEnv = 1.0f - (float) WorldgenMath.smoothstep(0.24, 0.42, surfSlopeMag);
-						float bStrength = bLenEnv * bCalvEnv * bSlopeEnv * (0.65f + 0.35f * thickScale);
-						if (bStrength > 0.20f) {
-							float bRamp = (float) WorldgenMath.smootherstep(0.20, 0.45, bStrength);
+						float bStrength = bLenEnv * bCalvEnv * bDistBackEnv * bSlopeEnv * (0.65f + 0.35f * thickScale);
+						if (bStrength > 0.22f) {
+							float bRamp = (float) WorldgenMath.smootherstep(0.22, 0.48, bStrength);
 							float u = bDist / halfW;
 							float vProfile = steepFracturedProfile(u, wx, wz, bHash);
-							float shallowTarget = Math.min(maxSafeCut, 2.6f + hRender * 0.22f);
-							float deepTarget = maxSafeCut * (0.65f + 0.35f * elevT);
+							float shallowTarget = Math.min(maxSafeCut * 0.42f, 1.8f + hRender * 0.14f);
+							float deepTarget = Math.min(maxSafeCut * (0.34f + 0.22f * elevT), 6.5f + hRender * 0.14f);
 							float targetDepth = shallowTarget + (deepTarget - shallowTarget) * depthT;
 							float cut = vProfile * targetDepth * bStrength * bRamp;
 							if (cut > crackCut) {
@@ -860,7 +861,7 @@ final class SiaColumnEvaluator {
 			float lakeWeight,
 			float calvingBlend
 	) {
-		float calvEnv = 1.0f - (float) WorldgenMath.smoothstep(0.05, 0.35, calvingBlend);
+		float calvEnv = 1.0f - (float) WorldgenMath.smoothstep(0.02, 0.20, calvingBlend);
 		if (calvEnv <= 0.0f) {
 			return 0.0f;
 		}
@@ -992,7 +993,7 @@ final class SiaColumnEvaluator {
 		}
 
 		// Szerokie, meandrujące kaniony lodowcowe — na równinach i łagodnych polach lodowca (bez mocnych stoków i klifów)
-		if (hRender >= 3.2f && rockD >= 2.0f) {
+		if (SiaGlacierConfig.ENABLE_GLACIAL_CANYONS && hRender >= 3.2f && rockD >= 2.0f) {
 			float canyonThickEnv = (float) WorldgenMath.smoothstep(3.0, 5.2, hRender);
 			double fCanyon = evalCanyonField(wx, wz, worldSeed);
 			if (Math.abs(fCanyon) < 0.055) {

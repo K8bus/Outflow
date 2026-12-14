@@ -8,14 +8,15 @@ import java.util.Locale;
 /**
  * Główny plik konfiguracyjny Outflow ({@code config/outflow/outflow.json}).
  *
- * <p>Steruje wyborem presetu skali ({@link ScalePreset#AUTO}, {@link ScalePreset#VANILLA}, {@link ScalePreset#MEGA}),
+ * <p>Steruje wyborem presetu skali ({@link ScalePreset#AUTO}, {@link ScalePreset#VANILLA},
+ * {@link ScalePreset#MEDIUM}, {@link ScalePreset#LARGE}, {@link ScalePreset#MEGA}),
  * regułami automatycznego wykrywania generatorów wielkoskalowych (Tectonic, Lithosphere, Terratonic,
  * JJ Thunder To The Max), skalarnym progiem przepływów między regionami oraz opcjami ogólnymi i wątkowością.
  * Surowe wymiary siatek Peta/Mega/Macro/Nano pozostają zablokowane wewnątrz presetów dla zachowania stabilności.
  */
 public final class MainConfig {
 	/** Opis pliku zapisywany na górze JSON-a dla wygody ręcznej edycji. */
-	public String _info = "Outflow main config. Preset: AUTO (uses MEGA when Tectonic, Lithosphere, Terratonic or JJ Thunder To The Max is detected), VANILLA, or MEGA.";
+	public String _info = "Outflow main config. Preset: AUTO (auto-detects VANILLA/MEDIUM/LARGE/MEGA), VANILLA, MEDIUM, LARGE, or MEGA.";
 
 	/** Wybrany preset skali hierarchii i niecek: AUTO, VANILLA lub MEGA. */
 	public ScalePreset preset = ScalePreset.AUTO;

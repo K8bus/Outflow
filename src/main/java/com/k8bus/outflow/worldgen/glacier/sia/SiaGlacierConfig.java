@@ -108,6 +108,8 @@ public final class SiaGlacierConfig {
 	static final int MIN_NEW_IMPOUND_CELLS = 6;
 	/** Czy generować pionowe klify nasunięcia na zderzeniach dwóch lodowców. */
 	static final boolean ENABLE_GLACIER_COLLISIONS = true;
+	/** Czy generować szerokie, meandrujące kaniony lodowcowe na polach lodowca. */
+	static final boolean ENABLE_GLACIAL_CANYONS = false;
 	/** Minimalny współczynnik pokrywy śnieżnej, od którego nad rdzeniem lodowym budowana jest osobna warstwa śniegu. */
 	static final float SNOW_LAYER_MIN_COVER = 0.18f;
 	/** Próg pełnej grubości czapy śnieżnej (2-3 bloki SNOW_BLOCK + pełne warstwy 1..7). */

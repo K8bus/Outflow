@@ -13,12 +13,10 @@ public final class BasinProfileResolver {
 	}
 
 	/**
-	 * Wyznacza i buforuje profil skali niecek ({@link BasinProfile#MEGA} lub {@link BasinProfile#VANILLA})
+	 * Wyznacza i buforuje profil skali niecek ({@link BasinProfile})
 	 * dla bieżącego świata.
 	 */
 	public static BasinProfile resolveProfile(RegistryAccess registryAccess, long seed) {
-		return MegaPresetDetector.resolve(registryAccess, seed).mega()
-				? BasinProfile.MEGA
-				: BasinProfile.VANILLA;
+		return MegaPresetDetector.resolve(registryAccess, seed).profile().basinProfile();
 	}
 }

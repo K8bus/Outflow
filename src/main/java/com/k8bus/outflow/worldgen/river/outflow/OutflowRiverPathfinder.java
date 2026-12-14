@@ -61,7 +61,7 @@ final class OutflowRiverPathfinder {
 			case TEMPERATE -> 0.72f;
 			case TAIGA -> 0.65f;
 			case TUNDRA -> 0.68f;
-			case ARID -> lake.basinCellCount >= (profile == BasinProfile.MEGA ? 320 : 200) ? 0.35f : 0.16f;
+			case ARID -> lake.basinCellCount >= profile.lerpRound(200.0f, 320.0f) ? 0.35f : 0.16f;
 		};
 		if (lake.waterLevel >= 105 && lake.archetype != BiomeLakeArchetype.ARID) {
 			chance = Math.max(chance, 0.96f);
@@ -90,7 +90,7 @@ final class OutflowRiverPathfinder {
 			LakeBasinData lake,
 			BasinProfile profile
 	) {
-		boolean litho = profile == BasinProfile.MEGA;
+		boolean litho = profile.isMegaGrid();
 		int cellShift = profile.cellShift;
 		int cellSize = profile.cellSize;
 

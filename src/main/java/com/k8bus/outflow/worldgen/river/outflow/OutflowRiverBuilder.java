@@ -29,7 +29,7 @@ final class OutflowRiverBuilder {
 			LakeBasinData lake,
 			BasinProfile profile
 	) {
-		boolean litho = profile == BasinProfile.MEGA;
+		boolean litho = profile.isMegaGrid();
 		float[] cX = traced.cX();
 		float[] cZ = traced.cZ();
 		float[] cY = traced.cY();
@@ -273,7 +273,7 @@ final class OutflowRiverBuilder {
 			LakeBasinData lake,
 			BasinProfile profile
 	) {
-		boolean litho = profile == BasinProfile.MEGA;
+		boolean litho = profile.isMegaGrid();
 		double areaBlocks = (double) lake.basinCellCount * (profile.cellSize * profile.cellSize);
 		float logScale = (float) Math.max(0.0, Math.log10(Math.max(100.0, areaBlocks)) - 2.3);
 		float base = (litho ? 1.90f : 1.45f) + logScale * (litho ? 0.75f : 0.58f);

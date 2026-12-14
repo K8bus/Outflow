@@ -1,13 +1,18 @@
 # Changelog
 
-## 0.1.1 (Unreleased)
+## 0.1.1-beta (MC 26.3)
+
+### Basic/Advanced Config UI & 4-Tier Scale Presets
+- Redesigned `OutflowConfigScreen` (Mod Menu) with a top-level **Basic | Advanced** mode switcher: **Basic** exposes high-level presets (**World Scale Preset**, **Lakes Preset** `OFF/RARE/NORMAL/ABUNDANT`, **Glaciers Preset** `OFF/LIGHT/NORMAL/HEAVY`) and core ON/OFF toggles, while **Advanced** keeps full granular sliders, thread settings, and `AUTO` terrain detection rules.
+- Expanded `ScalePreset`, `RegionProfile`, `BasinProfile`, `BiomeLakeArchetype`, `MegaPresetDetector`, and `/outflow config preset` from 2 tiers (`VANILLA`/`MEGA`) to **4 scale tiers** (`VANILLA`, `MEDIUM`, `LARGE`, `MEGA`) plus smarter `AUTO` selection.
+- Removed the redundant `Lake Size Scale` (`sizeScale`) option from `LakeConfig`, `LakeBasinDiscovery`, and `OutflowConfigScreen`, as Priority-Flood lake areas are governed naturally by valley saddles (`spillY`) and the active scale preset.
 
 ### SIA Cross-Macro Continuity, Ice Plateaus & Wind-Eroded Stacks
 - Expanded SIA glacier solver halos (`SiaGlacierConfig`: `VANILLA_HALO_CELLS = 64`, `LITHOSPHERE_HALO_CELLS = 72`) and added `SiaBoundaryStitcher` (`BLEND_CELLS = 4`) backed by split `RAW_CACHE` / `CACHE` single-flight storage in `SiaGlacierField` for seamless glacier borders across `MacroRegion` seams.
 - Enabled `ENABLE_GLACIER_COLLISIONS = true` with sparse clustered, twisted 360°-cliff flat-topped ice plateaus (`SiaCollisionAnalyzer`) featuring vertical wall cracks, sharp ice walls all around, and clustered **wind-eroded blue-ice ostańce** (`sampleWindErodedPillarField` aligned to `field.windX` / `field.windZ` with windward scour moats and leeward snow-drift tails) in `SiaColumnEvaluator`.
 
 ### Steep Fractured Crevasses, Glacial Canyons & Powder Snow Drifts
-- Replaced smooth geometric V-grooves in `SiaColumnEvaluator` with steep, organically fractured chasm walls (`steepFracturedProfile`) biased toward narrow deep slots while keeping wider/shallower variants, varied floor elevations, meandering flat-field glacial canyons, and tension cracks behind calving cliff crowns.
+- Replaced smooth geometric V-grooves in `SiaColumnEvaluator` with steep, organically fractured chasm walls (`steepFracturedProfile`) biased toward narrow deep slots while keeping wider/shallower variants, varied floor elevations, meandering flat-field glacial canyons, and tighter, narrower tension cracks behind calving cliff crowns (free of wide rim craters).
 - Excluded field crevasses, Voronoi rifts, and canyons from steep slopes (`surfSlopeMag >= 0.42f`) and lake calving cliffs (`SiaCliffColumnEvaluator`), keeping notched vertical cracks in plateau walls.
 - Fixed `1×1` sunken pits around `Blocks.POWDER_SNOW` by treating powder snow as normal solid snow terrain in `ChunkColumnUtil.isSolidGlacierSubstrate`, `SiaSnowSurfaceGrid`, and `SiaSnowPostSmoother`, and added organic domain-warped `fbm2D` `POWDER_SNOW` drifts on snowy glacier surfaces (`SiaChunkPlacer.evalGlacierPowderSnowDepth`).
 - Fixed `8×8`-cell / `16×16`-chunk rectangular cutoffs skipping crevasse, rift, canyon, and wind-eroded pillar carving (`SiaColumnEvaluator`) by replacing discontinuous corner `bestLakeW` checks with smooth `lakeWeight`-blended floors (`computeSafeLakeFloor`) and surface-clearance envelopes (`computeLakeAndCalvingSurfaceEnv`).
@@ -17,6 +22,11 @@
 - Broke axis-aligned Voronoi grid rotations in `IceFloeVoronoiSampler` (`~19°`, `~47°`, `~-38°`) with stronger multi-scale warping and cell-site jitter.
 - Updated `IceFloeFeature` / `IceFloePhase` to query `SiaGlacierField` per block (`lagoonMix`) and extended `lagoonBiome` (`COLD_OCEAN`) coverage in `SiaChunkPlacer` (`proglacialDist <= 154.0f`, `groundY <= waterLevel`), eliminating `4×4` biome quart staircases along lake-to-lagoon borders.
 - Added `SnowAndFreezeFeatureMixin` (`@WrapOperation` on `Biome.shouldFreeze` inside vanilla `SnowAndFreezeFeature`) and unified `SiaGlacierField.computeProglacialClearEdge` with `IceFloePhase` open-water cleanup so neighbor-chunk Voronoi biome bleeding cannot freeze `1–2`-block chunk-border strips in elevated proglacial lagoons (`COLD_OCEAN`/`OCEAN`/`LUKEWARM_OCEAN`) into phantom `ICE` / floe frames.
+
+### Watertight Lake Cave Sealing & Smooth Basin Floors
+- Added `LakeCaveShellSealer` wired into `AlpineTarnFeature` stage 2.1 and `LakeChunkPlacer`: seals caves directly beneath lake beds (`BED_SEAL_THICKNESS = 2`) and constructs `1`-block biome-matched retaining rim walls up to `lakeWaterY` (`MAX_SHELL_RADIUS = 1`, including cross-chunk `NanoRegion` neighbors and pending SIA impounded basins via `hasNearbyLakesForShell`) without filling nearby caverns.
+- Reorganized `LakeChunkPlacer` around thread-local `PlacerWorkspace` buffers executing in strict 4-step order (**Shell → Water/Biomes → `LakeBedTheme` Sediments/`tarn_marker` POI → Flora**) and added `LakeBasinData.estimateCaveSafeInterpH` + `LakeChunkPlacer.computeColumnFloorY` to patch collapsed cave corners smoothly without `4×4`/`8×8` staircases.
+- Updated `LakeWaterworksCache` glacier query padding (`544` / `608` blocks in `MEGA` mode) for the expanded SIA glacier solver halos, and recorded glacier shear/thrust walls (`FLAG_ICE_WALL`) and crevasses/flute recesses (`FLAG_CREVASSE`, `NanoRegion.isCrevasseAt`) in `NanoRegionRasterizer`.
 
 ## 0.1.0
 

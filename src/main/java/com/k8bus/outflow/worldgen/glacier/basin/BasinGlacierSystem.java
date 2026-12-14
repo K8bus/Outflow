@@ -104,7 +104,7 @@ public final class BasinGlacierSystem {
 		int macroMinZ = profile.macroMinBlock(macroZ);
 		int macroMaxX = macroMinX + profile.macroSize - 1;
 		int macroMaxZ = macroMinZ + profile.macroSize - 1;
-		float minLakeGlacierDist = profile == RegionProfile.MEGA ? 200.0f : 128.0f;
+		float minLakeGlacierDist = profile.lerp(128.0f, 200.0f);
 		float minLakeGlacierDistSq = minLakeGlacierDist * minLakeGlacierDist;
 
 		List<BasinGlacierPlan> collected = null;

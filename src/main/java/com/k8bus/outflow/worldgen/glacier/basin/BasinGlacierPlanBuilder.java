@@ -214,8 +214,8 @@ final class BasinGlacierPlanBuilder {
 			// 3b. Kierunek spływu od tylnej ściany górskiej (skierowany OD najwyższych zaśnieżonych/lodowych szczytów!)
 			float headDownX = 0.0f;
 			float headDownZ = 0.0f;
-			float r1 = Math.max(equivRadius * 1.45f, profile == RegionProfile.MEGA ? 68.0f : 44.0f);
-			float r2 = Math.max(equivRadius * 2.55f, profile == RegionProfile.MEGA ? 164.0f : 96.0f);
+			float r1 = Math.max(equivRadius * 1.45f, profile.lerp(44.0f, 68.0f));
+			float r2 = Math.max(equivRadius * 2.55f, profile.lerp(96.0f, 164.0f));
 			for (int k = 0; k < 16; k++) {
 				double ang = k * (Math.PI / 8.0);
 				float ca = (float) Math.cos(ang);
@@ -313,7 +313,7 @@ final class BasinGlacierPlanBuilder {
 		float frontProj = minProj + flowSpan * frontFrac;
 
 		// 5. Proporcje zależne od rozmiaru doliny i strumienia lodu (potężne lodowce w głębokich kanionach, zgrabne w małych kotłach)
-		float sizeFactor = Math.min(1.0f, Math.max(0.0f, (equivRadius - 8.0f) / (profile == RegionProfile.MEGA ? 105.0f : 56.0f)));
+		float sizeFactor = Math.min(1.0f, Math.max(0.0f, (equivRadius - 8.0f) / profile.lerp(56.0f, 105.0f)));
 		float fluxFactor = Math.min(1.0f, (float) Math.sqrt(Math.max(1.0f, iceFlux) / 40.0f));
 		float combined = 0.72f * sizeFactor + 0.28f * fluxFactor;
 
@@ -345,7 +345,7 @@ final class BasinGlacierPlanBuilder {
 			float rightWallAbove = 14.0f;
 			float headWallAbove = 24.0f;
 
-			float flankStep = profile == RegionProfile.MEGA ? 36.0f : 24.0f;
+			float flankStep = profile.lerp(24.0f, 36.0f);
 			float anchorProj = (minProj + frontProj) * 0.5f;
 			float anchorX = centroidX + flowX * anchorProj;
 			float anchorZ = centroidZ + flowZ * anchorProj;
@@ -375,14 +375,14 @@ final class BasinGlacierPlanBuilder {
 
 			float flankWallHeight = Math.min(leftWallAbove, rightWallAbove);
 			float maxFlankAbove = Math.max(leftWallAbove, rightWallAbove);
-			float minReqLowFlank = profile == RegionProfile.MEGA ? 8.0f : 5.0f;
-			float minReqHighFlank = profile == RegionProfile.MEGA ? 16.0f : 11.0f;
-			float minReqHead = profile == RegionProfile.MEGA ? 18.0f : 12.0f;
+			float minReqLowFlank = profile.lerp(5.0f, 8.0f);
+			float minReqHighFlank = profile.lerp(11.0f, 16.0f);
+			float minReqHead = profile.lerp(12.0f, 18.0f);
 			if (flankWallHeight < minReqLowFlank || maxFlankAbove < minReqHighFlank || headWallAbove < minReqHead) {
 				return null; // Za płytka dolina -> zostawiamy jako naturalne zamarznięte jezioro alpejskie!
 			}
 
-			float baseMin = profile == RegionProfile.MEGA ? 9.0f : 6.5f;
+			float baseMin = profile.lerp(6.5f, 9.0f);
 			float baseMax = profile.baseMaxIceWallHeight;
 			float rawH = baseMin + combined * Math.max(6.0f, baseMax - baseMin);
 			float containmentCap = Math.max(6.5f, flankWallHeight * 0.52f);
@@ -390,9 +390,9 @@ final class BasinGlacierPlanBuilder {
 			float valleyFillTarget = Math.min(baseMax, Math.max(rawH, Math.min(flankWallHeight * 0.45f, baseMax)));
 			wallHeight = Math.min(valleyFillTarget, Math.min(containmentCap, spanCap)) * BasinGlacierSystem.wallHeightScale;
 
-			slopeRisePerBlock = profile == RegionProfile.MEGA ? 0.082f : 0.105f;
+			slopeRisePerBlock = profile.lerp(0.105f, 0.082f);
 			maxSlopeRise = Math.min(
-					profile == RegionProfile.MEGA ? 48.0f : 30.0f,
+					profile.lerp(30.0f, 48.0f),
 					Math.min(headWallAbove * 0.62f, Math.max(wallHeight * 1.45f, flankWallHeight * 0.80f))
 			) * Math.min(1.4f, BasinGlacierSystem.wallHeightScale);
 			shoveRampLength = 0.0f;
@@ -434,7 +434,7 @@ final class BasinGlacierPlanBuilder {
 		} else {
 			// ICE_SHOVE_PLAINS: naturalne spiętrzenia kier lodu / torosy (~2-4.8 bloku Vanilla, ~2-6.5 bloku Litho)
 			float baseMin = 2.0f;
-			float baseMax = profile == RegionProfile.MEGA ? 6.5f : 4.8f;
+			float baseMax = profile.lerp(4.8f, 6.5f);
 			float rawShove = baseMin + combined * (baseMax - baseMin);
 			float shoveSpanCap = Math.max(2.0f, equivRadius * 0.16f);
 			wallHeight = Math.min(rawShove, shoveSpanCap) * BasinGlacierSystem.wallHeightScale;

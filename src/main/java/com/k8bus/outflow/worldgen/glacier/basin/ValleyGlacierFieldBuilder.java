@@ -148,7 +148,7 @@ final class ValleyGlacierFieldBuilder {
 		float frontBuffer = cellSize * 1.5f;
 		float headPad = cellSize * 1.25f;
 		float tipPad = lake != null ? frontBuffer : cellSize * 1.0f;
-		int maxGlacierCells = profile == RegionProfile.MEGA ? 2400 : 1400;
+		int maxGlacierCells = profile.isMegaGrid() ? 2400 : 1400;
 
 		int[] queue = new int[sArea];
 		int qHead = 0;
@@ -455,7 +455,7 @@ final class ValleyGlacierFieldBuilder {
 		}
 
 		// Przebieg 2a: BFS odległości do wnętrza WYŁĄCZNIE od otwartych krawędzi (nie rusza klifu cielenia ani ścian skalnych!)
-		float featherDist = profile == RegionProfile.MEGA ? 24.0f : 16.0f;
+		float featherDist = profile.lerp(16.0f, 24.0f);
 		int maxFeatherBlocks = (int) Math.ceil(featherDist) + cellSize;
 		while (openHead < openTail) {
 			int idx = openQ[openHead++];

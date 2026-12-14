@@ -60,7 +60,7 @@ final class LakeBasinDiscovery {
 			return List.of();
 		}
 		long startNanos = System.nanoTime();
-		LakeWaterworksCache.currentWaterworksStatus = profile == BasinProfile.MEGA
+		LakeWaterworksCache.currentWaterworksStatus = profile.isMegaGrid()
 				? "Scanning Mega alpine valleys..."
 				: "Scanning regional topography...";
 		List<LakeBasinData> rawBasins = new ArrayList<>();
@@ -71,7 +71,7 @@ final class LakeBasinDiscovery {
 		BiomeResolver biomeResolver = chunkGenerator.getBiomeSource().createCachingResolver(randomState);
 		int seaLevel = heightSampler.getSeaLevel();
 		LakeHeightCache heightCache = new LakeHeightCache(
-				profile == BasinProfile.MEGA ? 16384 : 8192,
+				profile.isMegaGrid() ? 16384 : 8192,
 				profile.cellShift,
 				worldSeed,
 				seaLevel
@@ -289,10 +289,9 @@ final class LakeBasinDiscovery {
 				continue;
 			}
 
-			// Jeśli pełna zamknięta niecka przekracza maksymalny rozmiar dla biomu, obniżamy lustro wody do najwyższego szczelnego podpoziomu
-			int scaledArchMax = Math.max(profile.minBasinCells, Math.round(archetype.maxCells(profile) * lakeCfg.sizeScale));
-			int maxAllowedCells = Math.min(profile.maxExploreCells - 1, Math.max(profile.minBasinCells, Math.round(profile.maxBasinCells * lakeCfg.sizeScale)));
-			int effectiveMaxCells = Math.min(maxAllowedCells, scaledArchMax);
+			// Jeśli pełna zamknięta niecka przekracza maksymalny rozmiar dla presetu/biomu, obniżamy lustro wody do najwyższego szczelnego podpoziomu
+			int maxAllowedCells = Math.min(profile.maxExploreCells - 1, profile.maxBasinCells);
+			int effectiveMaxCells = Math.min(maxAllowedCells, archetype.maxCells(profile));
 			if (poppedCount > effectiveMaxCells && ws.poppedLevel[effectiveMaxCells] <= waterLevel) {
 				waterLevel = ws.poppedLevel[effectiveMaxCells] - 1;
 				if (waterLevel <= 63 || waterLevel <= trueMinY) {
@@ -340,7 +339,7 @@ final class LakeBasinDiscovery {
 			// Rozległe niecki kanionowe w suchych biomach mają podniesioną szansę zachowania, podczas gdy małe kałuże pozostają rzadkie.
 			float keepChance = archetype.keepChance(profile);
 			if (archetype == BiomeLakeArchetype.ARID
-					&& basinCount >= (profile == BasinProfile.MEGA ? 400 : 250)) {
+					&& basinCount >= profile.lerpRound(250.0f, 400.0f)) {
 				keepChance = 0.65f;
 			}
 			if (deterministicBasinRoll(worldSeed, deepestCx, deepestCz) > keepChance) {

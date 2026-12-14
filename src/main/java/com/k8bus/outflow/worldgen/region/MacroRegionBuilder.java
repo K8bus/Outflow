@@ -49,9 +49,7 @@ final class MacroRegionBuilder {
 
 		// Rozwiąż niecki jezior wyrównane 1:1 przez deduplikowaną pamięć podręczną siatki LakeWaterworksCache
 		// (współdzieloną z LakeStructureGuard, z zachowaniem 9-kierunkowego równoległego rozgrzewania C2ME).
-		BasinProfile basinProfile = profile == RegionProfile.MEGA
-				? BasinProfile.MEGA
-				: BasinProfile.VANILLA;
+		BasinProfile basinProfile = profile.basinProfile();
 		ResolvedGridWaterworks lakeWaterworks = LakeWaterworksCache.getResolvedGridWaterworks(
 				ctx.registryAccess(),
 				ctx.heightAccessor(),

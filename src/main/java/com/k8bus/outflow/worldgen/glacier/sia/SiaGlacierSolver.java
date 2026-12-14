@@ -35,7 +35,7 @@ final class SiaGlacierSolver {
 
 		long startNanos = System.nanoTime();
 		RegionProfile profile = ctx.profile();
-		boolean isMega = profile == RegionProfile.MEGA;
+		boolean isMega = profile.isMegaGrid();
 		long seed = ctx.worldSeed();
 
 		int macroMinX = profile.macroMinBlock(macroX);
@@ -49,7 +49,7 @@ final class SiaGlacierSolver {
 		int originBlockZ = macroMinZ - (halo << SiaGlacierConfig.CELL_SHIFT);
 		int spanBlocks = (gridW - 1) << SiaGlacierConfig.CELL_SHIFT;
 
-		float baseEla = (isMega ? 148.0f : 130.0f) + glacierCfg.elaOffsetBlocks;
+		float baseEla = profile.lerp(130.0f, 148.0f) + glacierCfg.elaOffsetBlocks;
 		float minScreenElev = baseEla - 28.0f;
 
 		FastHeightSampler heightSampler = FastHeightSampler.forCurrentThread(
@@ -95,8 +95,8 @@ final class SiaGlacierSolver {
 
 		// 4–5. Wieloskalowy TPI, klimat i bilans masy M_i z lawinami MFD
 		float scale = BasinGlacierSystem.wallHeightScale;
-		float baseAcc = (isMega ? 0.50f : 0.42f) * scale * glacierCfg.accumulationScale;
-		float maxThickness = (isMega ? 56.0f : 36.0f) * Math.max(0.5f, scale);
+		float baseAcc = profile.lerp(0.42f, 0.50f) * scale * glacierCfg.accumulationScale;
+		float maxThickness = profile.lerp(36.0f, 56.0f) * Math.max(0.5f, scale);
 
 		SiaGlacierField.currentGlacierworksStatus = "Computing glacier mass balance...";
 		SiaMassBalanceModel.MassBalanceResult mb = SiaMassBalanceModel.computeMassBalance(
