@@ -2,7 +2,7 @@
 
 [![Minecraft](https://img.shields.io/badge/Minecraft-26.3%20%7C%2026.1.2%20%7C%201.21.1-blue.svg)](https://fabricmc.net/)
 [![Loader](https://img.shields.io/badge/Mod_Loader-Fabric-lightgrey.svg)](https://fabricmc.net/)
-[![Version](https://img.shields.io/badge/Version-0.1.1--beta.3-yellow.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-0.1.1-brightgreen.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-All_Rights_Reserved-red.svg)](LICENSE)
 
 **Outflow** is a worldgen hydrology and cryology mod for **Fabric** that replaces Minecraft's sea-level-locked pools and floating water springs with watershed-driven lakes, physics-based alpine glaciers, 3D calving cliffs, angular ice floes, global snow-layer smoothing, and exposed rock cliffs.
@@ -37,7 +37,7 @@
 
 | Branch | Mod Version | Minecraft | Java | Fabric Loader | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `main` | `0.1.1-beta.3+26.3` | `26.3` | 25 | `>=0.20.1` | Primary target (Beta) |
+| `main` | `0.1.1+26.3` | `26.3` | 25 | `>=0.20.1` | Primary target |
 | `26.1` | `0.1.0+26.1.2` | `26.1.2` | 25 | `>=0.18.4` | Backport |
 | `1.21.1` | `0.1.0+1.21.1` | `1.21.1` | 21 | `>=0.16.0` | Legacy port |
 | `26.4` | `0.1.0+26.4-rc-1` | `26.4-rc-1` | 25 | `>=0.20.1` | Preview port |
@@ -49,7 +49,7 @@ See [VERSION_DIFFERENCES.md](VERSION_DIFFERENCES.md) for API and mixin differenc
 ## Configuration & Commands
 
 Outflow works standalone without extra dependencies (apart from **Fabric API**) and stores modular JSON configs under `config/outflow/`:
-- `outflow.json` — scale preset (`AUTO` / `VANILLA` / `MEGA`), mega-terrain keyword detection, height heuristics
+- `outflow.json` — scale preset (`AUTO` / `VANILLA` / `MEDIUM` / `LARGE` / `MEGA`), mega-terrain keyword detection, height heuristics
 - `glaciers.json` — SIA glaciers, ice-shoves, glacial hydrology, ice-dammed lakes, calving cliffs, ice/snow smoothing
 - `lakes.json` — lake generation & waterworks settings
 - `features.json` — rock cliff exposure, ice floes, and worldgen feature toggles
@@ -60,7 +60,7 @@ Optional **Mod Menu** support provides an in-game tabbed configuration screen (`
 ### Commands
 - `/outflow config` — inspect active config & preset
 - `/outflow config reload` — reload `config/outflow/*.json` and invalidate caches
-- `/outflow config preset <auto|vanilla|mega>` — switch scale preset
+- `/outflow config preset <auto|vanilla|medium|large|mega>` — switch scale preset
 - `/outflow region [lakes|portals|clear]` — inspect region diagnostics or clear region caches
 - `/outflow glacier [scale <0.25..3.0>]` — inspect SIA glacier telemetry or adjust glacier thickness scale
 

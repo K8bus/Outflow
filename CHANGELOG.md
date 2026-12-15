@@ -1,11 +1,6 @@
 # Changelog
 
-## 0.1.1-beta.3 (MC 26.3)
-
-### Glaciers
-- Replaced vanilla surface dirt, grass, snow, powder snow, sand, and clay beneath glaciers with glacier ice down to solid rock or gravel without changing glacier surface height.
-
-## 0.1.1-beta.2 (MC 26.3)
+## 0.1.1 (MC 26.3)
 
 ### Config UI & Scale Presets
 - Redesigned the Mod Menu config screen with **Basic | Advanced** tabs: **Basic** provides simple **World Scale**, **Lakes**, and **Glaciers** presets plus main ON/OFF toggles, while **Advanced** keeps full sliders and auto-detection settings.
@@ -13,6 +8,7 @@
 - Removed the redundant **Lake Size Scale** setting (lake size is now driven naturally by valley terrain and the active world preset).
 
 ### Glaciers, Ice Plateaus, Crevasses & Moulins
+- Replaced vanilla surface dirt, grass, snow, powder snow, sand, and clay beneath glaciers with glacier ice down to solid rock or gravel without changing glacier surface height.
 - Added rare, well-spaced **glacial moulins** (toggleable in config): spiraling, gently tilted or curved ice-lined funnels carved from the glacier surface down into the nearest large underground cave, with cave walls naturally matching local stone.
 - Added rare flat-topped **ice plateaus** with steep cliffs on all sides, vertical wall cracks, and clustered wind-eroded blue-ice pillars aligned with glacier wind.
 - Overhauled **crevasses** into steeper fractured cracks in coherent swarms plus rare large Voronoi rifts (replacing glacial canyons), toned down cracks behind calving cliffs, and kept crevasses off steep slopes and lake cliffs.
