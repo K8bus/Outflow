@@ -112,32 +112,44 @@ public enum BiomeLakeArchetype {
 
 	/** Zwraca minimalną powierzchnię niecki (w komórkach) dla zadanego profilu. */
 	public int minCells(BasinProfile profile) {
-		return profile == BasinProfile.MEGA ? lithoMinCells : vanillaMinCells;
+		if (!profile.isMegaGrid()) {
+			return vanillaMinCells;
+		}
+		return profile == BasinProfile.LARGE
+				? Math.max(profile.minBasinCells, Math.round(lithoMinCells * 0.85f))
+				: lithoMinCells;
 	}
 
 	/** Zwraca maksymalną powierzchnię niecki (w komórkach) dla zadanego profilu. */
 	public int maxCells(BasinProfile profile) {
-		return profile == BasinProfile.MEGA ? lithoMaxCells : vanillaMaxCells;
+		if (!profile.isMegaGrid()) {
+			return profile == BasinProfile.MEDIUM
+					? Math.min(profile.maxBasinCells, Math.round(vanillaMaxCells * 1.9f))
+					: vanillaMaxCells;
+		}
+		return profile == BasinProfile.LARGE
+				? Math.min(profile.maxBasinCells, Math.round(lithoMaxCells * 0.60f))
+				: lithoMaxCells;
 	}
 
 	/** Zwraca minimalną rozpiętość w komórkach dla zadanego profilu. */
 	public int minSpanCells(BasinProfile profile) {
-		return profile == BasinProfile.MEGA ? lithoMinSpanCells : vanillaMinSpanCells;
+		return profile.isMegaGrid() ? lithoMinSpanCells : vanillaMinSpanCells;
 	}
 
 	/** Zwraca minimalną wysokość obrzeża (głębokość misy) dla zadanego profilu. */
 	public int minRimHeight(BasinProfile profile) {
-		return profile == BasinProfile.MEGA ? lithoMinRimHeight : vanillaMinRimHeight;
+		return profile.isMegaGrid() ? lithoMinRimHeight : vanillaMinRimHeight;
 	}
 
 	/** Zwraca wymagany odstęp suchego lądu (w komórkach) od sąsiednich jezior dla zadanego profilu. */
 	public int spacingPadCells(BasinProfile profile) {
-		return profile == BasinProfile.MEGA ? lithoSpacingPadCells : vanillaSpacingPadCells;
+		return profile.lerpRound(vanillaSpacingPadCells, lithoSpacingPadCells);
 	}
 
 	/** Zwraca bazową szansę zachowania niecki dla zadanego profilu. */
 	public float keepChance(BasinProfile profile) {
-		return profile == BasinProfile.MEGA ? lithoKeepChance : vanillaKeepChance;
+		return profile.lerp(vanillaKeepChance, lithoKeepChance);
 	}
 
 	/**
@@ -182,12 +194,12 @@ public enum BiomeLakeArchetype {
 	 * Próbkuje biom w podanych współrzędnych kwartowych i sprawdza, czy jest to wykluczony biom wodny/plażowy.
 	 */
 	public static boolean isDisallowedWaterBiome(
-			NoiseBiomeResolver biomeResolver,
+			NoiseBiomeResolver NoiseBiomeResolver,
 			int quartX,
 			int quartY,
 			int quartZ
 	) {
-		Holder<Biome> biome = biomeResolver.getNoiseBiome(quartX, quartY, quartZ);
+		Holder<Biome> biome = NoiseBiomeResolver.getNoiseBiome(quartX, quartY, quartZ);
 		return isDisallowedWaterBiome(biome);
 	}
 }

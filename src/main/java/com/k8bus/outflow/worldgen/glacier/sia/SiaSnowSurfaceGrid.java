@@ -39,6 +39,8 @@ final class SiaSnowSurfaceGrid {
 	final float[] iceApronDist = new float[W * W];
 	final boolean[] glacierSnowSurface = new boolean[W * W];
 	final boolean[] isSheerCliffCol = new boolean[W * W];
+	final boolean[] isThrustCliffCol = new boolean[W * W];
+	final boolean[] isCrevasseCol = new boolean[W * W];
 	final boolean[] snowZone = new boolean[W * W];
 	final boolean[] underCanopy = new boolean[W * W];
 	final int[] origSolidY = new int[W * W];
@@ -50,6 +52,7 @@ final class SiaSnowSurfaceGrid {
 	float[] openSnow;
 	float[] canopyOpen;
 	float[] cliffEdge;
+	float[] crevasseEdge;
 	float[] iceBorderEdge;
 	float[] minAdjacentBareIceFloor;
 
@@ -60,6 +63,7 @@ final class SiaSnowSurfaceGrid {
 			WorldGenLevel level,
 			ChunkAccess centerChunk,
 			RegionPos.RegionContext regionCtx,
+			NanoRegion centerNano,
 			SiaGlacierField sia,
 			boolean hasSia,
 			int chunkMinX,
@@ -73,6 +77,7 @@ final class SiaSnowSurfaceGrid {
 		SiaSnowSurfaceGrid g = new SiaSnowSurfaceGrid();
 		int lastNeighborChunkX = Integer.MIN_VALUE;
 		int lastNeighborChunkZ = Integer.MIN_VALUE;
+		NanoRegion lastNeighborNano = null;
 		SiaGlacierField lastNeighborSia = null;
 		int seaLevel = level.getSeaLevel();
 
@@ -88,27 +93,31 @@ final class SiaSnowSurfaceGrid {
 					continue;
 				}
 				ChunkAccess c = inCenter ? centerChunk : level.getChunk(cX, cZ);
+				NanoRegion colNano;
+				if (inCenter) {
+					colNano = centerNano;
+				} else {
+					if (cX != lastNeighborChunkX || cZ != lastNeighborChunkZ) {
+						lastNeighborChunkX = cX;
+						lastNeighborChunkZ = cZ;
+						lastNeighborNano = OutflowRegions.getNanoForChunk(regionCtx, cX, cZ);
+						lastNeighborSia = lastNeighborNano != null ? lastNeighborNano.siaGlacier() : null;
+					}
+					colNano = lastNeighborNano;
+				}
 				boolean insideSia = hasSia && wx >= sia.minBlockX && wx <= sia.maxBlockX
 						&& wz >= sia.minBlockZ && wz <= sia.maxBlockZ;
 				if (insideSia) {
 					sia.evaluateColumn(wx, wz, sample);
-				} else if (!inCenter) {
-					if (cX != lastNeighborChunkX || cZ != lastNeighborChunkZ) {
-						lastNeighborChunkX = cX;
-						lastNeighborChunkZ = cZ;
-						NanoRegion neighborNano = OutflowRegions.getNanoForChunk(regionCtx, cX, cZ);
-						lastNeighborSia = neighborNano != null ? neighborNano.siaGlacier() : null;
-					}
-					if (lastNeighborSia != null && !lastNeighborSia.isEmpty()
-							&& wx >= lastNeighborSia.minBlockX && wx <= lastNeighborSia.maxBlockX
-							&& wz >= lastNeighborSia.minBlockZ && wz <= lastNeighborSia.maxBlockZ) {
-						lastNeighborSia.evaluateColumn(wx, wz, sample);
-					} else {
-						sample.reset();
-					}
+				} else if (!inCenter && lastNeighborSia != null && !lastNeighborSia.isEmpty()
+						&& wx >= lastNeighborSia.minBlockX && wx <= lastNeighborSia.maxBlockX
+						&& wz >= lastNeighborSia.minBlockZ && wz <= lastNeighborSia.maxBlockZ) {
+					lastNeighborSia.evaluateColumn(wx, wz, sample);
 				} else {
 					sample.reset();
 				}
+				boolean nanoCrevasse = colNano != null && colNano.isCrevasseAt(wx, wz);
+				boolean nanoIceShove = colNano != null && colNano.hasFlag(wx, wz, NanoRegion.FLAG_ICE_SHOVE);
 
 				int topWs = Math.max(
 						c.getHeight(Heightmap.Types.WORLD_SURFACE, wx & 15, wz & 15),
@@ -128,7 +137,8 @@ final class SiaSnowSurfaceGrid {
 					surfY--;
 				}
 				boolean topIsFluidOrAir = topState.isAir() || !topState.getFluidState().isEmpty();
-				boolean glacierBody = sample.hasIce && !sample.isIceberg && !sample.isGrowler && !sample.isSubmergedShelf;
+				boolean glacierBody = sample.hasIce && !sample.isIceberg && !sample.isGrowler && !sample.isSubmergedShelf
+						&& (!inCenter || surfY >= sample.iceBottomY - 4 || sample.isCrevasse);
 				if (topIsFluidOrAir && (inCenter || !glacierBody)) {
 					continue;
 				}
@@ -149,11 +159,26 @@ final class SiaSnowSurfaceGrid {
 						|| solidState.is(BlockTags.LEAVES) || solidState.is(BlockTags.LOGS);
 				boolean isBareIceMat = SiaBlockPalette.isPureIce(solidState);
 
-				boolean suppressSnow = (sample.isThrustCliff && !sample.hasSnowSurface) || sample.isCrevasse || sample.isMoraineStreak
+				boolean isCrevasse = sample.isCrevasse || nanoCrevasse;
+				boolean suppressSnow = (sample.isThrustCliff && !sample.hasSnowSurface) || isCrevasse || sample.isMoraineStreak
 						|| sample.isMeltChannel || sample.isIcefall;
 				boolean hasSnowLayer = glacierBody && !suppressSnow && sample.hasSnowLayer;
+				if (inCenter && glacierBody && !isFoliage && !topIsFluidOrAir
+						&& sample.renderThickness >= 0.45f
+						&& solidY >= sample.iceBottomY - 2 && solidY <= sample.iceTopY + 2
+						&& SiaBlockPalette.isSoilOrGrass(solidState)
+						&& !ChunkColumnUtil.isInsideProtectedStructure3D(structureBoxes, wx, solidY, surfY, wz)) {
+					BlockState healed = hasSnowLayer ? SiaBlockPalette.SNOW_BLOCK_STATE : SiaBlockPalette.PACKED_ICE_STATE;
+					centerChunk.setBlockState(pos.set(wx, solidY, wz), healed, 2);
+					solidState = healed;
+					if (!isSnowLayer) {
+						topState = healed;
+					}
+					isGlacierMat = true;
+					isBareIceMat = !hasSnowLayer;
+				}
 				boolean apronAllowed = glacierBody && !hasSnowLayer && !topIsFluidOrAir && !isFoliage
-						&& !sample.isSheerCliff && !sample.isThrustCliff && !sample.isCrevasse
+						&& !sample.isSheerCliff && !sample.isThrustCliff && !isCrevasse
 						&& !sample.isMeltChannel && !sample.isIcefall && !sample.isMoraineStreak;
 
 				// Dla marginesu sąsiednich chunków (!inCenter) wyznacz niezmienniczą wysokość lodowca z SIA
@@ -163,7 +188,7 @@ final class SiaSnowSurfaceGrid {
 									structureBoxes, wx, wz, Math.min(solidY, (int) sample.bedInterp), sample.renderThickness)
 							: 1.0f;
 					boolean nunatakAbove = !topIsFluidOrAir && !isGlacierMat && !isFoliage
-							&& solidState.isSolidRender() && solidY > sample.iceTopY;
+							&& (solidState.isSolidRender() || solidState.is(Blocks.POWDER_SNOW)) && solidY > sample.iceTopY;
 					if (structMask >= 0.999f && !nunatakAbove) {
 						float analyticTop = sample.topYFloat;
 						if (sample.isSnoutEdge && !sample.isSheerCliff && !sample.isOverLake
@@ -189,11 +214,13 @@ final class SiaSnowSurfaceGrid {
 						} else {
 							exactH = analyticTop + 1.0f;
 							g.canSmooth[idx] = true;
-							g.isSheerCliffCol[idx] = sample.isSheerCliff;
+							g.isSheerCliffCol[idx] = sample.isSheerCliff || sample.isThrustCliff;
 						}
 						g.valid[idx] = true;
 						g.solidOrSnow[idx] = true;
 						g.isGlacierCol[idx] = true;
+						g.isThrustCliffCol[idx] = sample.isThrustCliff;
+						g.isCrevasseCol[idx] = isCrevasse;
 						g.glacierSnowSurface[idx] = hasSnowLayer && sample.hasSnowSurface;
 						g.canLowerSolid[idx] = hasSnowLayer;
 						g.h[idx] = exactH;
@@ -206,10 +233,10 @@ final class SiaSnowSurfaceGrid {
 				}
 
 				if (glacierBody && !hasSnowLayer) {
-					// Nagi lód (wygładzony już niezależnie w Etapie 1): usuń wyłącznie niechciany waniliowy naleśnik SNOW[1]
+					// Nagi lód (wygładzony już niezależnie w Etapie 1): usuń niechcianą warstwę SNOW ze szczelin, klifów i nagiego lodu
 					g.isBareIceCol[idx] = true;
 					g.canIceApron[idx] = apronAllowed && isBareIceMat;
-					if (isSnowLayer && existingLayers == 1 && (isBareIceMat || sample.isThrustCliff || sample.isSheerCliff || sample.isCrevasse)) {
+					if (isSnowLayer && (existingLayers == 1 || isCrevasse) && (isBareIceMat || sample.isThrustCliff || sample.isSheerCliff || isCrevasse)) {
 						if (inCenter) {
 							pos.set(wx, surfY, wz);
 							centerChunk.setBlockState(pos, SiaBlockPalette.AIR_STATE, 2);
@@ -225,17 +252,29 @@ final class SiaSnowSurfaceGrid {
 					boolean thinSnout = sample.isSnoutEdge && !sample.isSheerCliff && !sample.isOverLake
 							&& sample.lakeWaterY == SiaGlacierConfig.UNSET_LAKE && sample.renderThickness < 1.8f;
 					float idealH = sample.topYFloat + 1.0f;
-					float tol = sample.isSheerCliff ? 1.5f : 1.25f;
-					if (!thinSnout && Math.abs(exactH - idealH) <= tol) {
+					float tol = (sample.isSheerCliff || sample.isThrustCliff) ? 1.5f : 1.25f;
+					if (!solidState.is(Blocks.POWDER_SNOW) && !thinSnout && Math.abs(exactH - idealH) <= tol) {
 						exactH = idealH;
 					} else if (isSnowLayer && existingLayers == 1 && sample.snowCapLayers == 0 && solidY == sample.iceTopY) {
 						exactH = solidY + 1.0f;
 					}
 					g.canSmooth[idx] = true;
-					g.isSheerCliffCol[idx] = sample.isSheerCliff;
+					g.isSheerCliffCol[idx] = sample.isSheerCliff || sample.isThrustCliff;
 					if (inCenter) {
 						g.anySmoothable = true;
 					}
+				} else if (!glacierBody && nanoCrevasse) {
+					g.isCrevasseCol[idx] = true;
+					if (isSnowLayer) {
+						if (inCenter) {
+							pos.set(wx, surfY, wz);
+							centerChunk.setBlockState(pos, SiaBlockPalette.AIR_STATE, 2);
+						}
+						isSnowLayer = false;
+						existingLayers = 0;
+						surfY = solidY;
+					}
+					exactH = solidY + 1.0f;
 				} else if (!glacierBody) {
 					// Stoki naturalne poza lodowcem: niezmiennicza wysokość bazowa solidY (nigdy nie zmieniamy pełnych bloków)
 					if (isFoliage) {
@@ -263,10 +302,11 @@ final class SiaSnowSurfaceGrid {
 						}
 						g.underCanopy[idx] = true;
 						isFoliage = false;
-						if (!groundState.isSolidRender()) {
+						if (!groundState.isSolidRender() && !groundState.is(Blocks.POWDER_SNOW)) {
 							int terrainY = groundY;
 							BlockState terrainState = groundState;
-							for (int step = 0; step < 2 && terrainY > minY + 2 && !terrainState.isSolidRender(); step++) {
+							for (int step = 0; step < 2 && terrainY > minY + 2
+									&& !terrainState.isSolidRender() && !terrainState.is(Blocks.POWDER_SNOW); step++) {
 								terrainY--;
 								terrainState = c.getBlockState(pos.set(wx, terrainY, wz));
 							}
@@ -320,10 +360,11 @@ final class SiaSnowSurfaceGrid {
 								}
 							}
 						}
-					} else if (!isSnowLayer && !solidState.isSolidRender()) {
+					} else if (!isSnowLayer && !solidState.isSolidRender() && !solidState.is(Blocks.POWDER_SNOW)) {
 						int terrainY = solidY;
 						BlockState terrainState = solidState;
-						for (int step = 0; step < 2 && terrainY > minY + 2 && !terrainState.isSolidRender(); step++) {
+						for (int step = 0; step < 2 && terrainY > minY + 2
+								&& !terrainState.isSolidRender() && !terrainState.is(Blocks.POWDER_SNOW); step++) {
 							terrainY--;
 							terrainState = c.getBlockState(pos.set(wx, terrainY, wz));
 						}
@@ -361,7 +402,7 @@ final class SiaSnowSurfaceGrid {
 								&& (solidState.is(Blocks.POWDER_SNOW) || ChunkColumnUtil.canSupportSnowLayer(c, pos.set(wx, solidY, wz), solidState))
 								&& !ChunkColumnUtil.isInsideProtectedStructure3D(structureBoxes, wx, solidY, surfY, wz)) {
 							g.canSmooth[idx] = true;
-							g.snowZone[idx] = true;
+							g.snowZone[idx] = !nanoIceShove;
 							if (inCenter) {
 								g.anySmoothable = true;
 							}
@@ -371,8 +412,11 @@ final class SiaSnowSurfaceGrid {
 				}
 
 				g.valid[idx] = true;
-				g.solidOrSnow[idx] = !isFoliage && (isGlacierMat || isSnowLayer || solidState.isSolidRender());
+				g.solidOrSnow[idx] = !isFoliage && (isGlacierMat || isSnowLayer
+						|| solidState.isSolidRender() || solidState.is(Blocks.POWDER_SNOW));
 				g.isGlacierCol[idx] = glacierBody;
+				g.isThrustCliffCol[idx] = sample.isThrustCliff;
+				g.isCrevasseCol[idx] = isCrevasse;
 				g.glacierSnowSurface[idx] = hasSnowLayer && sample.hasSnowSurface;
 				g.canLowerSolid[idx] = hasSnowLayer && (solidState.is(Blocks.SNOW_BLOCK) || solidState.is(Blocks.POWDER_SNOW));
 				g.h[idx] = exactH;
@@ -388,13 +432,14 @@ final class SiaSnowSurfaceGrid {
 			int row = gz * W;
 			for (int gx = 3; gx < W - 3; gx++) {
 				int idx = row + gx;
-				if (!g.canIceApron[idx]) continue;
+				if (!g.canIceApron[idx] || g.isCrevasseCol[idx]) continue;
 				float bestDistSq = 100.0f;
 				for (int dz = -3; dz <= 3; dz++) {
 					int nRow = (gz + dz) * W;
 					for (int dx = -3; dx <= 3; dx++) {
 						int dSq = dx * dx + dz * dz;
 						if (dSq == 0 || dSq > 10 || dSq >= bestDistSq) continue;
+						if (dSq > 2 && g.isCrevasseCol[(gz + (dz / 2)) * W + (gx + (dx / 2))]) continue;
 						int nIdx = nRow + (gx + dx);
 						if (g.isGlacierCol[nIdx] && !g.isBareIceCol[nIdx] && g.canSmooth[nIdx]) {
 							bestDistSq = dSq;
@@ -531,7 +576,8 @@ final class SiaSnowSurfaceGrid {
 				for (int dz = -1; dz <= 1 && !nearSheer; dz++) {
 					int nRow = (gz + dz) * W;
 					for (int dx = -1; dx <= 1; dx++) {
-						if (isSheerCliffCol[nRow + (gx + dx)]) {
+						int nIdx = nRow + (gx + dx);
+						if (isSheerCliffCol[nIdx] || isThrustCliffCol[nIdx]) {
 							nearSheer = true;
 							break;
 						}
@@ -539,6 +585,29 @@ final class SiaSnowSurfaceGrid {
 				}
 				if (nearSheer) {
 					cliffEdge[idx] = 0.65f;
+				}
+			}
+		}
+
+		float[] crevasseEdge = new float[W * W];
+		for (int gz = 1; gz < W - 1; gz++) {
+			int row = gz * W;
+			for (int gx = 1; gx < W - 1; gx++) {
+				int idx = row + gx;
+				if (!isGlacierCol[idx] || isBareIceCol[idx] || !canSmooth[idx] || isCrevasseCol[idx]) continue;
+				boolean nearCrevasse = false;
+				for (int dz = -1; dz <= 1 && !nearCrevasse; dz++) {
+					int nRow = (gz + dz) * W;
+					for (int dx = -1; dx <= 1; dx++) {
+						if (dx == 0 && dz == 0) continue;
+						if (isCrevasseCol[nRow + (gx + dx)]) {
+							nearCrevasse = true;
+							break;
+						}
+					}
+				}
+				if (nearCrevasse) {
+					crevasseEdge[idx] = 1.0f;
 				}
 			}
 		}
@@ -558,7 +627,7 @@ final class SiaSnowSurfaceGrid {
 					for (int dx = -1; dx <= 1; dx++) {
 						if (dx == 0 && dz == 0) continue;
 						int nIdx = nRow + (gx + dx);
-						if (isBareIceCol[nIdx]) {
+						if (isBareIceCol[nIdx] && !isCrevasseCol[nIdx] && !isSheerCliffCol[nIdx] && !isThrustCliffCol[nIdx]) {
 							touchesBareIce = true;
 							if (origH[nIdx] <= origH[idx] + 0.125f && origH[nIdx] > maxSameLevelIce) {
 								maxSameLevelIce = origH[nIdx];
@@ -577,6 +646,7 @@ final class SiaSnowSurfaceGrid {
 		this.openSnow = openSnow;
 		this.canopyOpen = canopyOpen;
 		this.cliffEdge = cliffEdge;
+		this.crevasseEdge = crevasseEdge;
 		this.iceBorderEdge = iceBorderEdge;
 		this.minAdjacentBareIceFloor = minAdjacentBareIceFloor;
 	}

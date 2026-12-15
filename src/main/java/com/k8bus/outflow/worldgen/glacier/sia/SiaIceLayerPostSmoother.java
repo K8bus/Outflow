@@ -32,6 +32,7 @@ final class SiaIceLayerPostSmoother {
 			WorldGenLevel level,
 			ChunkAccess centerChunk,
 			RegionPos.RegionContext regionCtx,
+			NanoRegion centerNano,
 			SiaGlacierField sia,
 			boolean hasSia,
 			int chunkMinX,
@@ -58,6 +59,7 @@ final class SiaIceLayerPostSmoother {
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		int lastNeighborChunkX = Integer.MIN_VALUE;
 		int lastNeighborChunkZ = Integer.MIN_VALUE;
+		NanoRegion lastNeighborNano = null;
 		SiaGlacierField lastNeighborSia = null;
 		boolean anyIceSmoothable = false;
 
@@ -73,24 +75,26 @@ final class SiaIceLayerPostSmoother {
 					continue;
 				}
 				ChunkAccess c = inCenter ? centerChunk : level.getChunk(cX, cZ);
+				NanoRegion colNano;
+				if (inCenter) {
+					colNano = centerNano;
+				} else {
+					if (cX != lastNeighborChunkX || cZ != lastNeighborChunkZ) {
+						lastNeighborChunkX = cX;
+						lastNeighborChunkZ = cZ;
+						lastNeighborNano = OutflowRegions.getNanoForChunk(regionCtx, cX, cZ);
+						lastNeighborSia = lastNeighborNano != null ? lastNeighborNano.siaGlacier() : null;
+					}
+					colNano = lastNeighborNano;
+				}
 				boolean insideSia = hasSia && wx >= sia.minBlockX && wx <= sia.maxBlockX
 						&& wz >= sia.minBlockZ && wz <= sia.maxBlockZ;
 				if (insideSia) {
 					sia.evaluateColumn(wx, wz, sample);
-				} else if (!inCenter) {
-					if (cX != lastNeighborChunkX || cZ != lastNeighborChunkZ) {
-						lastNeighborChunkX = cX;
-						lastNeighborChunkZ = cZ;
-						NanoRegion neighborNano = OutflowRegions.getNanoForChunk(regionCtx, cX, cZ);
-						lastNeighborSia = neighborNano != null ? neighborNano.siaGlacier() : null;
-					}
-					if (lastNeighborSia != null && !lastNeighborSia.isEmpty()
-							&& wx >= lastNeighborSia.minBlockX && wx <= lastNeighborSia.maxBlockX
-							&& wz >= lastNeighborSia.minBlockZ && wz <= lastNeighborSia.maxBlockZ) {
-						lastNeighborSia.evaluateColumn(wx, wz, sample);
-					} else {
-						sample.reset();
-					}
+				} else if (!inCenter && lastNeighborSia != null && !lastNeighborSia.isEmpty()
+						&& wx >= lastNeighborSia.minBlockX && wx <= lastNeighborSia.maxBlockX
+						&& wz >= lastNeighborSia.minBlockZ && wz <= lastNeighborSia.maxBlockZ) {
+					lastNeighborSia.evaluateColumn(wx, wz, sample);
 				} else {
 					sample.reset();
 				}
@@ -99,6 +103,7 @@ final class SiaIceLayerPostSmoother {
 				if (!glacierBody) {
 					continue;
 				}
+				boolean isCrevasse = sample.isCrevasse || (colNano != null && colNano.isCrevasseAt(wx, wz));
 
 				int topWs = Math.max(
 						c.getHeight(Heightmap.Types.WORLD_SURFACE, wx & 15, wz & 15),
@@ -125,7 +130,7 @@ final class SiaIceLayerPostSmoother {
 				boolean isGlacierMat = SiaBlockPalette.isGlacierSnowOrIce(solidState);
 				boolean isFoliage = topState.is(BlockTags.LEAVES) || topState.is(BlockTags.LOGS)
 						|| solidState.is(BlockTags.LEAVES) || solidState.is(BlockTags.LOGS);
-				boolean suppressSnow = (sample.isThrustCliff && !sample.hasSnowSurface) || sample.isCrevasse || sample.isMoraineStreak
+				boolean suppressSnow = (sample.isThrustCliff && !sample.hasSnowSurface) || isCrevasse || sample.isMoraineStreak
 						|| sample.isMeltChannel || sample.isIcefall;
 				boolean expectedSnowLayer = !suppressSnow && sample.hasSnowLayer;
 
@@ -138,7 +143,7 @@ final class SiaIceLayerPostSmoother {
 					boolean nunatakAbove = !topIsFluidOrAir && !isGlacierMat && !isFoliage
 							&& solidState.isSolidRender() && solidY > sample.iceCoreTopY;
 					if (structMask >= 0.999f && !nunatakAbove) {
-						int analyticIceY = sample.iceCoreTopY;
+						int analyticIceY = (sample.isThrustCliff && !expectedSnowLayer) ? sample.iceTopY : sample.iceCoreTopY;
 						boolean hasIceCore = analyticIceY >= sample.iceBottomY;
 						if (sample.isSnoutEdge && !sample.isSheerCliff && !sample.isOverLake
 								&& sample.lakeWaterY == SiaGlacierConfig.UNSET_LAKE && sample.renderThickness < 1.8f) {
@@ -166,8 +171,8 @@ final class SiaIceLayerPostSmoother {
 						if (hasIceCore) {
 							float hVal = analyticIceY + 1.0f;
 							validIce[idx] = true;
-							canSmoothIce[idx] = !sample.isCrevasse && !sample.isThrustCliff;
-							iceSheerCliff[idx] = sample.isSheerCliff && !sample.isCrevasse;
+							canSmoothIce[idx] = !isCrevasse && !sample.isThrustCliff;
+							iceSheerCliff[idx] = sample.isSheerCliff && !isCrevasse;
 							iceH[idx] = hVal;
 							origIceH[idx] = hVal;
 							origIceY[idx] = analyticIceY;
@@ -182,24 +187,32 @@ final class SiaIceLayerPostSmoother {
 				}
 
 				// Zlokalizuj rzeczywisty strop warstwy lodu pod ewentualną pokrywą SNOW / SNOW_BLOCK
-				int scanY = surfY;
-				boolean sawSnowBlock = false;
 				int foundIceY = Integer.MIN_VALUE;
-				for (int step = 0; step < 9 && scanY > minY + 2; step++) {
-					BlockState st = c.getBlockState(pos.set(wx, scanY, wz));
-					if (st.is(Blocks.SNOW)) {
-						scanY--;
-						continue;
+				boolean sawSnowBlock = false;
+				if (sample.isThrustCliff && !expectedSnowLayer) {
+					int checkY = isSnowLayer ? solidY : surfY;
+					BlockState wallTop = isSnowLayer ? solidState : topState;
+					if (SiaBlockPalette.isGlacierSnowOrIce(wallTop)) {
+						foundIceY = checkY;
 					}
-					if (st.is(Blocks.SNOW_BLOCK) || st.is(Blocks.POWDER_SNOW)) {
-						sawSnowBlock = true;
-						scanY--;
-						continue;
+				} else {
+					int scanY = surfY;
+					for (int step = 0; step < 9 && scanY > minY + 2; step++) {
+						BlockState st = c.getBlockState(pos.set(wx, scanY, wz));
+						if (st.is(Blocks.SNOW)) {
+							scanY--;
+							continue;
+						}
+						if (st.is(Blocks.SNOW_BLOCK) || st.is(Blocks.POWDER_SNOW)) {
+							sawSnowBlock = true;
+							scanY--;
+							continue;
+						}
+						if (SiaBlockPalette.isPureIce(st)) {
+							foundIceY = scanY;
+						}
+						break;
 					}
-					if (SiaBlockPalette.isPureIce(st)) {
-						foundIceY = scanY;
-					}
-					break;
 				}
 				if (foundIceY == Integer.MIN_VALUE) {
 					continue;
@@ -214,7 +227,7 @@ final class SiaIceLayerPostSmoother {
 				iceH[idx] = hVal;
 				origIceH[idx] = hVal;
 				hasSnowAbove[idx] = sawSnowBlock;
-				if (!isFoliage && !sample.isCrevasse && !sample.isThrustCliff) {
+				if (!isFoliage && !isCrevasse && !sample.isThrustCliff) {
 					canSmoothIce[idx] = true;
 					iceSheerCliff[idx] = sample.isSheerCliff;
 					if (inCenter) {

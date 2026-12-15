@@ -46,7 +46,7 @@ public final class CryoRegimeClassifier {
 	public static CryoRegime classifyBasinRegime(
 			RegionPos.RegionContext ctx,
 			MegaRegion mega,
-			NoiseBiomeResolver biomeResolver,
+			NoiseBiomeResolver NoiseBiomeResolver,
 			FastHeightSampler heightSampler,
 			Holder<Biome> centerBiome,
 			LakeBasinData lake,
@@ -59,7 +59,7 @@ public final class CryoRegimeClassifier {
 
 		// Awansuj tylko wyraźne, wysoko położone doliny górskie (nigdy płaskich równin ani małych oczek wodnych)
 		RegionProfile profile = ctx.profile();
-		int minValleyCells = profile == RegionProfile.MEGA ? 12 : 12;
+		int minValleyCells = 12;
 		if (lake.basinCellCount < minValleyCells || lake.waterLevel < seaLevel + 16) {
 			return base;
 		}
@@ -82,11 +82,11 @@ public final class CryoRegimeClassifier {
 		int cz = (lake.minBlockZ + lake.maxBlockZ) >> 1;
 		int cellSize = 1 << lake.cellShift;
 		float equivRadius = (float) Math.sqrt((double) lake.basinCellCount * cellSize * cellSize / Math.PI);
-		int r1 = Math.round(Math.max(equivRadius * 1.25f, profile == RegionProfile.MEGA ? 56.0f : 36.0f));
-		int r2 = Math.round(Math.max(equivRadius * 1.95f, profile == RegionProfile.MEGA ? 124.0f : 76.0f));
-		int r3 = Math.round(Math.max(equivRadius * 2.65f, profile == RegionProfile.MEGA ? 200.0f : 120.0f));
-		int wallRiseThreshold = profile == RegionProfile.MEGA ? 22 : 15;
-		int minPeakRise = profile == RegionProfile.MEGA ? 30 : 20;
+		int r1 = Math.round(Math.max(equivRadius * 1.25f, profile.lerp(36.0f, 56.0f)));
+		int r2 = Math.round(Math.max(equivRadius * 1.95f, profile.lerp(76.0f, 124.0f)));
+		int r3 = Math.round(Math.max(equivRadius * 2.65f, profile.lerp(120.0f, 200.0f)));
+		int wallRiseThreshold = profile.lerpRound(15.0f, 22.0f);
+		int minPeakRise = profile.lerpRound(20.0f, 30.0f);
 
 		int glacialPeakSectors = 0;
 		int highWallSectors = 0;
@@ -122,7 +122,7 @@ public final class CryoRegimeClassifier {
 			}
 			if (bestRise >= wallRiseThreshold) {
 				highWallSectors++;
-				Holder<Biome> peakBiome = biomeResolver.getNoiseBiome(
+				Holder<Biome> peakBiome = NoiseBiomeResolver.getNoiseBiome(
 						bestX >> 2, Math.max(seaLevel + 16, bestH) >> 2, bestZ >> 2
 				);
 				if (isGlacialPeakBiome(peakBiome, bestH, seaLevel)) {

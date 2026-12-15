@@ -108,10 +108,33 @@ public final class SiaColumnSample {
 	public float cliffDamSafety;
 	/** Lokalny wskaźnik kształtu linii cielenia: {@code +1} = wysunięte żebro seraka, {@code -1} = wklęsła zatoka cielenia. */
 	public float cliffRibFactor;
+	/** Wysokość bazowa Y styku ściany nasunięcia z powierzchnią niższego lodowca (lub {@link Integer#MIN_VALUE}). */
+	public int cliffRefBaseY;
 	/** Intensywność ściany/grubości lodu (0..100) przekazywana do kafelka {@link NanoRegion}. */
 	public byte wallIntensity;
 	/** Bufor roboczy do bezalokacyjnego próbkowania wielokątnych płyt kry z {@link IceFloePhase}. */
 	final FloePlateSample floeScratch = new FloePlateSample();
+	/** Bufory robocze współdzielonego rzeźbienia szczelin i kanionów bez alokacji. */
+	float crevasseCutScratch;
+	float crevasseLipFadeScratch;
+	boolean crevasseHitWallScratch;
+	int crevasseWallBaseYScratch;
+	/** Bufory robocze cech kolizyjnych i ostańców z {@link SiaColumnSurfaceFeatures} bez alokacji. */
+	float collTopYFloat;
+	boolean collThrustCliff;
+	boolean collThrustPrecipice;
+	boolean collThrustFlute;
+	boolean collThrustCrack;
+	boolean collThrustOverhang;
+	int collThrustOverhangBotY;
+	int collThrustRefBaseY;
+	float collThrustShoulderSnowFade;
+	float collOstaniecSnowFactor;
+	float collPlateauTopMask;
+	int collPillarWallIntensity;
+	/** Wysokość Y powierzchni przed wycięciem szczeliny oraz znormalizowany ułamek głębokości wcięcia [0..1]. */
+	public float crevassePreTopYFloat;
+	public float crevasseCutRatio;
 
 	/** Zeruje wszystkie pola przed ponowną ewaluacją kolejnej kolumny. */
 	public void reset() {
@@ -159,6 +182,8 @@ public final class SiaColumnSample {
 		snowCapLayers = 0;
 		snowCover = 0.0f;
 		proglacialDist = SiaGlacierConfig.UNSET_PROGLACIAL;
+		crevassePreTopYFloat = 0.0f;
+		crevasseCutRatio = 0.0f;
 		flowPhase = 0.0f;
 		cliffFrontSigned = 0.0f;
 		cliffUndercutDepth = 0.0f;
@@ -168,6 +193,11 @@ public final class SiaColumnSample {
 		cliffWarp = 0.0f;
 		cliffDamSafety = 1.0f;
 		cliffRibFactor = 0.0f;
+		cliffRefBaseY = Integer.MIN_VALUE;
 		wallIntensity = 0;
+		crevasseCutScratch = 0.0f;
+		crevasseLipFadeScratch = 1.0f;
+		crevasseHitWallScratch = false;
+		crevasseWallBaseYScratch = 0;
 	}
 }

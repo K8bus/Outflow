@@ -28,9 +28,53 @@ public enum BasinProfile {
 			600,   // flatAbortCells -> próg szybkiego przerwania na płaskim terenie
 			64,    // maxLakeDepth -> maksymalna głębokość jeziora
 			14,    // singleBlockFreeboardMaxRim -> maksymalna wysokość obrzeża z 1-blokowym zapasem brzegu
-			0      // largeBasinMaxHollowRimCells -> limit pustych komórek obrzeża dla dużych niecek
+			0,     // largeBasinMaxHollowRimCells -> limit pustych komórek obrzeża dla dużych niecek
+			false, // megaGrid (512 / 4x4)
+			0.0f   // scaleBlend
 	),
-	/** Profil wielkoskalowy dla generatorów Mega (Tectonic, Lithosphere, Terratonic, JJ Thunder To The Max; siatka 1024x1024, komórki 8x8). */
+	/** Profil pośredni dla większych dolin na dokładnej siatce 512x512, komórki 4x4. */
+	MEDIUM(
+			512,   // gridSize
+			8,     // maxLakesPerGrid
+			2,     // cellShift -> 4x4 bloki
+			2,     // scanStepCells -> co 8 bloków
+			24,    // maxDescentSteps -> do 96 bloków zejścia
+			60,    // floodRadiusCells -> +/-240 bloków (maks. rozpiętość 480x480)
+			5400,  // maxBasinCells -> do ~86 400 bloków^2
+			6800,  // maxExploreCells
+			11,    // minBasinCells
+			3,     // minBasinSpanCells
+			2,     // minRimHeight
+			13,    // spacingPadCells
+			720,   // flatAbortCells
+			96,    // maxLakeDepth
+			18,    // singleBlockFreeboardMaxRim
+			1,     // largeBasinMaxHollowRimCells
+			false, // megaGrid (512 / 4x4)
+			0.35f  // scaleBlend
+	),
+	/** Profil duży dla generatorów typu Tectonic / Terratonic (siatka 1024x1024, komórki 8x8). */
+	LARGE(
+			1024,  // gridSize
+			8,     // maxLakesPerGrid
+			3,     // cellShift -> 8x8 bloków
+			2,     // scanStepCells -> co 16 bloków
+			36,    // maxDescentSteps -> do 288 bloków zejścia
+			48,    // floodRadiusCells -> +/-384 bloków (maks. rozpiętość 768x768)
+			2800,  // maxBasinCells -> do ~179 200 bloków^2
+			4600,  // maxExploreCells
+			12,    // minBasinCells
+			3,     // minBasinSpanCells
+			3,     // minRimHeight
+			15,    // spacingPadCells
+			820,   // flatAbortCells
+			128,   // maxLakeDepth
+			22,    // singleBlockFreeboardMaxRim
+			2,     // largeBasinMaxHollowRimCells
+			true,  // megaGrid (1024 / 8x8)
+			0.70f  // scaleBlend
+	),
+	/** Profil wielkoskalowy dla generatorów Mega (Lithosphere, JJ Thunder To The Max; siatka 1024x1024, komórki 8x8). */
 	MEGA(
 			1024,  // gridSize (w blokach) — amortyzuje skan na 4096 chunków i gwarantuje ciągłość 3x3 dla niecek +/-512
 			8,     // maxLakesPerGrid -> górny limit bezpieczeństwa; właściwą liczbę steruje budżet biomowy (GRID_LAKE_BUDGET)
@@ -47,7 +91,9 @@ public enum BasinProfile {
 			900,   // flatAbortCells -> próg szybkiego przerwania na płaskim terenie
 			160,   // maxLakeDepth -> głębokie górskie jeziora polodowcowe
 			24,    // singleBlockFreeboardMaxRim -> maksymalna wysokość obrzeża z 1-blokowym zapasem brzegu
-			2      // largeBasinMaxHollowRimCells -> pojedyncza kieszeń jaskiniowa nie odrzuci wielkiego jeziora dolinowego
+			2,     // largeBasinMaxHollowRimCells -> pojedyncza kieszeń jaskiniowa nie odrzuci wielkiego jeziora dolinowego
+			true,  // megaGrid (1024 / 8x8)
+			1.0f   // scaleBlend
 	);
 
 	/** Rozmiar boku komórki siatki regionalnej w blokach. */
@@ -92,6 +138,10 @@ public enum BasinProfile {
 	public final int singleBlockFreeboardMaxRim;
 	/** Liczba dopuszczalnych wydrążonych komórek obrzeża dla dużych niecek. */
 	public final int largeBasinMaxHollowRimCells;
+	/** Czy profil korzysta z siatki wielkoskalowej ({@code gridSize = 1024}, {@code cellShift = 3}). */
+	public final boolean megaGrid;
+	/** Znormalizowany współczynnik skali [0..1] pomiędzy {@link #VANILLA} (0) a {@link #MEGA} (1). */
+	public final float scaleBlend;
 
 	/** Inicjalizuje stałe geometryczne i limity obliczeniowe wybranego profilu skali. */
 	BasinProfile(
@@ -110,7 +160,9 @@ public enum BasinProfile {
 			int flatAbortCells,
 			int maxLakeDepth,
 			int singleBlockFreeboardMaxRim,
-			int largeBasinMaxHollowRimCells
+			int largeBasinMaxHollowRimCells,
+			boolean megaGrid,
+			float scaleBlend
 	) {
 		this.gridSize = gridSize;
 		this.maxLakesPerGrid = maxLakesPerGrid;
@@ -133,5 +185,22 @@ public enum BasinProfile {
 		this.maxLakeDepth = maxLakeDepth;
 		this.singleBlockFreeboardMaxRim = singleBlockFreeboardMaxRim;
 		this.largeBasinMaxHollowRimCells = largeBasinMaxHollowRimCells;
+		this.megaGrid = megaGrid;
+		this.scaleBlend = scaleBlend;
+	}
+
+	/** Czy profil korzysta z siatki wielkoskalowej ({@code LARGE} / {@code MEGA}). */
+	public boolean isMegaGrid() {
+		return megaGrid;
+	}
+
+	/** Interpoluje liniowo między wartością {@code VANILLA} a {@code MEGA} według {@link #scaleBlend}. */
+	public float lerp(float vanillaVal, float megaVal) {
+		return vanillaVal + (megaVal - vanillaVal) * scaleBlend;
+	}
+
+	/** Zaokrąglona interpolacja liniowa między wartością {@code VANILLA} a {@code MEGA}. */
+	public int lerpRound(float vanillaVal, float megaVal) {
+		return Math.round(lerp(vanillaVal, megaVal));
 	}
 }

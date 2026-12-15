@@ -2,6 +2,7 @@ package com.k8bus.outflow.worldgen.region;
 
 import com.k8bus.outflow.config.MegaPresetDetector;
 import com.k8bus.outflow.config.OutflowConfig;
+import com.k8bus.outflow.worldgen.lake.BasinProfile;
 import net.minecraft.core.HolderGetter;
 
 /**
@@ -38,9 +39,51 @@ public enum RegionProfile {
 			10.0f, // minRiverPortalFlux (w jednostkach komórek Mega)
 			8.0f,  // minGlacierPortalFlux
 			22.0f, // baseMaxIceWallHeight (skala wysokości alpejskich klifów lodowcowych, konfigurowalna)
-			160    // glacierExtentPad (w blokach) dla bezszwowych jęzorów lodowcowych przekraczających granice Macro
+			160,   // glacierExtentPad (w blokach) dla bezszwowych jęzorów lodowcowych przekraczających granice Macro
+			false, // megaGrid (512 / 4x4)
+			0.0f   // scaleBlend
 	),
-	/** Preset wielkoskalowy dla światów Tectonic, Lithosphere, Terratonic, JJ Thunder To The Max lub wymuszenia MEGA. */
+	/** Preset pośredni dla wzmocnionego terenu / Amplified na precyzyjnej siatce 512 / 4x4. */
+	MEDIUM(
+			15, // petaShift -> 32768 bloków
+			9,  // petaCellShift -> 512 bloków
+			12, // petaHaloCells
+			12, // megaShift -> 4096 bloków
+			6,  // megaCellShift -> 64 bloki
+			12, // megaHaloCells
+			9,  // macroShift -> 512 bloków
+			2,  // macroCellShift -> 4 bloki
+			6,  // nanoShift -> 64 bloki
+			5.0f,
+			5.0f,
+			10.0f,
+			8.0f,
+			25.5f,
+			192,
+			false,
+			0.35f
+	),
+	/** Preset duży dla światów Tectonic / Terratonic i rozległych gór na siatce 1024 / 8x8. */
+	LARGE(
+			16, // petaShift -> 65536 bloków
+			10, // petaCellShift -> 1024 bloki
+			12, // petaHaloCells
+			13, // megaShift -> 8192 bloków
+			7,  // megaCellShift -> 128 bloków
+			12, // megaHaloCells
+			10, // macroShift -> 1024 bloki
+			3,  // macroCellShift -> 8 bloków
+			6,  // nanoShift -> 64 bloki
+			5.0f,
+			5.0f,
+			10.0f,
+			8.0f,
+			28.5f,
+			224,
+			true,
+			0.70f
+	),
+	/** Preset wielkoskalowy dla światów Lithosphere, JJ Thunder To The Max lub wymuszenia MEGA. */
 	MEGA(
 			16, // petaShift -> 65536 bloków
 			10, // petaCellShift -> 1024 bloki (rdzeń 64x64 komórek)
@@ -56,7 +99,9 @@ public enum RegionProfile {
 			10.0f, // minRiverPortalFlux
 			8.0f,  // minGlacierPortalFlux
 			32.0f, // baseMaxIceWallHeight (skala wysokości klifów lodowcowych dopasowana do wielkich dolin)
-			256    // glacierExtentPad (w blokach) dla bezszwowych jęzorów lodowcowych przekraczających granice Macro
+			256,   // glacierExtentPad (w blokach) dla bezszwowych jęzorów lodowcowych przekraczających granice Macro
+			true,  // megaGrid (1024 / 8x8)
+			1.0f   // scaleBlend
 	);
 
 	/**
@@ -159,6 +204,10 @@ public enum RegionProfile {
 	public final float baseMaxIceWallHeight;
 	/** Margines zasięgu lodowców (w blokach) zapewniający bezszwowe przejścia przez granice regionów Macro. */
 	public final int glacierExtentPad;
+	/** Czy profil używa powiększonej siatki bazowej ({@code Macro = 1024}, komórka {@code 8x8}). */
+	public final boolean megaGrid;
+	/** Znormalizowany współczynnik skali [0..1] pomiędzy {@link #VANILLA} (0) a {@link #MEGA} (1). */
+	public final float scaleBlend;
 
 	/**
 	 * Inicjalizuje wszystkie wymiary, przesunięcia bitowe, maski oraz progi fizyczne dla presetu.
@@ -178,7 +227,9 @@ public enum RegionProfile {
 			float minRiverPortalFlux,
 			float minGlacierPortalFlux,
 			float baseMaxIceWallHeight,
-			int glacierExtentPad
+			int glacierExtentPad,
+			boolean megaGrid,
+			float scaleBlend
 	) {
 		this.petaShift = petaShift;
 		this.petaSize = 1 << petaShift;
@@ -223,15 +274,41 @@ public enum RegionProfile {
 		this.minGlacierPortalFlux = minGlacierPortalFlux;
 		this.baseMaxIceWallHeight = baseMaxIceWallHeight;
 		this.glacierExtentPad = glacierExtentPad;
+		this.megaGrid = megaGrid;
+		this.scaleBlend = scaleBlend;
+	}
+
+	/** Czy profil korzysta z siatki wielkoskalowej ({@code LARGE} / {@code MEGA}). */
+	public boolean isMegaGrid() {
+		return megaGrid;
+	}
+
+	/** Interpoluje liniowo między wartością {@code VANILLA} a {@code MEGA} według {@link #scaleBlend}. */
+	public float lerp(float vanillaVal, float megaVal) {
+		return vanillaVal + (megaVal - vanillaVal) * scaleBlend;
+	}
+
+	/** Zaokrąglona interpolacja liniowa między wartością {@code VANILLA} a {@code MEGA}. */
+	public int lerpRound(float vanillaVal, float megaVal) {
+		return Math.round(lerp(vanillaVal, megaVal));
+	}
+
+	/** Zwraca odpowiadający profil niecek jeziorowych {@link BasinProfile}. */
+	public BasinProfile basinProfile() {
+		return switch (this) {
+			case VANILLA -> BasinProfile.VANILLA;
+			case MEDIUM -> BasinProfile.MEDIUM;
+			case LARGE -> BasinProfile.LARGE;
+			case MEGA -> BasinProfile.MEGA;
+		};
 	}
 
 	/**
-	 * Rozpoznaje właściwy profil hierarchii regionów ({@link #VANILLA} lub {@link #MEGA}) dla aktualnego świata
-	 * z uwzględnieniem konfiguracji {@code config/outflow/outflow.json} oraz automatycznego wykrywania
-	 * Tectonic, Lithosphere, Terratonic i JJ Thunder To The Max.
+	 * Rozpoznaje właściwy profil hierarchii regionów dla aktualnego świata
+	 * z uwzględnieniem konfiguracji {@code config/outflow/outflow.json} oraz automatycznego wykrywania.
 	 */
 	public static RegionProfile resolve(HolderGetter.Provider registryAccess, long seed) {
-		return MegaPresetDetector.resolve(registryAccess, seed).mega() ? MEGA : VANILLA;
+		return MegaPresetDetector.resolve(registryAccess, seed).profile();
 	}
 
 	/** Przelicza współrzędną bloku na współrzędną regionu Peta. */

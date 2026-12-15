@@ -53,7 +53,7 @@ final class RegionalRiverBuilder {
 			case TEMPERATE -> 0.90f;
 			case TAIGA -> 0.85f;
 			case TUNDRA -> 0.85f;
-			case ARID -> lake.basinCellCount >= (profile == RegionProfile.MEGA ? 280 : 180) ? 0.50f : 0.25f;
+			case ARID -> lake.basinCellCount >= profile.lerpRound(180.0f, 280.0f) ? 0.50f : 0.25f;
 		};
 		if (chance >= 1.0f) {
 			return true;
@@ -77,10 +77,8 @@ final class RegionalRiverBuilder {
 			int seaLevel
 	) {
 		RegionProfile profile = ctx.profile();
-		boolean isLitho = profile == RegionProfile.MEGA;
-		BasinProfile basinProfile = isLitho
-				? BasinProfile.MEGA
-				: BasinProfile.VANILLA;
+		boolean isLitho = profile.isMegaGrid();
+		BasinProfile basinProfile = profile.basinProfile();
 		int lakeGridX = Math.floorDiv(lake.startX, profile.macroSize);
 		int lakeGridZ = Math.floorDiv(lake.startZ, profile.macroSize);
 		List<LakeBasinData> allRaw = new ArrayList<>(16);
@@ -124,12 +122,12 @@ final class RegionalRiverBuilder {
 		FastHeightSampler heightSampler = FastHeightSampler.forCurrentThread(
 				ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 		);
-		NoiseBiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
+		NoiseBiomeResolver NoiseBiomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
 		int oceanWaterY = seaLevel - 1;
 
 		AlgebraicReach reach = LakeSpilloverRouter.buildLakeSpilloverReach(
 				lake, targetLakes, lakeMegaBundle.rivers(), lakeMegaBundle.net(),
-				heightSampler, biomeResolver, ctx.worldSeed(), isLitho, seaLevel, oceanWaterY
+				heightSampler, NoiseBiomeResolver, ctx.worldSeed(), isLitho, seaLevel, oceanWaterY
 		);
 		if (reach == null) {
 			return null;

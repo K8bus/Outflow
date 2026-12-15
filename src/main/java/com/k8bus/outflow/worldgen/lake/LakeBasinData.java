@@ -397,6 +397,84 @@ public final class LakeBasinData {
 	}
 
 	/**
+	 * Wyznacza gładką, dwuliniowo interpolowaną wysokość bezpiecznego dna w punkcie {@code (gx + fx, gz + fz)},
+	 * zastępując jedynie pojedyncze narożniki {@link #cornerHeights}, które gwałtownie wpadły w jaskinię,
+	 * średnią z otaczających ścian (±) i nieuszkodzonego dna (bez schodków siatki 4x4/8x8).
+	 */
+	public double estimateCaveSafeInterpH(int gx, int gz, double fx, double fz) {
+		double h00 = estimateCaveSafeCornerH(gx, gz);
+		double h10 = estimateCaveSafeCornerH(gx + 1, gz);
+		double h01 = estimateCaveSafeCornerH(gx, gz + 1);
+		double h11 = estimateCaveSafeCornerH(gx + 1, gz + 1);
+		double h0 = h00 + (h10 - h00) * fx;
+		double h1 = h01 + (h11 - h01) * fx;
+		return h0 + (h1 - h0) * fz;
+	}
+
+	/**
+	 * Zwraca wysokość narożnika {@code (cx, cz)} — oryginalną, jeśli teren jest ciągły,
+	 * albo średnią z okolicznych ścian (±) i dna, jeśli narożnik gwałtownie zapadł się w jaskinię.
+	 */
+	private int estimateCaveSafeCornerH(int cx, int cz) {
+		int rawH = cornerHeights[cz * gridW + cx];
+		int x0 = Math.max(0, cx - 2);
+		int x1 = Math.min(gridW - 1, cx + 2);
+		int z0 = Math.max(0, cz - 2);
+		int z1 = Math.min(gridH - 1, cz + 2);
+
+		int maxNeighborH = Integer.MIN_VALUE;
+		for (int nz = z0; nz <= z1; nz++) {
+			int row = nz * gridW;
+			for (int nx = x0; nx <= x1; nx++) {
+				if (nx == cx && nz == cz) {
+					continue;
+				}
+				int idx = row + nx;
+				int nh = cornerHeights[idx];
+				int ch = inBasin[idx] != 0 ? Math.min(nh, waterLevel - 1) : Math.min(nh, waterLevel);
+				if (ch > maxNeighborH) {
+					maxNeighborH = ch;
+				}
+			}
+		}
+
+		int maxAllowedDrop = cellShift >= 3 ? 18 : 11;
+		if (maxNeighborH == Integer.MIN_VALUE || rawH >= maxNeighborH - maxAllowedDrop) {
+			return rawH;
+		}
+
+		int outlierFloor = maxNeighborH - maxAllowedDrop;
+		long weightedSum = 0L;
+		long weightTotal = 0L;
+		for (int nz = z0; nz <= z1; nz++) {
+			int row = nz * gridW;
+			int dz = nz - cz;
+			for (int nx = x0; nx <= x1; nx++) {
+				if (nx == cx && nz == cz) {
+					continue;
+				}
+				int idx = row + nx;
+				int nh = cornerHeights[idx];
+				int ch = inBasin[idx] != 0 ? Math.min(nh, waterLevel - 1) : Math.min(nh, waterLevel);
+				if (ch < outlierFloor) {
+					continue;
+				}
+				int dx = nx - cx;
+				int d2 = dx * dx + dz * dz;
+				int w = d2 <= 2 ? 3 : 1;
+				weightedSum += (long) ch * w;
+				weightTotal += w;
+			}
+		}
+
+		if (weightTotal <= 0L) {
+			return rawH;
+		}
+		int avg = (int) Math.round((double) weightedSum / weightTotal);
+		return Math.max(rawH, Math.min(waterLevel, avg));
+	}
+
+	/**
 	 * Wyznacza efektywny margines poziomy (w komórkach) między dwoma jeziorami.
 	 * Dla piętrowych jezior alpejskich (kaskady paternoster pnące się w górę dolin aż do granicy lodowców),
 	 * które różnią się wysokością lustra o co najmniej 10 bloków, zmniejsza wymaganą separację poziomą,

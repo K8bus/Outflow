@@ -36,24 +36,29 @@ final class SiaMassBalanceModel {
 	static boolean passesAlpinePreScreen(
 			MegaRegion mega,
 			FastHeightSampler heightSampler,
-			NoiseBiomeResolver biomeResolver,
+			NoiseBiomeResolver NoiseBiomeResolver,
 			int originBlockX,
 			int originBlockZ,
 			int spanBlocks,
 			float minScreenElev,
 			boolean isLitho
 	) {
-		int samples = isLitho ? 24 : 20;
-		int step = Math.max(16, spanBlocks / samples);
+		int step = isLitho ? 64 : 48;
+		int startX = Math.floorDiv(originBlockX, step) * step;
+		int startZ = Math.floorDiv(originBlockZ, step) * step;
+		int endX = originBlockX + spanBlocks;
+		int endZ = originBlockZ + spanBlocks;
 		int seaLevel = mega.seaLevel;
 
-		for (int wz = originBlockZ; wz <= originBlockZ + spanBlocks; wz += step) {
+		for (int wz = startZ; wz <= endZ; wz += step) {
+			if (wz < originBlockZ) continue;
 			int qz = wz >> 2;
-			for (int wx = originBlockX; wx <= originBlockX + spanBlocks; wx += step) {
+			for (int wx = startX; wx <= endX; wx += step) {
+				if (wx < originBlockX) continue;
 				int prelim = heightSampler.samplePrelimHeight(wx, wz);
 				if (prelim < minScreenElev - 14.0f) continue;
 
-				Holder<Biome> biome = biomeResolver.getNoiseBiome(wx >> 2, Math.max(seaLevel, prelim) >> 2, qz);
+				Holder<Biome> biome = NoiseBiomeResolver.getNoiseBiome(wx >> 2, Math.max(seaLevel, prelim) >> 2, qz);
 				Biome bVal = biome.value();
 				if (!bVal.hasPrecipitation()) continue;
 				if (bVal.getBaseTemperature() > 0.36f) continue;

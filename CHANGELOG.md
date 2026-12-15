@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.1 (MC 26.4)
+
+### Config UI & Scale Presets
+- Redesigned the Mod Menu config screen with **Basic | Advanced** tabs: **Basic** provides simple **World Scale**, **Lakes**, and **Glaciers** presets plus main ON/OFF toggles, while **Advanced** keeps full sliders and auto-detection settings.
+- Expanded world scale presets from 2 tiers to **4 tiers** (**Vanilla**, **Medium**, **Large**, **Mega**) across config, terrain auto-detection, and `/outflow config preset`.
+- Removed the redundant **Lake Size Scale** setting (lake size is now driven naturally by valley terrain and the active world preset).
+
+### Glaciers, Ice Plateaus, Crevasses & Moulins
+- Replaced vanilla surface dirt, grass, snow, powder snow, sand, and clay beneath glaciers with glacier ice down to solid rock or gravel without changing glacier surface height.
+- Added rare, well-spaced **glacial moulins** (toggleable in config): spiraling, gently tilted or curved ice-lined funnels carved from the glacier surface down into the nearest large underground cave, with cave walls naturally matching local stone.
+- Added rare flat-topped **ice plateaus** with steep cliffs on all sides, vertical wall cracks, and clustered wind-eroded blue-ice pillars aligned with glacier wind.
+- Overhauled **crevasses** into steeper fractured cracks in coherent swarms plus rare large Voronoi rifts (replacing glacial canyons), toned down cracks behind calving cliffs, and kept crevasses off steep slopes and lake cliffs.
+- Made glacier height and snow blend seamlessly across large worldgen region borders.
+- Added wind-drifted powder snow patches on glacier surfaces and fixed 1×1 pits around powder snow blocks.
+
+### Proglacial Lagoons, Ice Floes & Watertight Lakes
+- Removed grid-like patterns in ice floes and proglacial lagoons, extended lagoon ocean biomes cleanly up to lake borders, and fixed phantom ice strips freezing along chunk edges.
+- Added watertight cave sealing under lakes with 1-block biome-matched rims, smoother lake beds across cave corners, and cleaner lake clearance under glaciers.
+
 ## 0.1.0
 
 ### Angular Ice Floes, Icebergs & Frozen Water Regimes
@@ -13,9 +32,8 @@
 - Expanded Overworld feature injection (`ALPINE_TARN_PLACED`, `CLIFF_FACE_PLACED`, `ICE_FLOE_PLACED`) in `Outflow` from `BiomeSelectors.foundInOverworld()` to also include `BiomeTags.IS_OVERWORLD` and `ConventionalBiomeTags.IS_OVERWORLD`, paired with explicit `Level.OVERWORLD` dimension guards in `AlpineTarnFeature`, `CliffFaceFeature`, and `IceFloeFeature` — fixing chunk-cut lakes and missing features in late-injected modded biomes (e.g. **Nature's Spirit** / **Lithostitched** / **TerraBlender**).
 - Fixed flat valley-floor minimum scanning and shallow flat-bottom basin abort checks in `LakeCandidateScanner` and `LakeBasinDiscovery`.
 
-### Multi-Version Branches (`26.4`, `26.3`, `26.1.2`, `1.21.1`)
-- Ported `0.1.0` to **Minecraft `26.4`**, **Minecraft `26.1.2`**, and **Minecraft `1.21.1`** alongside `26.3`, including thread-local `FastHeightSampler` optimizations, `NoiseBiomeResolver` / `CachingBiomeResolver`, and **C2ME DFC** uncompiled `NoiseRouter` AST wiring via `RandomStateMixin` on `26.1.2`.
-- Added **Vanilla-only** 3D cave/overhang rim & interior cavern validation (`LakeRimValidator`), cave-breach bed bridging (`LakeChunkPlacer`, `BasinGlacierPlacer`, `SiaChunkPlacer`), and Pass 2 lateral wall sealing (leaving `MEGA` / **Lithosphere** deep-valley behavior untouched).
+### Multi-Version Branches (`26.3`, `26.1.2`, `1.21.1`, `26.4-rc-1`)
+- Ported `0.1.0` to **Minecraft `26.1.2`**, **Minecraft `1.21.1`**, and **Minecraft `26.4-rc-1`** alongside `26.3` (`main`), including thread-local `FastHeightSampler` optimizations, `CachingBiomeResolver`, and **C2ME DFC** uncompiled `NoiseRouter` AST wiring via `RandomStateMixin` on `26.1.2`.
 
 ## 0.0.1-Beta.11
 

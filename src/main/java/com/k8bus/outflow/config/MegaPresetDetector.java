@@ -1,6 +1,7 @@
 package com.k8bus.outflow.config;
 
 import com.k8bus.outflow.Outflow;
+import com.k8bus.outflow.worldgen.region.RegionProfile;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -31,9 +32,13 @@ import net.minecraft.world.level.dimension.DimensionType;
  */
 public final class MegaPresetDetector {
 	/** Wynik rozstrzygnięcia presetu wraz z czytelnym powodem do logów i komend diagnostycznych. */
-	public record DetectionResult(boolean mega, String reason) {
+	public record DetectionResult(RegionProfile profile, String reason) {
+		public boolean mega() {
+			return profile.isMegaGrid();
+		}
+
 		public String presetName() {
-			return mega ? "MEGA" : "VANILLA";
+			return profile.name();
 		}
 	}
 
@@ -45,7 +50,7 @@ public final class MegaPresetDetector {
 	private static volatile List<String> activeDatapackIds = List.of();
 	private static volatile long cachedSeed = Long.MIN_VALUE;
 	private static volatile int cachedConfigGen = -1;
-	private static volatile DetectionResult cachedResult = new DetectionResult(false, "default");
+	private static volatile DetectionResult cachedResult = new DetectionResult(RegionProfile.VANILLA, "default");
 	private static volatile int lastLoggedGen = -1;
 	private static volatile long lastLoggedSeed = Long.MIN_VALUE;
 
@@ -109,50 +114,95 @@ public final class MegaPresetDetector {
 	private static DetectionResult compute(HolderGetter.Provider registryAccess) {
 		MainConfig cfg = OutflowConfig.main();
 		if (cfg.preset == ScalePreset.VANILLA) {
-			return new DetectionResult(false, "config preset=VANILLA");
+			return new DetectionResult(RegionProfile.VANILLA, "config preset=VANILLA");
+		}
+		if (cfg.preset == ScalePreset.MEDIUM) {
+			return new DetectionResult(RegionProfile.MEDIUM, "config preset=MEDIUM");
+		}
+		if (cfg.preset == ScalePreset.LARGE) {
+			return new DetectionResult(RegionProfile.LARGE, "config preset=LARGE");
 		}
 		if (cfg.preset == ScalePreset.MEGA) {
-			return new DetectionResult(true, "config preset=MEGA");
+			return new DetectionResult(RegionProfile.MEGA, "config preset=MEGA");
 		}
 
 		MainConfig.AutoDetectMega detect = cfg.autoDetectMega;
 		if (detect == null || !detect.enabled) {
-			return new DetectionResult(false, "AUTO (auto-detect disabled)");
+			return new DetectionResult(RegionProfile.VANILLA, "AUTO (auto-detect disabled)");
 		}
 
 		// 1. Sprawdzenie załadowanych modów Fabric (Tectonic, Lithosphere, Terratonic, JJ Thunder To The Max, ...)
 		String matchedMod = findLoadedMegaMod(detect.modIds);
 		if (matchedMod != null) {
-			return new DetectionResult(true, "AUTO detected mod '" + matchedMod + "'");
+			RegionProfile target = classifyTerrainScale(matchedMod, registryAccess, detect);
+			return new DetectionResult(target, "AUTO detected mod '" + matchedMod + "'");
 		}
 
 		// 2. Sprawdzenie aktywnych datapacków serwera (np. file/JJThunder_To_The_Max.zip, file/Terratonic.zip)
 		String matchedPack = findMatchingDatapack(detect.datapackKeywords);
 		if (matchedPack != null) {
-			return new DetectionResult(true, "AUTO detected datapack '" + matchedPack + "'");
+			RegionProfile target = classifyTerrainScale(matchedPack, registryAccess, detect);
+			return new DetectionResult(target, "AUTO detected datapack '" + matchedPack + "'");
 		}
 
 		// 3. Sprawdzenie przestrzeni nazw w rejestrach worldgenu (density_function, noise_settings, biome)
 		if (registryAccess != null) {
 			String matchedNs = findMatchingRegistryNamespace(registryAccess, detect.datapackKeywords);
 			if (matchedNs != null) {
-				return new DetectionResult(true, "AUTO detected worldgen namespace '" + matchedNs + "'");
+				RegionProfile target = classifyTerrainScale(matchedNs, registryAccess, detect);
+				return new DetectionResult(target, "AUTO detected worldgen namespace '" + matchedNs + "'");
 			}
 
-			// 4. Fallback po wysokości wymiaru Overworld (np. JJ Thunder To The Max: height=2096, y=-64..2032)
+			// 4. Fallback po wysokości wymiaru Overworld (np. JJ Thunder To The Max, Amplified itp.)
 			if (detect.detectByWorldHeight) {
 				Optional<Integer> overworldHeight = readOverworldHeight(registryAccess);
-				if (overworldHeight.isPresent() && overworldHeight.get() >= detect.megaMinWorldHeight) {
-					return new DetectionResult(
-							true,
-							"AUTO detected extended Overworld height=" + overworldHeight.get()
-									+ " (>=" + detect.megaMinWorldHeight + ")"
-					);
+				if (overworldHeight.isPresent()) {
+					int h = overworldHeight.get();
+					if (h >= detect.megaMinWorldHeight) {
+						return new DetectionResult(
+								RegionProfile.MEGA,
+								"AUTO detected extended Overworld height=" + h
+										+ " (>=" + detect.megaMinWorldHeight + ")"
+						);
+					}
+					if (h >= Math.min(detect.megaMinWorldHeight, 576)) {
+						return new DetectionResult(
+								RegionProfile.LARGE,
+								"AUTO detected large Overworld height=" + h
+						);
+					}
+					if (h >= 448) {
+						return new DetectionResult(
+								RegionProfile.MEDIUM,
+								"AUTO detected raised Overworld height=" + h
+						);
+					}
 				}
 			}
 		}
 
-		return new DetectionResult(false, "AUTO (no mega terrain generator detected)");
+		return new DetectionResult(RegionProfile.VANILLA, "AUTO (no mega terrain generator detected)");
+	}
+
+	private static RegionProfile classifyTerrainScale(
+			String identifier,
+			HolderGetter.Provider registryAccess,
+			MainConfig.AutoDetectMega detect
+	) {
+		String lower = identifier.toLowerCase(Locale.ROOT);
+		if (lower.contains("lithosphere") || lower.contains("jjthunder")) {
+			return RegionProfile.MEGA;
+		}
+		if (detect.detectByWorldHeight && registryAccess != null) {
+			Optional<Integer> h = readOverworldHeight(registryAccess);
+			if (h.isPresent() && h.get() >= detect.megaMinWorldHeight) {
+				return RegionProfile.MEGA;
+			}
+		}
+		if (lower.contains("tectonic") || lower.contains("terratonic")) {
+			return RegionProfile.LARGE;
+		}
+		return RegionProfile.MEGA;
 	}
 
 	private static String findLoadedMegaMod(List<String> targetModIds) {

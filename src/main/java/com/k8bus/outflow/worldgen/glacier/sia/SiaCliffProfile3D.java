@@ -73,6 +73,56 @@ final class SiaCliffProfile3D {
 	}
 
 	/**
+	 * Wyznacza parametry profilu 3D dla czoła lodowca B nasuwającego się na niższy lodowiec A
+	 * (styl klifu cielenia: podcięcie w strefie kontaktu z lodowcem A, pionowe żebra seraków i przewieszki).
+	 */
+	static void populateThrustCliffParams(
+			int wx,
+			int wz,
+			float distIntoCliff,
+			float wallH,
+			double fluteWave,
+			float ribFactor,
+			boolean isThrustCrack,
+			long worldSeed,
+			SiaColumnSample out
+	) {
+		float frontSigned = distIntoCliff * (4.0f * SiaGlacierConfig.CELL_SIZE);
+		out.cliffFrontSigned = frontSigned;
+		out.cliffRibFactor = ribFactor;
+		out.cliffDamSafety = 1.0f;
+
+		float wallMask = (float) WorldgenMath.smoothstep(3.8, 7.2, wallH);
+		float wallFade = frontSigned >= 0.0f
+				? (1.0f - (float) WorldgenMath.smoothstep(0.055, 0.095, distIntoCliff))
+				: (float) WorldgenMath.smoothstep(-0.065, -0.012, distIntoCliff);
+		out.cliffWallFade = wallFade * wallMask;
+
+		float bayWeight = WorldgenMath.clamp(0.5f - ribFactor * 0.5f, 0.0f, 1.0f);
+		float ribWeight = 1.0f - bayWeight;
+
+		double grottoA = WorldgenMath.fastSin(wx * 0.092 + wz * 0.074 + ((worldSeed >>> 6) & 255));
+		double grottoB = WorldgenMath.fastCos(wx * 0.056 - wz * 0.104 + ((worldSeed >>> 14) & 255));
+		float grottoRaw = 0.5f + 0.5f * (float) (grottoA * 0.62 + grottoB * 0.38);
+		float fluteStrength = WorldgenMath.clamp((float) ((fluteWave + 0.045) / 0.09), 0.0f, 1.0f);
+		float alcoveFactor = WorldgenMath.clamp(0.28f + 0.36f * grottoRaw + 0.18f * fluteStrength + 0.22f * bayWeight, 0.28f, 1.05f);
+
+		float heightScale = (float) WorldgenMath.smoothstep(4.5, 10.5, wallH);
+		out.cliffUndercutDepth = (0.65f + 1.05f * alcoveFactor) * heightScale;
+		out.cliffUndercutArchH = Math.min(Math.max(1.6f, wallH * 0.32f), 1.8f + 1.9f * alcoveFactor);
+
+		double ribWave = WorldgenMath.fastSin(wx * 0.132 - wz * 0.112 + ((worldSeed >>> 9) & 255)) * 0.60
+				+ WorldgenMath.fastCos(wx * 0.080 + wz * 0.142 + ((worldSeed >>> 17) & 255)) * 0.40;
+		float ribNorm = WorldgenMath.clamp((float) (ribWave * 0.5 + 0.5), 0.0f, 1.0f);
+		float tallMask = (float) WorldgenMath.smoothstep(6.0, 12.0, wallH);
+		float crackSuppress = isThrustCrack ? 0.0f : 1.0f;
+		float buttressBoost = 0.55f + 0.90f * ribWeight;
+		out.cliffOverhangReach = (0.28f + 1.15f * ribNorm) * buttressBoost * tallMask * crackSuppress;
+
+		out.cliffWarp = (float) (WorldgenMath.fastSin(wx * 0.055 + wz * 0.048 + ((worldSeed >>> 11) & 255)) * 1.4);
+	}
+
+	/**
 	 * Zwraca poziome przesunięcie ściany klifu w blokach na wysokości {@code y}:
 	 * wartości ujemne rzeźbią w głąb lodu (ciągłe podcięcie wodne, pionowe szczeliny i wklęsłe blizny cielenia),
 	 * wartości dodatnie wysuwają spójne żebra seraków i przewieszki do przodu.

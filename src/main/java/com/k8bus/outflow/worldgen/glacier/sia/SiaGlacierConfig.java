@@ -14,10 +14,10 @@ public final class SiaGlacierConfig {
 	/** Odwrotność rozmiaru komórki SIA używana przy interpolacji dwuliniowej i obliczaniu nachyleń. */
 	static final float INV_CELL_SIZE = 1.0f / CELL_SIZE;
 
-	/** Szerokość marginesu (halo) w komórkach dla Vanilla (224 bloki) zapewniająca bezszwowość między Macro. */
-	static final int VANILLA_HALO_CELLS = 28;
-	/** Szerokość marginesu (halo) w komórkach dla Lithosphere (288 bloków) dla rozległych sieci dolinnych. */
-	static final int LITHOSPHERE_HALO_CELLS = 36;
+	/** Szerokość marginesu (halo) w komórkach dla Vanilla (512 bloków) zapewniająca bezszwowość między Macro. */
+	static final int VANILLA_HALO_CELLS = 64;
+	/** Szerokość marginesu (halo) w komórkach dla Lithosphere (576 bloków) dla rozległych sieci dolinnych. */
+	static final int LITHOSPHERE_HALO_CELLS = 72;
 	/** Liczba lat symulacji bilansu masy SIA dla profilu Vanilla. */
 	static final int VANILLA_YEARS = 28;
 	/** Liczba lat symulacji bilansu masy SIA dla profilu Lithosphere. */
@@ -93,7 +93,7 @@ public final class SiaGlacierConfig {
 	/** Maksymalny margines wygaszania (w blokach) wokół struktur powierzchniowych (mieści się w sąsiedztwie 3x3 chunków). */
 	public static final int STRUCTURE_MARGIN_BLOCKS = 16;
 	/** Wartość wartownicza oznaczająca brak jeziora w danej komórce siatki. */
-	static final short UNSET_LAKE = Short.MIN_VALUE;
+	public static final short UNSET_LAKE = Short.MIN_VALUE;
 	/** Wartość wartownicza oznaczająca brak strefy proglacjalnej w danej komórce siatki. */
 	static final short UNSET_PROGLACIAL = 1000;
 	/** Minimalna miąższość lodowca (w blokach), aby mógł działać jako szczelna zapora piętrząca wodę w niecce. */
@@ -106,8 +106,8 @@ public final class SiaGlacierConfig {
 	static final int MAX_GLACIAL_RAISE_LITHO = 32;
 	/** Minimalna liczba komórek SIA (8x8) dla nowo utworzonego jeziora zaporowego w dolinie przegrodzonej lodowcem. */
 	static final int MIN_NEW_IMPOUND_CELLS = 6;
-	/** Czy generować pionowe klify nasunięcia na zderzeniach dwóch lodowców (wyłączone — gładkie łączenie jęzorów). */
-	static final boolean ENABLE_GLACIER_COLLISIONS = false;
+	/** Czy generować pionowe klify nasunięcia na zderzeniach dwóch lodowców. */
+	static final boolean ENABLE_GLACIER_COLLISIONS = true;
 	/** Minimalny współczynnik pokrywy śnieżnej, od którego nad rdzeniem lodowym budowana jest osobna warstwa śniegu. */
 	static final float SNOW_LAYER_MIN_COVER = 0.18f;
 	/** Próg pełnej grubości czapy śnieżnej (2-3 bloki SNOW_BLOCK + pełne warstwy 1..7). */

@@ -233,7 +233,7 @@ public final class LakeWaterworksCache {
 		int gridMaxX = gridMinX + profile.gridSize - 1;
 		int gridMinZ = gridZ * profile.gridSize;
 		int gridMaxZ = gridMinZ + profile.gridSize - 1;
-		int glacierPad = profile == BasinProfile.MEGA ? 320 : 256;
+		int glacierPad = profile.lerpRound(544.0f, 608.0f);
 
 		List<LakeBasinData> relevantLakes = new ArrayList<>(activeLakes.size());
 		List<OutflowRiverData> relevantRivers = null;

@@ -20,7 +20,7 @@ public final class DrainageNetworkSolver {
 			MegaRegion mega
 	) {
 		RegionProfile profile = mega.profile;
-		boolean isLitho = profile == RegionProfile.MEGA;
+		boolean isLitho = profile.isMegaGrid();
 		int cellShift = profile.megaCellShift - 2;
 		int cellSize = 1 << cellShift;
 		int coreCells = profile.megaCoreCells << 2;

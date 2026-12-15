@@ -34,15 +34,7 @@ final class SiaCliffColumnEvaluator {
 				+ WorldgenMath.fastCos(wx * 0.165 + wz * 0.225 + ((worldSeed >>> 26) & 255)) * 0.40;
 		float scallopShift = (float) (((absScallop - 0.40) * 0.24 + secFlute * 0.055) * impSafety);
 
-		double wallCrackRidge = WorldgenMath.sampleVoronoiRidge(wx * (1.0 / 22.0), wz * (1.0 / 22.0), worldSeed ^ 0x51A7C4AC1L);
-		double wallCrackGateWave = WorldgenMath.fastSin(wx * 0.043 - wz * 0.037 + ((worldSeed >>> 21) & 255)) * 0.65
-				+ WorldgenMath.fastCos(wx * 0.029 + wz * 0.049 + ((worldSeed >>> 13) & 255)) * 0.35;
-		float wallCrackGate = (float) WorldgenMath.smoothstep(-0.12, 0.40, wallCrackGateWave);
-		float crackNotch = (wallCrackRidge < 0.155 && wallCrackGate > 0.05f)
-				? (float) ((1.0 - wallCrackRidge / 0.155) * 0.13 * wallCrackGate * impSafety)
-				: 0.0f;
-
-		return WorldgenMath.clamp(0.45f + (float) bayMacro + scallopShift + crackNotch, 0.21f, 0.74f);
+		return WorldgenMath.clamp(0.45f + (float) bayMacro + scallopShift, 0.21f, 0.74f);
 	}
 
 	/**
@@ -119,15 +111,7 @@ final class SiaCliffColumnEvaluator {
 		float scallopShift = (float) (((absScallop - 0.40) * 0.24 + secFlute * 0.055) * impSafety);
 		float ribFactor = WorldgenMath.clamp((float) ((0.40 - absScallop) * 2.2 - secFlute * 0.35), -1.0f, 1.0f);
 
-		double wallCrackRidge = WorldgenMath.sampleVoronoiRidge(wx * (1.0 / 22.0), wz * (1.0 / 22.0), worldSeed ^ 0x51A7C4AC1L);
-		double wallCrackGateWave = WorldgenMath.fastSin(wx * 0.043 - wz * 0.037 + ((worldSeed >>> 21) & 255)) * 0.65
-				+ WorldgenMath.fastCos(wx * 0.029 + wz * 0.049 + ((worldSeed >>> 13) & 255)) * 0.35;
-		float wallCrackGate = (float) WorldgenMath.smoothstep(-0.12, 0.40, wallCrackGateWave);
-		float crackNotch = (wallCrackRidge < 0.155 && wallCrackGate > 0.05f)
-				? (float) ((1.0 - wallCrackRidge / 0.155) * 0.13 * wallCrackGate * impSafety)
-				: 0.0f;
-
-		float cliffThreshold = WorldgenMath.clamp(0.45f + (float) bayMacro + scallopShift + crackNotch, 0.21f, 0.74f);
+		float cliffThreshold = WorldgenMath.clamp(0.45f + (float) bayMacro + scallopShift, 0.21f, 0.74f);
 		float crownBackThreshold = WorldgenMath.clamp(
 				0.45f + (float) (bayMacro + ((absScallop - 0.40) * 0.16) * impSafety),
 				0.24f,
@@ -140,7 +124,7 @@ final class SiaCliffColumnEvaluator {
 					field, wx, wz, idx00, idx10, idx01, idx11, w00, w10, w01, w11,
 					h00, h10, h01, h11, groundedWeight, groundedSurfSum,
 					bedInterp, rockD, zoneVal, strainVal, calvingBlend, isOverLake,
-					crownBackThreshold, wallCrackRidge, wallCrackGate, distIntoCliff, 0.0f,
+					crownBackThreshold, 1.0, 0.0f, distIntoCliff, 0.0f,
 					bestLakeW, anyImpounded, worldSeed, out
 			);
 			boolean isSheerFace = distIntoCliff < 0.24f;
@@ -178,7 +162,7 @@ final class SiaCliffColumnEvaluator {
 						field, wx, wz, idx00, idx10, idx01, idx11, w00, w10, w01, w11,
 						h00, h10, h01, h11, groundedWeight, groundedSurfSum,
 						bedInterp, rockD, zoneVal, strainVal, calvingBlend, isOverLake,
-						crownBackThreshold, wallCrackRidge, wallCrackGate, 0.0f, overhangDroop,
+						crownBackThreshold, 1.0, 0.0f, 0.0f, overhangDroop,
 						bestLakeW, anyImpounded, worldSeed, out
 				);
 				SiaCliffProfile3D.populateCliffColumnParams(
@@ -189,7 +173,7 @@ final class SiaCliffColumnEvaluator {
 				int overhangBotY = SiaCliffProfile3D.findForwardOverhangBottomY(
 						wx, wz, bestLakeW, out.iceCoreTopY, out, worldSeed
 				);
-				if (overhangBotY != Integer.MIN_VALUE && !out.isCliffBench) {
+				if (overhangBotY != Integer.MIN_VALUE && !out.isCliffBench && !out.isCrevasse) {
 					if (bestImpW != SiaGlacierConfig.UNSET_LAKE) {
 						out.isImpoundedLake = true;
 						out.impoundedWaterY = bestImpW;
@@ -305,11 +289,11 @@ final class SiaCliffColumnEvaluator {
 					* (1.0f - (float) WorldgenMath.smootherstep(0.35, 0.70, calvingBlend))
 					* (1.0f - borderFade);
 			if (swellMask > 0.01f) {
-				float reliefOut = SiaColumnEvaluator.computeGlacialRelief(wx, wz, worldSeed, cliffOgiveWave, strainVal, swellMask);
+				float reliefOut = SiaColumnSurfaceFeatures.computeGlacialRelief(wx, wz, worldSeed, cliffOgiveWave, strainVal, swellMask);
 				float minSafeReliefY = Math.max(bedInterp + 1.25f,
 						bestLakeW + (anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 2.0f));
 				topYFloat = Math.max(minSafeReliefY, topYFloat + reliefOut);
-				swellCrestSignal = SiaColumnEvaluator.computeSwellCrestSignal(wx, wz, worldSeed);
+				swellCrestSignal = SiaColumnSurfaceFeatures.computeSwellCrestSignal(wx, wz, worldSeed);
 			}
 		}
 
@@ -383,40 +367,24 @@ final class SiaCliffColumnEvaluator {
 			seracLiftSignal = Math.max(0.0f, seracDelta);
 		}
 
-		// Wyraźne pionowe pęknięcia (2..3 bloki szerokości) wcinające się w ścianę klifu (bez przebijania zapory jeziora)
-		boolean isWallCrack = false;
-		if (wallCrackRidge < 0.18 && wallCrackGate > 0.12f && distIntoCliff < 0.58f && borderFade > 0.01f) {
-			float crackCenter = (float) WorldgenMath.smoothstep(0.18, 0.02, wallCrackRidge);
-			float depthFade = (1.0f - (float) WorldgenMath.smootherstep(0.06, 0.58, distIntoCliff)) * borderFade;
-			float crackStrength = crackCenter * depthFade * wallCrackGate;
-			if (crackStrength > 0.16f) {
-				float maxCrackCut = Math.max(0.0f, (topYFloat - bestLakeW) - safeFloorFreeboard);
-				float cut = Math.min(maxCrackCut, crackStrength * Math.min(2.8f, availFreeboard * 0.25f));
-				if (cut > 0.42f) {
-					topYFloat -= cut;
-					isWallCrack = wallCrackRidge < 0.135 && depthFade * wallCrackGate > 0.42f;
-				}
-			}
-		}
-
-		// Spójna z Przypadkiem C maska pokrywy śnieżnej
+		// Klif cielenia bez pęknięć w samej ścianie klifu (czyste żebra seraków i stabilna ściana nad wodą)
 		float cliffSnowSignal = zoneVal
 				+ cliffOgiveWave * 0.10f
 				- swellCrestSignal * 0.14f
 				- strainVal * 0.14f
-				+ SiaColumnEvaluator.computeSnowPatch(wx, wz, worldSeed);
+				+ SiaColumnSurfaceFeatures.computeSnowPatch(wx, wz, worldSeed);
 		if (seracLiftSignal > 0.65f) {
 			cliffSnowSignal -= (seracLiftSignal - 0.65f) * 0.42f;
 		}
-		float snoutSnowFade = SiaColumnEvaluator.computeSnoutSnowFade(isOverLake, calvingBlend, hGrounded, zoneVal);
-		float cliffSnowCover = (isWallCrack || isCliffBench) ? 0.0f
+		float snoutSnowFade = SiaColumnSurfaceFeatures.computeSnoutSnowFade(isOverLake, calvingBlend, hGrounded, zoneVal);
+		float cliffSnowCover = isCliffBench ? 0.0f
 				: (float) WorldgenMath.smoothstep(-0.22, 0.16, cliffSnowSignal) * snoutSnowFade;
 
 		// Organiczny mikro-relief ablacyjny na nagim lodzie korony klifu
 		float cliffBareWeight = 1.0f - (float) WorldgenMath.smootherstep(0.05, 0.45, cliffSnowCover);
 		float cliffReliefRamp = (float) WorldgenMath.smoothstep(0.12, 0.32, distIntoCliff);
-		if (cliffBareWeight > 0.01f && !isWallCrack && !isCliffBench && cliffReliefRamp > 0.01f && hGrounded >= 2.5f) {
-			float hummock = SiaColumnEvaluator.computeBareIceHummock(wx, wz, worldSeed);
+		if (cliffBareWeight > 0.01f && !isCliffBench && cliffReliefRamp > 0.01f && hGrounded >= 2.5f) {
+			float hummock = SiaColumnSurfaceFeatures.computeBareIceHummock(wx, wz, worldSeed);
 			float reliefAmp = cliffBareWeight * cliffReliefRamp * (float) WorldgenMath.smootherstep(2.5, 6.5, hGrounded);
 			float candidateTop = topYFloat + hummock * reliefAmp;
 			if (candidateTop > bestLakeW + safeFloorFreeboard) {
@@ -428,11 +396,11 @@ final class SiaCliffColumnEvaluator {
 		float freeboard = Math.max(anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 8.0f, topYFloat - bestLakeW);
 
 		out.isCliffBench = isCliffBench;
-		out.isCrevasse = isWallCrack;
+		out.isCrevasse = false;
 		out.snowCover = cliffSnowCover;
-		boolean hasSnowLayer = !isWallCrack && !isCliffBench && cliffSnowCover >= SiaGlacierConfig.SNOW_LAYER_MIN_COVER;
+		boolean hasSnowLayer = !isCliffBench && cliffSnowCover >= SiaGlacierConfig.SNOW_LAYER_MIN_COVER;
 		out.hasSnowLayer = hasSnowLayer;
-		out.hasSnowSurface = !isWallCrack && !isCliffBench && cliffSnowCover >= SiaGlacierConfig.SNOW_LAYER_FULL_COVER;
+		out.hasSnowSurface = !isCliffBench && cliffSnowCover >= SiaGlacierConfig.SNOW_LAYER_FULL_COVER;
 		out.rawThickness = freeboard;
 		out.renderThickness = freeboard;
 		if (hasSnowLayer) {
