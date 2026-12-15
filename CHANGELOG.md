@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.1-neoforge (MC 1.21.1, 26.3 & 26.4)
+
+### NeoForge Ports (`1.21.1-neoforge`, `26.3-neoforge`, `26.4-neoforge`)
+- Ported Outflow `0.1.1` (with `RegionProfile.ENABLE_RIVERS = false`) to **NeoForge** via ModDevGradle `2.0.150` across three dedicated branches:
+  - `26.3-neoforge` — Minecraft `26.3`, NeoForge `26.3.0.119` (Java 25, dev run dir `run/neoforge`).
+  - `26.4-neoforge` — Minecraft `26.4`, NeoForge `26.4.0.25-beta` (Java 25, dev run dir `run/neoforge-26.4`).
+  - `1.21.1-neoforge` — Minecraft `1.21.1`, NeoForge `21.1.268` (Java 21, dev run dir `run/neoforge-1.21.1`).
+- Replaced Fabric API integrations with native NeoForge equivalents:
+  - `@Mod(Outflow.MOD_ID)` with `DeferredRegister` for `tarn_marker` (`BLOCKS`), `alpine_tarn` (`POINT_OF_INTEREST_TYPE`), worldgen features / feature types, and `BIOME_MODIFIER_SERIALIZERS`.
+  - Added `OutflowBiomeModifier` (`data/outflow/neoforge/biome_modifier/outflow_worldgen.json`) targeting `#minecraft:is_overworld` / `#c:is_overworld` biomes for `alpine_tarn_lake`, `cliff_face`, and `ice_floe`, and removing `minecraft:spring_water` in `#minecraft:is_mountain` / `#c:is_mountain` when `removeMountainWaterSprings` is enabled.
+  - Replaced Fabric lifecycle/command callbacks with `ServerStartingEvent`, `OnDatapackSyncEvent`, and `RegisterCommandsEvent`.
+  - Replaced `FabricLoader` config-dir & mod-list queries with `FMLPaths.CONFIGDIR` and `ModList.get()`.
+  - Merged `src/client` into `src/main` with `@Mod(value = Outflow.MOD_ID, dist = Dist.CLIENT)` registering `OutflowConfigScreen` via `IConfigScreenFactory`, moved `LevelLoadingScreenMixin` into `"client"` in `outflow.mixins.json`, and generated `META-INF/neoforge.mods.toml`.
+  - Added `META-INF/accesstransformer.cfg` on `1.21.1-neoforge` replacing `outflow.accesswidener` (`SurfaceRules$Context` fields, `LazyCondition`/`LazyXZCondition`, and `DensityFunctions$Marker` record + constructor).
+
 ## 0.1.1 (MC 26.3)
 
 ### Config UI & Scale Presets
