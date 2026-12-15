@@ -76,10 +76,10 @@ final class SiaSnowPostSmoother {
 		int minY = centerChunk.getMinBuildHeight();
 		int maxY = centerChunk.getMaxBuildHeight();
 
-		// Szybki pre-scan: pomiń chunki, w których nie ma lodu trzonu lodowca
+		// Szybki pre-scan: najpierw siatka 8×8 pola SIA, potem kolumny tylko jeśli w chunku występuje lód
 		SiaColumnSample sample = new SiaColumnSample();
 		boolean anyGlacier = false;
-		if (hasSia) {
+		if (hasSia && sia.hasGlacierIceInChunk(chunkMinX, chunkMinZ)) {
 			for (int lx = 0; lx < 16 && !anyGlacier; lx++) {
 				for (int lz = 0; lz < 16; lz++) {
 					sia.evaluateColumn(chunkMinX + lx, chunkMinZ + lz, sample);
@@ -114,17 +114,17 @@ final class SiaSnowPostSmoother {
 		// ETAP 1: Niezależne 2D wygładzanie warstwy lodu (rdzenia lodowca) — wyłącznie lód z lodem
 		int[] finalIceTopY = (anyGlacier && glacierCfg.iceLayerSmoothingEnabled)
 				? SiaIceLayerPostSmoother.smoothGlacierIceLayerInChunk(
-						level, centerChunk, regionCtx, sia, hasSia, chunkMinX, chunkMinZ, minY, maxY, structureBoxes)
+						level, centerChunk, regionCtx, nano, sia, hasSia, chunkMinX, chunkMinZ, minY, maxY, structureBoxes)
 				: null;
 
 		if (!glacierCfg.snowSmoothingEnabled) {
 			return;
 		}
 
-		// ETAP 2: Zbierz siatkę 22×22 i wygładź warstwę śniegu nad już wygładzonym lodem
+		// ETAP 2: Zbierz siatkę 28×28 i wygładź warstwę śniegu nad już wygładzonym lodem
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		SiaSnowSurfaceGrid g = SiaSnowSurfaceGrid.build(
-				level, centerChunk, regionCtx, sia, hasSia, chunkMinX, chunkMinZ, minY, maxY, structureBoxes, sample, pos
+				level, centerChunk, regionCtx, nano, sia, hasSia, chunkMinX, chunkMinZ, minY, maxY, structureBoxes, sample, pos
 		);
 		if (!g.anySmoothable) {
 			return;
@@ -149,10 +149,11 @@ final class SiaSnowPostSmoother {
 					float cur = h[idx];
 					boolean sheerCol = !isApron && g.isSheerCliffCol[idx];
 					float ce = g.cliffEdge[idx];
+					float crevE = isApron ? 0.0f : g.crevasseEdge[idx];
 					float be = g.iceBorderEdge[idx];
 					float centerW = isApron
 							? (1.15f + 0.35f * Math.min(3.0f, g.iceApronDist[idx]))
-							: (g.isGlacierCol[idx] ? Math.max(1.0f, 3.5f - 2.5f * ce - 1.7f * be) : 1.5f);
+							: (g.isGlacierCol[idx] ? Math.max(1.0f, 3.5f - 2.5f * ce - 1.7f * be - 0.85f * crevE) : 1.5f);
 					float maxDiff = isApron ? 1.65f : (sheerCol ? 2.25f : (1.5f + 0.75f * ce));
 					float sum = cur * centerW;
 					float wSum = centerW;
@@ -181,10 +182,19 @@ final class SiaSnowPostSmoother {
 									float wt = ortho ? 1.35f : 0.65f;
 									sum += (cur - 0.90f) * wt;
 									wSum += wt;
+								} else if (!isApron && g.isGlacierCol[idx] && g.isCrevasseCol[nIdx] && cur - nh > maxDiff) {
+									float wt = ortho ? 1.10f : 0.55f;
+									sum += (cur - 0.65f) * wt;
+									wSum += wt;
+								} else if (!isApron && g.isGlacierCol[idx] && (g.isThrustCliffCol[nIdx] || g.isSheerCliffCol[nIdx]) && cur - nh > maxDiff) {
+									float wt = ortho ? 1.25f : 0.60f;
+									sum += (cur - 0.80f) * wt;
+									wSum += wt;
 								}
 								continue;
 							}
-							float wt = (g.isGlacierCol[idx] && !isApron && g.isBareIceCol[nIdx] && !g.iceApron[nIdx])
+							float wt = (g.isGlacierCol[idx] && !isApron && g.isBareIceCol[nIdx] && !g.iceApron[nIdx]
+									&& !g.isCrevasseCol[nIdx] && !g.isSheerCliffCol[nIdx] && !g.isThrustCliffCol[nIdx])
 									? (ortho ? 2.6f : 1.3f)
 									: (ortho ? 2.0f : 1.0f);
 							sum += nh * wt;
@@ -197,7 +207,7 @@ final class SiaSnowPostSmoother {
 						float distFade = WorldgenMath.clamp(1.0f - (g.iceApronDist[idx] - 0.5f) / 3.0f, 0.0f, 1.0f);
 						nextH[idx] = WorldgenMath.clamp(avg, iceH, iceH + 0.875f * distFade);
 					} else if (g.isGlacierCol[idx]) {
-						float lim = 0.625f + Math.max(0.375f * ce, 0.25f * be);
+						float lim = 0.625f + Math.max(0.375f * ce, Math.max(0.25f * be, 0.25f * crevE));
 						float loH = g.origH[idx] - lim;
 						float hiH = g.origH[idx] + lim;
 						if (g.minAdjacentBareIceFloor[idx] > Float.NEGATIVE_INFINITY) {
@@ -238,11 +248,17 @@ final class SiaSnowPostSmoother {
 					float iceH = baseSolidY + 1.0f;
 					float distFade = WorldgenMath.clamp(1.0f - (g.iceApronDist[idx] - 0.5f) / 3.0f, 0.0f, 1.0f);
 					float apronH = WorldgenMath.clamp(h[idx], iceH, iceH + 0.875f * distFade);
-					targetLayers = Math.min(7, Math.max(0, Math.round((apronH - iceH) * 8.0f)));
+					if (apronH <= iceH + 0.01f) {
+						targetLayers = 0;
+					} else {
+						float dither = SiaBlockPalette.computeSnowDitherEighths(wx, wz, worldSeed, 0.35f * distFade);
+						targetLayers = Math.min(7, Math.max(0, Math.round((apronH - iceH) * 8.0f + dither)));
+					}
 				} else if (g.isGlacierCol[idx]) {
 					float ce = g.cliffEdge[idx];
+					float crevE = g.crevasseEdge[idx];
 					float be = g.iceBorderEdge[idx];
-					float lim = 0.625f + Math.max(0.375f * ce, 0.25f * be);
+					float lim = 0.625f + Math.max(0.375f * ce, Math.max(0.25f * be, 0.25f * crevE));
 					float rawDelta = h[idx] - g.origH[idx];
 					float absDelta = Math.abs(rawDelta);
 					float finalH = g.origH[idx];
@@ -251,7 +267,7 @@ final class SiaSnowPostSmoother {
 					} else if (absDelta > 1.0e-5f) {
 						float t = Math.min(1.0f, absDelta / glacierExpRef);
 						float expGain = (float) (Math.expm1(glacierExpK * t) / glacierExpNorm);
-						float edgeBypass = Math.max(ce, be * 0.95f);
+						float edgeBypass = Math.max(ce, Math.max(be * 0.95f, crevE * 0.75f));
 						float gain = expGain + (1.0f - expGain) * edgeBypass;
 						float shapedDelta = Math.copySign(absDelta * gain, rawDelta);
 						finalH = WorldgenMath.clamp(g.origH[idx] + shapedDelta, g.origH[idx] - lim, g.origH[idx] + lim);
@@ -259,7 +275,11 @@ final class SiaSnowPostSmoother {
 					if (g.minAdjacentBareIceFloor[idx] > Float.NEGATIVE_INFINITY) {
 						finalH = Math.max(finalH, Math.min(g.origH[idx] + lim, g.minAdjacentBareIceFloor[idx]));
 					}
-					int targetEighths = Math.round(finalH * 8.0f);
+					float dither = SiaBlockPalette.computeSnowDitherEighths(wx, wz, worldSeed, ce >= 0.5f ? 0.15f : 1.0f);
+					int targetEighths = Math.round(finalH * 8.0f + dither);
+					if (g.minAdjacentBareIceFloor[idx] > Float.NEGATIVE_INFINITY) {
+						targetEighths = Math.max(targetEighths, (int) Math.ceil(Math.min(g.origH[idx] + lim, g.minAdjacentBareIceFloor[idx]) * 8.0f));
+					}
 					targetSolidY = Math.floorDiv(targetEighths, 8) - 1;
 					targetLayers = targetEighths - (targetSolidY + 1) * 8;
 				} else {
@@ -268,7 +288,8 @@ final class SiaSnowPostSmoother {
 					float open = g.openSnow[idx];
 					float plainDrift = SiaBicubicSampler.computePlainSnowDrift(wx, wz, worldSeed) * open * g.canopyOpen[idx];
 					float driftH = h[idx] + 0.48f * sm + plainDrift * (1.0f - 0.70f * sm);
-					int rawL = Math.round((driftH - (baseSolidY + 1.0f)) * 8.0f);
+					float dither = SiaBlockPalette.computeSnowDitherEighths(wx, wz, worldSeed, Math.max(0.25f, 1.0f - 0.75f * sm));
+					int rawL = Math.round((driftH - (baseSolidY + 1.0f)) * 8.0f + dither);
 					int minL = (g.origLayers[idx] > 0 || g.underCanopy[idx]) ? 1 : 0;
 					targetLayers = Math.min(7, Math.max(minL, rawL));
 				}
@@ -296,9 +317,10 @@ final class SiaSnowPostSmoother {
 				}
 				if (targetSolidY < baseSolidY) {
 					BlockState lowerState = centerChunk.getBlockState(pos.set(wx, targetSolidY, wz));
+					boolean lowerIsPowder = lowerState.is(Blocks.POWDER_SNOW);
 					if ((g.isGlacierCol[idx] && SiaBlockPalette.isPureIce(lowerState))
-							|| !ChunkColumnUtil.isSolidRender(lowerState) || !lowerState.getFluidState().isEmpty()
-							|| (!SiaBlockPalette.isGlacierSnowOrIce(lowerState) && !ChunkColumnUtil.canSupportSnowLayer(centerChunk, pos, lowerState))) {
+							|| (!ChunkColumnUtil.isSolidRender(lowerState) && !lowerIsPowder) || !lowerState.getFluidState().isEmpty()
+							|| (!lowerIsPowder && !SiaBlockPalette.isGlacierSnowOrIce(lowerState) && !ChunkColumnUtil.canSupportSnowLayer(centerChunk, pos, lowerState))) {
 						targetSolidY = baseSolidY;
 						targetLayers = 0;
 					}
@@ -311,17 +333,22 @@ final class SiaSnowPostSmoother {
 					pos.set(wx, y, wz);
 					centerChunk.setBlockState(pos, SiaBlockPalette.SNOW_BLOCK_STATE, false);
 				}
-				if (targetLayers > 0 || (g.isGlacierCol[idx] && targetSolidY < baseSolidY)) {
+				if (targetLayers > 0 || (g.isGlacierCol[idx] && !isApron && targetSolidY <= baseSolidY)) {
 					pos.set(wx, targetSolidY, wz);
 					BlockState support = centerChunk.getBlockState(pos);
 					if (isApron && support.is(Blocks.ICE)) {
 						centerChunk.setBlockState(pos, SiaBlockPalette.PACKED_ICE_STATE, false);
 						support = SiaBlockPalette.PACKED_ICE_STATE;
 					}
+					int maxPowderSnapLayers = g.isGlacierCol[idx] ? 4 : 2;
+					if (support.is(Blocks.POWDER_SNOW) && targetLayers > 0 && targetLayers <= maxPowderSnapLayers && g.origLayers[idx] == 0) {
+						targetLayers = 0;
+					}
 					boolean replaceDirtWithSnow = SiaBlockPalette.isSoilOrGrass(support) && g.isGlacierCol[idx];
 					boolean replaceNonGlacierIce = !g.isGlacierCol[idx] && (support.is(Blocks.PACKED_ICE) || support.is(Blocks.ICE));
 					if (replaceNonGlacierIce
-							|| support.is(Blocks.POWDER_SNOW) || support.is(Blocks.SNOW)
+							|| (support.is(Blocks.POWDER_SNOW) && targetLayers > 0)
+							|| support.is(Blocks.SNOW)
 							|| replaceDirtWithSnow) {
 						centerChunk.setBlockState(pos, SiaBlockPalette.SNOW_BLOCK_STATE, false);
 						support = SiaBlockPalette.SNOW_BLOCK_STATE;
@@ -338,7 +365,7 @@ final class SiaSnowPostSmoother {
 				for (int y = targetSolidY + 2; y <= prevTopY; y++) {
 					pos.set(wx, y, wz);
 					BlockState old = centerChunk.getBlockState(pos);
-					if (old.is(Blocks.SNOW) || old.is(Blocks.SNOW_BLOCK)) {
+					if (old.is(Blocks.SNOW) || old.is(Blocks.SNOW_BLOCK) || old.is(Blocks.POWDER_SNOW)) {
 						centerChunk.setBlockState(pos, SiaBlockPalette.AIR_STATE, false);
 					}
 				}

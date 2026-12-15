@@ -49,13 +49,13 @@ public final class AlpineTarnFeature extends Feature<NoneFeatureConfiguration> {
 	@Override
 	public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> context) {
 		WorldGenLevel level = context.level();
+		ChunkGenerator chunkGenerator = context.chunkGenerator();
+		RandomSource random = context.random();
+		BlockPos origin = context.origin();
 		ServerLevel serverLevel = level.getLevel();
 		if (!Level.OVERWORLD.equals(serverLevel.dimension())) {
 			return false;
 		}
-		ChunkGenerator chunkGenerator = context.chunkGenerator();
-		RandomSource random = context.random();
-		BlockPos origin = context.origin();
 		RandomState randomState = serverLevel.getChunkSource().randomState();
 		RegistryAccess registryAccess = level.registryAccess();
 		long seed = level.getSeed();
@@ -81,8 +81,9 @@ public final class AlpineTarnFeature extends Feature<NoneFeatureConfiguration> {
 		OutflowRiverData[] gridRivers = LakeWaterworksCache.areOutflowRiversEnabled()
 				? nano.outflowRivers()
 				: OutflowRiverSystem.EMPTY_RIVERS;
+		boolean hasNearbyLakeShell = hasNearbyLakesForShell(regionCtx, nano, chunkMinX, chunkMinZ);
 		if (gridLakes.length == 0 && gridRivers.length == 0 && gridRegionalRivers.length == 0
-				&& gridValleyGlaciers.length == 0 && siaGlacier == null) {
+				&& gridValleyGlaciers.length == 0 && siaGlacier == null && !hasNearbyLakeShell) {
 			return false;
 		}
 
@@ -163,7 +164,7 @@ public final class AlpineTarnFeature extends Feature<NoneFeatureConfiguration> {
 			}
 		}
 
-		if (touchingCount == 0 && touchingRiverCount == 0 && touchingRegionalRivers == null
+		if (touchingCount == 0 && !hasNearbyLakeShell && touchingRiverCount == 0 && touchingRegionalRivers == null
 				&& touchingValleyGlacierCount == 0 && siaGlacier == null) {
 			return false;
 		}
@@ -180,11 +181,12 @@ public final class AlpineTarnFeature extends Feature<NoneFeatureConfiguration> {
 		BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
 		boolean placedAny = false;
 
-		// Etap 1: umieszczanie niecek jezior (lub zastępujących je masywów lodowcowych GLACIAL_WALL) oraz wałów lodowych
-		if (touchingCount > 0) {
+		// Etap 1: umieszczanie niecek jezior (lub zastępujących je masywów lodowcowych GLACIAL_WALL),
+		// uszczelnianie jaskiń skorupą wokół maski FLAG_LAKE oraz wały lodowe
+		if (touchingCount > 0 || hasNearbyLakeShell) {
 			if (LakeChunkPlacer.placeLakesInChunk(
-					level, chunk, sections, wsHeightmap,
-					minY, minSectionY, chunkX, chunkZ, chunkMinX, chunkMinZ,
+					level, chunk, sections, wsHeightmap, regionCtx, nano,
+					minY, minSectionY, chunkMinX, chunkMinZ,
 					profile, touchingCount, singleLake, touchingLakes, singleGlacier, touchingGlaciers,
 					mutablePos, random
 			)) {
@@ -264,5 +266,48 @@ public final class AlpineTarnFeature extends Feature<NoneFeatureConfiguration> {
 		}
 
 		return placedAny;
+	}
+
+	private static boolean hasNearbyLakesForShell(
+			RegionPos.RegionContext regionCtx,
+			NanoRegion centerNano,
+			int chunkMinX,
+			int chunkMinZ
+	) {
+		int pad = LakeCaveShellSealer.MAX_SHELL_RADIUS;
+		int boxMinX = chunkMinX - pad;
+		int boxMaxX = chunkMinX + 15 + pad;
+		int boxMinZ = chunkMinZ - pad;
+		int boxMaxZ = chunkMinZ + 15 + pad;
+
+		int nX0 = boxMinX >> NanoRegion.NANO_SHIFT;
+		int nX1 = boxMaxX >> NanoRegion.NANO_SHIFT;
+		int nZ0 = boxMinZ >> NanoRegion.NANO_SHIFT;
+		int nZ1 = boxMaxZ >> NanoRegion.NANO_SHIFT;
+
+		for (int nz = nZ0; nz <= nZ1; nz++) {
+			for (int nx = nX0; nx <= nX1; nx++) {
+				NanoRegion nr = (!centerNano.isEmpty() && centerNano.nanoX == nx && centerNano.nanoZ == nz)
+						? centerNano
+						: OutflowRegions.getNano(regionCtx, nx, nz);
+				if (nr.isEmpty()) {
+					continue;
+				}
+				LakeBasinData[] lakes = nr.lakes();
+				for (int i = 0; i < lakes.length; i++) {
+					if (lakes[i].intersectsBox(boxMinX, boxMaxX, boxMinZ, boxMaxZ)) {
+						return true;
+					}
+				}
+				SiaGlacierField sia = nr.siaGlacier();
+				if (sia != null && !sia.isEmpty() && sia.hasImpoundedLakes()) {
+					if (boxMaxX >= sia.minBlockX && boxMinX <= sia.maxBlockX
+							&& boxMaxZ >= sia.minBlockZ && boxMinZ <= sia.maxBlockZ) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
 	}
 }

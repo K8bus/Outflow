@@ -3,15 +3,19 @@ package com.k8bus.outflow.config;
 /**
  * Dostępne presety skali hierarchii przestrzennej oraz niecek w konfiguracji Outflow.
  * <ul>
- *   <li>{@link #AUTO} — domyślnie wybiera {@link #MEGA} po wykryciu wielkoskalowego generatora terenu
- *       (Tectonic, Lithosphere, Terratonic, JJ Thunder To The Max), w przeciwnym razie {@link #VANILLA}.</li>
- *   <li>{@link #VANILLA} — wymusza skalę waniliową (Peta 32768 / Mega 4096 / Macro 512 / Nano 64).</li>
- *   <li>{@link #MEGA} — wymusza skalę wielkoskalową (Peta 65536 / Mega 8192 / Macro 1024 / Nano 64).</li>
+ *   <li>{@link #AUTO} — automatycznie dobiera {@link #VANILLA}, {@link #MEDIUM}, {@link #LARGE} lub {@link #MEGA}
+ *       na podstawie wykrytych modów/datapacków i wysokości wymiaru Overworld.</li>
+ *   <li>{@link #VANILLA} — skala waniliowa (Macro 512 / komórki jezior 4x4, zasięg +/-176 b).</li>
+ *   <li>{@link #MEDIUM} — pośrednia skala na siatce 512 / 4x4 (większe niecki dolinowe +/-240 b).</li>
+ *   <li>{@link #LARGE} — duża skala (Macro 1024 / komórki jezior 8x8, zasięg +/-384 b — Tectonic, Terratonic).</li>
+ *   <li>{@link #MEGA} — maksymalna skala (Macro 1024 / komórki jezior 8x8, zasięg +/-512 b — Lithosphere, JJ Thunder).</li>
  * </ul>
  */
 public enum ScalePreset {
 	AUTO,
 	VANILLA,
+	MEDIUM,
+	LARGE,
 	MEGA;
 
 	/** Parsuje nazwę presetu bez rozróżniania wielkości liter, zwracając {@link #AUTO} dla nieznanych wartości. */

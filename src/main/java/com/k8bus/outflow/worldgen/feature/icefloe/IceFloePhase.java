@@ -1,16 +1,27 @@
 package com.k8bus.outflow.worldgen.feature.icefloe;
 
+import com.k8bus.outflow.worldgen.glacier.sia.SiaColumnSample;
+import com.k8bus.outflow.worldgen.glacier.sia.SiaGlacierConfig;
+import com.k8bus.outflow.worldgen.glacier.sia.SiaGlacierField;
+import com.k8bus.outflow.worldgen.region.NanoRegion;
+import com.k8bus.outflow.worldgen.region.OutflowRegions;
+import com.k8bus.outflow.worldgen.region.RegionPos;
+import com.k8bus.outflow.worldgen.util.WorldgenMath;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.RandomState;
 
 /**
  * Orkiestrator chunkowy fazy kier lodowych.
@@ -40,7 +51,7 @@ public final class IceFloePhase {
 	 * Przetwarza chunk {@code (chunkX, chunkZ)}, różnicując styl kier lodowych pomiędzy jeziorami proglacjalnymi
 	 * przy lodowcach, zwykłymi zamarzniętymi jeziorami bez lodowca oraz zamarzniętymi rzekami.
 	 */
-	public static void apply(WorldGenLevel level, int chunkX, int chunkZ, long seed) {
+	public static void apply(WorldGenLevel level, ChunkGenerator chunkGenerator, int chunkX, int chunkZ, long seed) {
 		ChunkAccess chunk = level.getChunk(chunkX, chunkZ);
 		int highestSection = chunk.getHighestFilledSectionIndex();
 		if (highestSection < 0) {
@@ -60,6 +71,19 @@ public final class IceFloePhase {
 		if (!hasIce) {
 			return;
 		}
+
+		SiaGlacierField sia = null;
+		if (chunkGenerator != null && level.getLevel() instanceof ServerLevel serverLevel) {
+			RandomState randomState = serverLevel.getChunkSource().randomState();
+			RegistryAccess registryAccess = level.registryAccess();
+			RegionPos.RegionContext regionCtx = RegionPos.RegionContext.of(
+					registryAccess, level, chunkGenerator, randomState, seed
+			);
+			NanoRegion nano = OutflowRegions.getNanoForChunk(regionCtx, chunkX, chunkZ);
+			sia = nano != null ? nano.siaGlacier() : null;
+		}
+		boolean hasSia = sia != null && !sia.isEmpty();
+		SiaColumnSample siaSample = hasSia ? new SiaColumnSample() : null;
 
 		int minX = chunkX << 4;
 		int minZ = chunkZ << 4;
@@ -149,18 +173,11 @@ public final class IceFloePhase {
 				double ccz = plate.cellCenterZ;
 				double cellRand = ((plate.cellHash >>> 32) & 0xFFFFL) / 65536.0;
 				double cellGapJitter = ((((plate.cellHash >>> 16) & 255L) / 255.0) - 0.5) * 0.045;
-				double leadWave = 0.5
-						+ 0.30 * Math.sin(wx * 0.038 - wz * 0.025 + ((seed >>> 12) & 255))
-						+ 0.20 * Math.cos(wx * 0.064 + wz * 0.049);
+				double warpL = (WorldgenMath.fbm2D(wx * 0.009, wz * 0.009, seed ^ 0x33A19C75L, 2) - 0.5) * 28.0;
+				double warpL2 = (WorldgenMath.fbm2D(wx * 0.009, wz * 0.009, seed ^ 0x77B42D19L, 2) - 0.5) * 28.0;
+				double leadWave = WorldgenMath.fbm2D((wx + warpL) * 0.014, (wz + warpL2) * 0.014, seed ^ 0x51F8E243L, 3);
 
-				if (regime == REGIME_GLACIER_LAGOON) {
-					applyGlacierLagoonColumn(
-							chunk, sections, minY, minSectionY, maxY,
-							minX, minZ, wx, lx, y, wz, lz,
-							section, hadSnowCap, waterBelow,
-							plate, ccx, ccz, cellRand, cellGapJitter, leadWave, seed, pos
-					);
-				} else if (regime == REGIME_FROZEN_RIVER) {
+				if (regime == REGIME_FROZEN_RIVER) {
 					applyFrozenRiverColumn(
 							chunk, sections, minSectionY, maxY,
 							minX, minZ, wx, lx, y, wz, lz,
@@ -168,12 +185,46 @@ public final class IceFloePhase {
 							plate, cellRand, cellGapJitter, leadWave, pos
 					);
 				} else {
-					applyFrozenLakeColumn(
-							chunk, sections, minY, minSectionY, maxY,
-							minX, minZ, wx, lx, y, wz, lz,
-							section, hadSnowCap, waterBelow,
-							plate, ccx, ccz, cellRand, cellGapJitter, leadWave, seed, pos
-					);
+					double lagoonMix = (regime == REGIME_GLACIER_LAGOON) ? 1.0 : 0.0;
+					if (siaSample != null && wx >= sia.minBlockX && wx <= sia.maxBlockX
+							&& wz >= sia.minBlockZ && wz <= sia.maxBlockZ) {
+						sia.evaluateColumn(wx, wz, siaSample);
+						if (siaSample.isProglacialZone && siaSample.lakeWaterY != SiaGlacierConfig.UNSET_LAKE
+								&& y == siaSample.lakeWaterY && waterBelow
+								&& !siaSample.seedFloeIce && !siaSample.isBrashApron
+								&& !siaSample.isIceberg && !siaSample.isGrowler && !siaSample.isSubmergedShelf
+								&& siaSample.proglacialDist <= SiaGlacierField.computeProglacialClearEdge(wx, wz, seed)) {
+							if (hadSnowCap) {
+								pos.set(wx, y + 1, wz);
+								chunk.setBlockState(pos, IceFloeBlockPlacer.AIR_STATE, false);
+							}
+							pos.set(wx, y, wz);
+							chunk.setBlockState(pos, IceFloeBlockPlacer.WATER_STATE, false);
+							continue;
+						}
+						if (siaSample.isProglacialZone && siaSample.proglacialDist < 170.0f) {
+							double distWarp = (WorldgenMath.fbm2D(wx * 0.012, wz * 0.012, seed ^ 0x41B9A2F1L, 2) - 0.5) * 24.0;
+							double effDist = siaSample.proglacialDist + distWarp;
+							lagoonMix = 1.0 - WorldgenMath.smoothstep(76.0, 142.0, effDist);
+						} else if (regime == REGIME_GLACIER_LAGOON) {
+							lagoonMix = 0.0;
+						}
+					}
+					if (lagoonMix > 0.01) {
+						applyGlacierLagoonColumn(
+								chunk, sections, minY, minSectionY, maxY,
+								minX, minZ, wx, lx, y, wz, lz,
+								section, hadSnowCap, waterBelow,
+								plate, ccx, ccz, cellRand, cellGapJitter, leadWave, lagoonMix, seed, pos
+						);
+					} else {
+						applyFrozenLakeColumn(
+								chunk, sections, minY, minSectionY, maxY,
+								minX, minZ, wx, lx, y, wz, lz,
+								section, hadSnowCap, waterBelow,
+								plate, ccx, ccz, cellRand, cellGapJitter, leadWave, seed, pos
+						);
+					}
 				}
 			}
 		}
@@ -206,38 +257,41 @@ public final class IceFloePhase {
 			double cellRand,
 			double cellGapJitter,
 			double leadWave,
+			double lagoonMix,
 			long seed,
 			BlockPos.MutableBlockPos pos
 	) {
-		double plumeField = 0.50
-				+ 0.30 * Math.sin(ccx * 0.022 + ccz * 0.014 + (seed & 255))
-				+ 0.22 * Math.cos(ccx * 0.011 - ccz * 0.027 + ((seed >>> 8) & 255))
-				+ 0.08 * Math.sin(ccx * 0.041 + ccz * 0.036);
+		double pWarpX = (WorldgenMath.fbm2D(ccx * 0.006, ccz * 0.006, seed ^ 0x8814A23BL, 2) - 0.5) * 34.0;
+		double pWarpZ = (WorldgenMath.fbm2D(ccx * 0.006, ccz * 0.006, seed ^ 0x2291C7E5L, 2) - 0.5) * 34.0;
+		double plumeRaw = WorldgenMath.fbm2D((ccx + pWarpX) * 0.0085, (ccz + pWarpZ) * 0.0085, seed ^ 0x6A4E119DL, 3);
+		double plumeField = WorldgenMath.clamp(0.50 + (plumeRaw - 0.50) * 1.65, 0.0, 1.0);
 
 		// Zbliżone współczynniki dla małych/średnich/dużych kier gwarantują kanały >= ~1.9 bloku bez szwów 1x1
 		double sizeGapScale = plate.sizeClass == 0 ? 0.94 : (plate.sizeClass == 1 ? 0.98 : 1.04);
-		boolean plateDropped;
+		double keepProb;
 		double gapThresh;
 
 		if (plumeField < 0.34) {
 			// Ciemne kanały otwartej wody roztopowej z wyraźnie rozdzielonymi wyspami lodu (bez drobnicy 1x1)
-			double keepProb = plate.sizeClass == 0 ? 0.08 : (0.20 + plumeField * 0.72);
+			keepProb = plate.sizeClass == 0 ? 0.08 : (0.20 + plumeField * 0.72);
 			gapThresh = Math.max(0.118, (0.150 + (0.34 - plumeField) * 0.14 + cellGapJitter * 0.65) * sizeGapScale);
-			plateDropped = cellRand > keepProb;
 		} else if (plumeField < 0.66) {
 			// Przejściowe smugi dryfu: rozdzielone skupiska płyt i średnich kier z czystą wodą pomiędzy nimi
 			double t = (plumeField - 0.34) / 0.32;
-			double keepProb = plate.sizeClass == 0 ? (0.22 + t * 0.24) : (0.42 + t * 0.26);
+			keepProb = plate.sizeClass == 0 ? (0.22 + t * 0.24) : (0.42 + t * 0.26);
 			double baseGap = (0.132 - t * 0.022) + (leadWave - 0.5) * 0.036 + cellGapJitter * 0.55;
 			gapThresh = Math.max(0.106, baseGap * sizeGapScale);
-			plateDropped = cellRand > keepProb;
 		} else {
 			// Gęstszy jęzor dryfu przy lodowcu: wyraźnie rozdzielone płyty z czystymi kanałami >= 2 bloki
-			double keepProb = plate.sizeClass == 0 ? 0.50 : 0.74;
+			keepProb = plate.sizeClass == 0 ? 0.50 : 0.74;
 			double baseGap = 0.106 + Math.max(0.0, leadWave - 0.48) * 0.038 + Math.max(0.0, cellGapJitter * 0.35);
 			gapThresh = Math.max(0.100, baseGap * sizeGapScale);
-			plateDropped = cellRand > keepProb;
 		}
+		if (lagoonMix < 0.999) {
+			keepProb = keepProb + (1.0 - keepProb) * (1.0 - lagoonMix);
+			gapThresh *= lagoonMix;
+		}
+		boolean plateDropped = cellRand > keepProb;
 
 		boolean openWater = plateDropped || plate.edgeDist < gapThresh;
 		if (openWater) {
@@ -301,14 +355,17 @@ public final class IceFloePhase {
 			long seed,
 			BlockPos.MutableBlockPos pos
 	) {
-		double thawField = 0.54
-				+ 0.28 * Math.sin(ccx * 0.015 - ccz * 0.012 + ((seed >>> 4) & 255))
-				+ 0.22 * Math.cos(ccx * 0.010 + ccz * 0.019 + ((seed >>> 12) & 255));
+		double tWarpX = (WorldgenMath.fbm2D(ccx * 0.005, ccz * 0.005, seed ^ 0x41B9D207L, 2) - 0.5) * 42.0;
+		double tWarpZ = (WorldgenMath.fbm2D(ccx * 0.005, ccz * 0.005, seed ^ 0x9F03A6B1L, 2) - 0.5) * 42.0;
+		double thawRaw = WorldgenMath.fbm2D((ccx + tWarpX) * 0.0075, (ccz + tWarpZ) * 0.0075, seed ^ 0x19C5F42AL, 3);
+		double thawField = WorldgenMath.clamp(0.52 + (thawRaw - 0.50) * 1.65, 0.0, 1.0);
 
-		// Długie, kręte pasmo spękań termicznych zamiast zamkniętej sieci wielokątów Woronoja
-		double leadBand = 0.50
-				+ 0.34 * Math.sin(wx * 0.028 - wz * 0.041 + ((seed >>> 14) & 255))
-				+ 0.16 * Math.cos(wx * 0.068 + wz * 0.049 + ((seed >>> 22) & 255));
+		// Nieokresowe, kręte pasmo spękań termicznych bez powtarzalnej kratki sinusów
+		double lWarpX = (WorldgenMath.fbm2D(wx * 0.007, wz * 0.007, seed ^ 0x73D2B811L, 2) - 0.5) * 36.0;
+		double lWarpZ = (WorldgenMath.fbm2D(wx * 0.007, wz * 0.007, seed ^ 0xE5184C29L, 2) - 0.5) * 36.0;
+		double ridgeLead = 1.0 - WorldgenMath.sampleVoronoiRidge((wx + lWarpX) * 0.012, (wz + lWarpZ) * 0.012, seed ^ 0x2B94A71EL);
+		double leadNoise = WorldgenMath.fbm2D((wx + lWarpX) * 0.013, (wz + lWarpZ) * 0.013, seed ^ 0x62E09385L, 3);
+		double leadBand = ridgeLead * 0.52 + leadNoise * 0.48;
 
 		boolean openWater;
 		double activeGapThresh;

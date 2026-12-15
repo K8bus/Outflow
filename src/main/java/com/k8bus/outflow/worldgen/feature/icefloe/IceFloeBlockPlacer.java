@@ -1,6 +1,7 @@
 package com.k8bus.outflow.worldgen.feature.icefloe;
 
 import com.k8bus.outflow.worldgen.util.ChunkColumnUtil;
+import com.k8bus.outflow.worldgen.util.WorldgenMath;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SnowLayerBlock;
@@ -199,13 +200,20 @@ final class IceFloeBlockPlacer {
 		int r4 = (int) (colHash & 3L);
 		double inset = Math.max(0.0, plate.edgeDist - gapThresh);
 
-		// Mokry obrys styku z wodą oraz drobniejsze kry: czysta, płaska półka lodu bez śniegu
+		double veinWarpX = (WorldgenMath.fbm2D(wx * 0.025, wz * 0.025, seed ^ 0x3C8A195EL, 2) - 0.5) * 14.0;
+		double veinWarpZ = (WorldgenMath.fbm2D(wx * 0.025, wz * 0.025, seed ^ 0x71D4E209L, 2) - 0.5) * 14.0;
+		double blueRaw = WorldgenMath.fbm2D((wx + veinWarpX) * 0.055, (wz + veinWarpZ) * 0.055, seed ^ 0x9F3B27C1L, 3);
+		double blueVein = 0.50 + (blueRaw - 0.50) * 1.55;
+
+		// Obrys i drobniejsze kry mieszają BLUE_ICE i PACKED_ICE z klifu z cienką mokrą krawędzią ICE
 		if (isOuterRim || plate.sizeClass == 0) {
 			BlockState rimIce;
-			if (plate.sizeClass == 0 && inset > 0.065) {
-				rimIce = r4 == 0 ? BLUE_ICE_STATE : (r4 == 1 ? ICE_STATE : PACKED_ICE_STATE);
-			} else {
+			if (inset < 0.038) {
 				rimIce = r4 <= 1 ? ICE_STATE : PACKED_ICE_STATE;
+			} else if (blueVein > 0.54 || (style <= 4 && r4 == 0)) {
+				rimIce = BLUE_ICE_STATE;
+			} else {
+				rimIce = (r4 == 0 && inset < 0.075) ? ICE_STATE : PACKED_ICE_STATE;
 			}
 			pos.set(wx, y, wz);
 			chunk.setBlockState(pos, rimIce, false);
@@ -240,15 +248,12 @@ final class IceFloeBlockPlacer {
 
 		int topY = Math.min(maxY - 3, y + extraHeight);
 		// Linia wody i powierzchnia: czysty niebieski/zbity lód lodowcowy z płynnymi żyłami BLUE_ICE
-		double blueVein = 0.50
-				+ 0.32 * Math.sin(wx * 0.14 + wz * 0.11 + ((seed >>> 9) & 255))
-				+ 0.18 * Math.cos(wx * 0.09 - wz * 0.16 + ((seed >>> 17) & 255));
-		BlockState baseIce = (blueVein > 0.62 || (style <= 4 && r4 == 0)) ? BLUE_ICE_STATE : PACKED_ICE_STATE;
+		BlockState baseIce = (blueVein > 0.56 || (style <= 4 && r4 == 0)) ? BLUE_ICE_STATE : PACKED_ICE_STATE;
 		pos.set(wx, y, wz);
 		chunk.setBlockState(pos, baseIce, false);
 
 		if (topY > y) {
-			BlockState slabIce = blueVein > 0.68 ? BLUE_ICE_STATE : PACKED_ICE_STATE;
+			BlockState slabIce = blueVein > 0.62 ? BLUE_ICE_STATE : PACKED_ICE_STATE;
 			pos.set(wx, topY, wz);
 			chunk.setBlockState(pos, slabIce, false);
 		}
@@ -285,9 +290,9 @@ final class IceFloeBlockPlacer {
 			return;
 		}
 
-		double windDrift = 0.50
-				+ 0.30 * Math.sin(wx * 0.052 + wz * 0.032 + ((seed >>> 3) & 255))
-				+ 0.20 * Math.cos(wx * 0.088 - wz * 0.078 + ((seed >>> 11) & 255));
+		double wWarp = (WorldgenMath.fbm2D(wx * 0.015, wz * 0.015, seed ^ 0x52B917E3L, 2) - 0.5) * 18.0;
+		double windRaw = WorldgenMath.fbm2D((wx + wWarp) * 0.024, (wz - wWarp) * 0.024, seed ^ 0x8A4F106DL, 3);
+		double windDrift = 0.50 + (windRaw - 0.50) * 1.50;
 		double snowIntensity = windDrift + tiltNorm * 0.10 + (plate.sizeClass == 2 ? 0.06 : -0.05);
 
 		if (snowIntensity < 0.62) {
@@ -342,21 +347,20 @@ final class IceFloeBlockPlacer {
 			return;
 		}
 
-		// Ciągłe, kierunkowe zaspy śnieżne nawiewane wzdłuż jeziora niezależnie od komórek Woronoja
+		// Ciągłe, nieokresowe zaspy śnieżne nawiewane wzdłuż jeziora niezależnie od komórek Woronoja
 		double wxWind = wx * 0.80 + wz * 0.60;
 		double wzWind = -wx * 0.60 + wz * 0.80;
-		double snowDrift = 0.45
-				+ 0.28 * Math.sin(wxWind * 0.028 + wzWind * 0.075 + ((seed >>> 5) & 255))
-				+ 0.18 * Math.cos(wxWind * 0.062 - wzWind * 0.125 + ((seed >>> 13) & 255))
-				+ 0.09 * Math.sin(wx * 0.16 + wz * 0.19);
+		double dWarpX = (WorldgenMath.fbm2D(wx * 0.012, wz * 0.012, seed ^ 0x4E11A9B3L, 2) - 0.5) * 24.0;
+		double dWarpZ = (WorldgenMath.fbm2D(wx * 0.012, wz * 0.012, seed ^ 0xA8C3174FL, 2) - 0.5) * 24.0;
+		double snowRaw = WorldgenMath.fbm2D((wxWind + dWarpX) * 0.014, (wzWind + dWarpZ) * 0.032, seed ^ 0x67E209C5L, 3);
+		double snowDrift = 0.48 + (snowRaw - 0.50) * 1.55;
 		if (isPressureSeam) {
 			snowDrift += 0.10;
 		}
 
-		// Delikatne zmętnienie lodu (smugi zamarzniętych pęcherzyków powietrza na tafli)
-		double frostStreak = 0.50
-				+ 0.34 * Math.sin(wxWind * 0.055 - wzWind * 0.14 + ((seed >>> 19) & 255))
-				+ 0.16 * Math.cos(wx * 0.22 + wz * 0.17);
+		// Nieokresowe smugi zmętnienia lodu
+		double frostRaw = WorldgenMath.fbm2D((wxWind + dWarpX) * 0.028, (wzWind + dWarpZ) * 0.058, seed ^ 0x19F4C28BL, 2);
+		double frostStreak = 0.50 + (frostRaw - 0.50) * 1.45;
 
 		// Subtelne podbicie szwów spiętrzeń maksymalnie o 1 blok pod wodą (zero wiszących sopli)
 		if (waterBelow && isPressureSeam && (colHash & 3L) == 0L) {

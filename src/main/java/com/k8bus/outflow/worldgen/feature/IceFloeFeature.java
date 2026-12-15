@@ -36,7 +36,7 @@ public final class IceFloeFeature extends Feature<NoneFeatureConfiguration> {
 		int chunkX = origin.getX() >> 4;
 		int chunkZ = origin.getZ() >> 4;
 		if (OutflowConfig.features().iceFloesEnabled) {
-			IceFloePhase.apply(level, chunkX, chunkZ, level.getSeed());
+			IceFloePhase.apply(level, context.chunkGenerator(), chunkX, chunkZ, level.getSeed());
 		}
 		SiaGlacierField.smoothGlacierSnowInChunk(level, context.chunkGenerator(), chunkX, chunkZ);
 		return true;

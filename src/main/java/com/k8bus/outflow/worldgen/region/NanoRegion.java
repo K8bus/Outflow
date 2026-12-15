@@ -253,6 +253,11 @@ public final class NanoRegion {
 		return !empty && (flags[localIndex(wx, wz)] & flag) != 0;
 	}
 
+	/** Sprawdza, czy w kolumnie świata {@code (wx, wz)} znajduje się szczelina lub spękanie lodowca ({@link #FLAG_CREVASSE}). */
+	public boolean isCrevasseAt(int wx, int wz) {
+		return hasFlag(wx, wz, FLAG_CREVASSE);
+	}
+
 	/** Zwraca wysokość lustra jeziora w kolumnie {@code (wx, wz)} lub {@link Short#MIN_VALUE}, jeśli brak jeziora. */
 	public int lakeWaterYAt(int wx, int wz) {
 		if (empty) return Short.MIN_VALUE;

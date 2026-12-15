@@ -44,7 +44,32 @@ final class SiaBlockPalette {
 	static final Predicate<BlockState> IS_LOG_OR_LEAVES = state -> state.is(BlockTags.LOGS)
 			|| state.is(BlockTags.LEAVES);
 
+	/** Macierz Bayera 4×4 do uporządkowanego ditheringu warstw śniegu (bez szachownicy na łagodnych stokach). */
+	private static final float[] SNOW_BAYER_4X4 = {
+			0.0f / 16.0f, 8.0f / 16.0f, 2.0f / 16.0f, 10.0f / 16.0f,
+			12.0f / 16.0f, 4.0f / 16.0f, 14.0f / 16.0f, 6.0f / 16.0f,
+			3.0f / 16.0f, 11.0f / 16.0f, 1.0f / 16.0f, 9.0f / 16.0f,
+			15.0f / 16.0f, 7.0f / 16.0f, 13.0f / 16.0f, 5.0f / 16.0f
+	};
+
 	private SiaBlockPalette() {
+	}
+
+	/**
+	 * Wyznacza deterministyczne przesunięcie ditheringu w jednostkach 1/8 bloku (warstw śniegu),
+	 * łączące macierz Bayera 4×4, ziarno hashowe oraz drobną falę wiatrową na płaskich powierzchniach.
+	 */
+	static float computeSnowDitherEighths(int wx, int wz, long worldSeed, float flatWeight) {
+		float bayer = SNOW_BAYER_4X4[((wz & 3) << 2) | (wx & 3)] - 0.46875f;
+		long h = WorldgenMath.mix64(worldSeed ^ (wx * 73856093L) ^ (wz * 19349663L));
+		float grain = (((h >>> 40) & 0xFFFFL) / 65535.0f) - 0.5f;
+		float ordered = bayer * 0.55f + grain * 0.45f;
+		if (flatWeight <= 0.001f) {
+			return ordered;
+		}
+		float windMicro = (float) (WorldgenMath.fastSin(wx * 0.65 + wz * 0.48 + ((worldSeed >>> 12) & 255)) * 0.5
+				+ WorldgenMath.fastCos(wx * 0.38 - wz * 0.72 + ((worldSeed >>> 20) & 255)) * 0.5);
+		return ordered + windMicro * (0.48f * flatWeight);
 	}
 
 	/**
@@ -76,49 +101,36 @@ final class SiaBlockPalette {
 			return strata < -0.58 ? PACKED_ICE_STATE : BLUE_ICE_STATE;
 		}
 
-		if (sample.isCrevasse && y >= topY - 8) {
+		int cliffContactY = waterLevel != Integer.MIN_VALUE ? waterLevel : sample.cliffRefBaseY;
+		boolean inThrustWall = sample.isThrustCliff && (sample.cliffRefBaseY == Integer.MIN_VALUE || y >= sample.cliffRefBaseY);
+		if (!inThrustWall && sample.isCrevasse && y >= topY - 8) {
 			if (strata < -0.52) {
 				return ICE_STATE;
 			}
 			return strata > -0.35 ? BLUE_ICE_STATE : PACKED_ICE_STATE;
 		}
 
-		if (sample.isThrustCliff) {
-			if (y >= topY - 1) {
-				return SNOW_BLOCK_STATE;
-			}
-			if (sample.isFluteRecess) {
-				double fluteBand = WorldgenMath.fastSin(y * 0.34 + (wx * 0.06 - wz * 0.07));
-				return fluteBand < -0.58 ? BLUE_ICE_STATE : (fluteBand > 0.35 ? ICE_STATE : PACKED_ICE_STATE);
-			}
-			double shearBand = WorldgenMath.fastSin(y * 0.38 + (wx * 0.07 + wz * 0.06) + WorldgenMath.fastSin(wx * 0.045 - wz * 0.055) * 1.35);
-			if (y == topY - 2 && shearBand > -0.40) {
-				return SNOW_BLOCK_STATE;
-			}
-			if (shearBand > 0.15) {
-				return SNOW_BLOCK_STATE;
-			}
-			if (shearBand < -0.62 && (bh & 3L) != 0L) {
-				return ICE_STATE;
-			}
-			return PACKED_ICE_STATE;
-		}
-
-		boolean inCarvedUndercutWall = waterLevel != Integer.MIN_VALUE
+		boolean inCarvedUndercutWall = cliffContactY != Integer.MIN_VALUE
 				&& sample.cliffWallFade > 0.05f
 				&& sample.cliffFrontSigned >= 0.0f
 				&& sample.cliffUndercutDepth > 1.0f
-				&& y >= waterLevel
-				&& y <= waterLevel + sample.cliffUndercutArchH + 1.0f;
-		if (sample.isSheerCliff || sample.isCliffBench || inCarvedUndercutWall) {
-			if (y <= refBase + 2) {
-				return BLUE_ICE_STATE;
-			}
+				&& y >= cliffContactY
+				&& y <= cliffContactY + sample.cliffUndercutArchH + 1.0f;
+		if (sample.isSheerCliff || inThrustWall || sample.isCliffBench || inCarvedUndercutWall) {
+			int wallBase = (sample.isThrustCliff && !sample.isSheerCliff && sample.cliffRefBaseY != Integer.MIN_VALUE)
+					? Math.max(refBase, sample.cliffRefBaseY)
+					: refBase;
+			float wallRelY = (sample.isThrustCliff && !sample.isSheerCliff && sample.cliffRefBaseY != Integer.MIN_VALUE)
+					? (float) (y - wallBase) / Math.max(1.0f, topY - wallBase)
+					: relY;
 			double wallWave = WorldgenMath.fastSin(wx * 0.075 - wz * 0.065 + ((seed >>> 13) & 255)) * 0.08
 					+ WorldgenMath.fastCos(wx * 0.14 + wz * 0.11 + ((seed >>> 21) & 255)) * 0.04;
 			double diagStrata = WorldgenMath.fastSin(y * 0.28 + (wx * 0.095 - wz * 0.085) + WorldgenMath.fastSin(wx * 0.045 + wz * 0.05) * 1.45);
+			if (y <= wallBase + 2) {
+				return (y == wallBase && diagStrata < -0.28) ? PACKED_ICE_STATE : BLUE_ICE_STATE;
+			}
 			double vertCrackAbs = Math.abs(WorldgenMath.fastSin((wx * 0.145 - wz * 0.132) + sample.cliffWarp * 0.45 + y * 0.035));
-			boolean inVertFissure = vertCrackAbs < 0.24 && y > refBase + 1 && y < topY;
+			boolean inVertFissure = vertCrackAbs < 0.24 && y > wallBase + 1 && y < topY;
 
 			if (sample.isCliffOverhang) {
 				if (y <= bottomY + 1 || strata > 0.68 || diagStrata > 0.76) {
@@ -129,8 +141,8 @@ final class SiaBlockPalette {
 			if (sample.isCliffBench && y >= topY - 1) {
 				return (diagStrata > 0.10 || strata > 0.25) ? BLUE_ICE_STATE : PACKED_ICE_STATE;
 			}
-			if (inCarvedUndercutWall && y <= waterLevel + sample.cliffUndercutArchH) {
-				if (y <= waterLevel + 1) {
+			if (inCarvedUndercutWall && y <= cliffContactY + sample.cliffUndercutArchH) {
+				if (y <= cliffContactY + 1) {
 					return BLUE_ICE_STATE;
 				}
 				if (diagStrata < -0.52) {
@@ -143,33 +155,34 @@ final class SiaBlockPalette {
 				return vertCrackAbs < 0.14 ? BLUE_ICE_STATE : ICE_STATE;
 			}
 			if (sample.isFluteRecess) {
-				if (relY < 0.78f + (float) wallWave) {
+				if (wallRelY < 0.78f + (float) wallWave) {
 					return diagStrata < -0.45 ? ICE_STATE : BLUE_ICE_STATE;
 				}
 				return PACKED_ICE_STATE;
 			}
 			// Wystające żebra seraków (cliffRibFactor > 0): czyste PACKED_ICE poprzecinane ukośnymi pasmami BLUE_ICE i soczewkami ICE
 			float ribBias = sample.cliffRibFactor * 0.12f;
-			if (relY < 0.26f + (float) wallWave || strata > (0.56 - ribBias) || diagStrata > (0.48 - ribBias * 0.5)) {
+			if (wallRelY < 0.26f + (float) wallWave || strata > (0.56 - ribBias) || diagStrata > (0.48 - ribBias * 0.5)) {
 				return BLUE_ICE_STATE;
 			}
-			if (diagStrata < -0.58 && relY > 0.28f && relY < 0.86f) {
+			if (diagStrata < -0.58 && wallRelY > 0.28f && wallRelY < 0.86f) {
 				return ICE_STATE;
 			}
 			return PACKED_ICE_STATE;
 		}
 
 		if (!sample.hasSnowLayer && y >= topY - 1) {
-			double veinNoise = WorldgenMath.fastSin(wx * 0.11 + wz * 0.09 + ((seed >>> 9) & 255)) * 0.42
-					+ WorldgenMath.fastCos(wx * 0.19 - wz * 0.15 + ((seed >>> 19) & 255)) * 0.28;
-			double glazeNoise = WorldgenMath.fastSin(wx * 0.085 - wz * 0.105 + ((seed >>> 15) & 255)) * 0.58
-					+ WorldgenMath.fastCos(wx * 0.145 + wz * 0.125 + ((seed >>> 27) & 255)) * 0.42;
-			float blueProb = (float) WorldgenMath.smoothstep(-0.10, -0.76, sample.ogiveWave + veinNoise);
+			double veinWarpX = (WorldgenMath.fbm2D(wx * 0.022, wz * 0.022, seed ^ 0x39A1C5E7L, 2) - 0.5) * 10.0;
+			double veinWarpZ = (WorldgenMath.fbm2D(wx * 0.022, wz * 0.022, seed ^ 0x7E42B819L, 2) - 0.5) * 10.0;
+			double veinNoise = (WorldgenMath.fbm2D((wx + veinWarpX) * 0.065, (wz + veinWarpZ) * 0.065, seed ^ 0x51A8B7C3L, 3) - 0.5) * 0.95;
+			double glazeNoise = WorldgenMath.fbm2D((wx - veinWarpZ) * 0.09, (wz + veinWarpX) * 0.09, seed ^ 0x19C4D6E2L, 2);
+			float blueProb = (float) WorldgenMath.smoothstep(0.08, -0.58, sample.ogiveWave * 0.65 + veinNoise)
+					+ sample.strainValue * 0.18f;
 			float dither = (bh & 255L) / 255.0f;
-			if (blueProb > dither * 0.85f + 0.15f) {
+			if (blueProb > dither * 0.78f + 0.14f) {
 				return BLUE_ICE_STATE;
 			}
-			if (y == topY && glazeNoise > 0.56 && (bh & 3L) != 0L) {
+			if (y == topY && glazeNoise > 0.72 && (bh & 3L) != 0L) {
 				return ICE_STATE;
 			}
 			return PACKED_ICE_STATE;

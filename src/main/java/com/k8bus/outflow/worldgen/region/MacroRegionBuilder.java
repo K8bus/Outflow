@@ -49,9 +49,7 @@ final class MacroRegionBuilder {
 
 		// Rozwiąż niecki jezior wyrównane 1:1 przez deduplikowaną pamięć podręczną siatki LakeWaterworksCache
 		// (współdzieloną z LakeStructureGuard, z zachowaniem 9-kierunkowego równoległego rozgrzewania C2ME).
-		BasinProfile basinProfile = profile == RegionProfile.MEGA
-				? BasinProfile.MEGA
-				: BasinProfile.VANILLA;
+		BasinProfile basinProfile = profile.basinProfile();
 		ResolvedGridWaterworks lakeWaterworks = LakeWaterworksCache.getResolvedGridWaterworks(
 				ctx.registryAccess(),
 				ctx.heightAccessor(),
@@ -96,7 +94,7 @@ final class MacroRegionBuilder {
 		}
 
 		// Zunifikowany solver alpejskich lodowców 2D SIA na obszarze regionu Macro wraz z marginesem halo
-		SiaGlacierField siaGlacier = SiaGlacierField.getOrCompute(ctx, mega, macroX, macroZ, lakes);
+		SiaGlacierField siaGlacier = SiaGlacierField.getOrCompute(ctx, mega, macroX, macroZ, lakeWaterworks.neighborhoodLakes());
 		BasinGlacierPlan[] valleyGlaciers = MacroRegion.EMPTY_LAKE_GLACIERS;
 
 		int minBlockX = profile.macroMinBlock(macroX);

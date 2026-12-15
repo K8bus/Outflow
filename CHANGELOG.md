@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.1 (MC 1.21.1)
+
+### Config UI & Scale Presets
+- Redesigned the Mod Menu config screen with **Basic | Advanced** tabs: **Basic** provides simple **World Scale**, **Lakes**, and **Glaciers** presets plus main ON/OFF toggles, while **Advanced** keeps full sliders and auto-detection settings.
+- Expanded world scale presets from 2 tiers to **4 tiers** (**Vanilla**, **Medium**, **Large**, **Mega**) across config, terrain auto-detection, and `/outflow config preset`.
+- Removed the redundant **Lake Size Scale** setting (lake size is now driven naturally by valley terrain and the active world preset).
+
+### Glaciers, Ice Plateaus, Crevasses & Moulins
+- Replaced vanilla surface dirt, grass, snow, powder snow, sand, and clay beneath glaciers with glacier ice down to solid rock or gravel without changing glacier surface height.
+- Added rare, well-spaced **glacial moulins** (toggleable in config): spiraling, gently tilted or curved ice-lined funnels carved from the glacier surface down into the nearest large underground cave, with cave walls naturally matching local stone.
+- Added rare flat-topped **ice plateaus** with steep cliffs on all sides, vertical wall cracks, and clustered wind-eroded blue-ice pillars aligned with glacier wind.
+- Overhauled **crevasses** into steeper fractured cracks in coherent swarms plus rare large Voronoi rifts (replacing glacial canyons), toned down cracks behind calving cliffs, and kept crevasses off steep slopes and lake cliffs.
+- Made glacier height and snow blend seamlessly across large worldgen region borders.
+- Added wind-drifted powder snow patches on glacier surfaces and fixed 1×1 pits around powder snow blocks.
+
+### Proglacial Lagoons, Ice Floes & Watertight Lakes
+- Removed grid-like patterns in ice floes and proglacial lagoons, extended lagoon ocean biomes cleanly up to lake borders, and fixed phantom ice strips freezing along chunk edges.
+- Added watertight cave sealing under lakes with 1-block biome-matched rims, smoother lake beds across cave corners, and cleaner lake clearance under glaciers.
+
 ## 0.1.0
 
 ### Angular Ice Floes, Icebergs & Frozen Water Regimes

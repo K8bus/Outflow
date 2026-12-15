@@ -64,7 +64,7 @@ final class StandaloneGlacierDiscovery {
 		int[] seedXs = null;
 		int[] seedZs = null;
 		int seedCount = 0;
-		boolean litho = profile == RegionProfile.MEGA;
+		boolean litho = profile.isMegaGrid();
 		int highQuartY = (seaLevel + (litho ? 116 : 76)) >> 2;
 		int midQuartY = (seaLevel + (litho ? 68 : 44)) >> 2;
 
@@ -218,9 +218,7 @@ final class StandaloneGlacierDiscovery {
 				? hintMega
 				: MegaRegion.getOrCompute(ctx, megaX, megaZ);
 
-		BasinProfile basinProfile = profile == RegionProfile.MEGA
-				? BasinProfile.MEGA
-				: BasinProfile.VANILLA;
+		BasinProfile basinProfile = profile.basinProfile();
 		LakeBasinData[] homeLakes = LakeWaterworksCache.getResolvedGridWaterworks(
 				ctx.registryAccess(),
 				ctx.heightAccessor(),
@@ -287,7 +285,7 @@ final class StandaloneGlacierDiscovery {
 			StandaloneSpineCandidate c
 	) {
 		RegionProfile profile = ctx.profile();
-		int cellShift = profile == RegionProfile.MEGA ? 3 : 2;
+		int cellShift = profile.isMegaGrid() ? 3 : 2;
 		ValleySpine spine = c.spine;
 		int mid = spine.count() >> 1;
 		int tip = spine.count() - 1;

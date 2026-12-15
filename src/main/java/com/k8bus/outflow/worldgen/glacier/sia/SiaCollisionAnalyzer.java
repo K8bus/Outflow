@@ -1,11 +1,12 @@
 package com.k8bus.outflow.worldgen.glacier.sia;
 
 import com.k8bus.outflow.worldgen.util.WorldgenMath;
+import java.util.ArrayList;
 import java.util.Arrays;
 
 /**
- * Wygładzanie wektorowego pola kierunków spływu lodu oraz izotropowa analiza kolizji
- * i sutur nasunięcia dwóch zderzających się lodowców dolinnych.
+ * Wygładzanie wektorowego pola kierunków spływu lodu oraz generowanie zróżnicowanych,
+ * poszarpanych skupisk płaskowyżów lodowcowych na płaskich polach lodowców SIA.
  */
 final class SiaCollisionAnalyzer {
 	private SiaCollisionAnalyzer() {
@@ -19,7 +20,7 @@ final class SiaCollisionAnalyzer {
 		int area = w * h;
 		float[] tx = new float[area];
 		float[] tz = new float[area];
-		for (int pass = 0; pass < 2; pass++) {
+		for (int pass = 0; pass < 1; pass++) {
 			for (int z = 1; z < h - 1; z++) {
 				int row = z * w;
 				for (int x = 1; x < w - 1; x++) {
@@ -42,11 +43,23 @@ final class SiaCollisionAnalyzer {
 		}
 	}
 
+	private record PlateauLobe(
+			float cx, float cz, float rx, float rz, float cosT, float sinT,
+			float bend, float sBend, float crossBend, float targetY,
+			float phaseA, float phaseB, float phaseC,
+			float jaggedAmp, long priorityHash
+	) {
+	}
+
 	/**
-	 * Wykrywa zderzenia dwóch niezależnych lodowców pod dowolnym kątem ({@code 0°..180°}):
-	 * zarówno podłużne sutury środkowe, jak i zderzenia skośne T oraz czołowe.
+	 * Zastępuje wykrywanie zderzeń deterministycznym systemem zgrupowanych, silnie zróżnicowanych
+	 * i poszarpanych płaskowyżów lodowych (od małych wysokich wież po rozległe szerokie stoły)
+	 * z klifem z każdej strony i płaską śnieżną koroną.
 	 */
 	static void computeGlacierCollisions(
+			long worldSeed,
+			int originCellX,
+			int originCellZ,
 			float[] bed,
 			float[] surf,
 			float[] ice,
@@ -104,357 +117,397 @@ final class SiaCollisionAnalyzer {
 			}
 		}
 
-		float[] fvx = new float[area];
-		float[] fvz = new float[area];
-		for (int z = 1; z < h - 1; z++) {
-			int row = z * w;
-			for (int x = 1; x < w - 1; x++) {
-				int idx = row + x;
-				if (ice[idx] <= 1.5f || waterDistHalf[idx] == 0) continue;
-				float cw = 2.0f * (float) WorldgenMath.smoothstep(1.5, 7.5, ice[idx]);
-				float sx = flowXFull[idx] * cw;
-				float sz = flowZFull[idx] * cw;
-				for (int d = 0; d < 8; d++) {
-					int nIdx = idx + SiaGlacierConfig.DZ8[d] * w + SiaGlacierConfig.DX8[d];
-					if (ice[nIdx] <= 1.5f || waterDistHalf[nIdx] == 0) continue;
-					float wt = (d < 4 ? 1.0f : 0.5f) * (float) WorldgenMath.smoothstep(1.5, 7.5, ice[nIdx]);
-					sx += flowXFull[nIdx] * wt;
-					sz += flowZFull[nIdx] * wt;
+		final int CLUSTER_CELL = 22;
+		int minLatX = Math.floorDiv(originCellX, CLUSTER_CELL) - 1;
+		int maxLatX = Math.floorDiv(originCellX + w - 1, CLUSTER_CELL) + 1;
+		int minLatZ = Math.floorDiv(originCellZ, CLUSTER_CELL) - 1;
+		int maxLatZ = Math.floorDiv(originCellZ + h - 1, CLUSTER_CELL) + 1;
+
+		ArrayList<PlateauLobe> allLobes = new ArrayList<>();
+		for (int cz = minLatZ; cz <= maxLatZ; cz++) {
+			for (int cx = minLatX; cx <= maxLatX; cx++) {
+				long cellHash = WorldgenMath.mix64(worldSeed ^ (cx * 0x9E3779B97F4A7C15L) ^ (cz * 0xBF58476D1CE4E5B9L) ^ 0x51A91A73AL);
+				// Umiarkowane występowanie skupisk (~34% na rzadszej siatce 22x22), by nie zagęszczać całego lodowca
+				if (Math.abs((cellHash >>> 8) % 100L) >= 34L) {
+					continue;
 				}
-				float len = WorldgenMath.fastHypot(sx, sz);
-				if (len > 1.0e-4f) {
-					fvx[idx] = sx / len;
-					fvz[idx] = sz / len;
+				float anchorWx = cx * CLUSTER_CELL + 4.0f + unit(cellHash >>> 16, 8) * 14.0f;
+				float anchorWz = cz * CLUSTER_CELL + 4.0f + unit(cellHash >>> 24, 8) * 14.0f;
+				float ax = anchorWx - originCellX;
+				float az = anchorWz - originCellZ;
+				if (ax < 12.0f || ax >= w - 12.0f || az < 12.0f || az >= h - 12.0f) {
+					continue;
 				}
-			}
-		}
+				if (Float.isNaN(sampleFlatGlacierPatchMaxSurf(
+						surf, ice, slopeArr, waterDistHalf, impoundedWaterFull, calvingFull,
+						w, h, Math.round(ax), Math.round(az), 2, 0.41f, 7.0f))) {
+					continue;
+				}
 
-		float[] seamVx = new float[area];
-		float[] seamVz = new float[area];
-		final int maxSteps = w > 140 ? 18 : 15;
-		final float probeR = 2.25f;
-		final float initSpan = 2.0f * probeR;
-		final float[] axisUx = {1.0f, 0.0f, 0.70710678f, 0.70710678f};
-		final float[] axisUz = {0.0f, 1.0f, 0.70710678f, -0.70710678f};
+				float vx = WorldgenMath.sampleBilinearGrid(flowXFull, w, h, ax, az);
+				float vz = WorldgenMath.sampleBilinearGrid(flowZFull, w, h, ax, az);
+				float vLen = WorldgenMath.fastHypot(vx, vz);
+				float baseAngle = vLen > 0.12f
+						? (float) Math.atan2(vz, vx)
+						: unit(cellHash >>> 32, 10) * (float) (Math.PI * 2.0);
 
-		for (int z = 3; z < h - 3; z++) {
-			int row = z * w;
-			for (int x = 3; x < w - 3; x++) {
-				int idx = row + x;
-				float iceC = ice[idx];
-				if (iceC <= 4.5f || waterDistHalf[idx] == 0 || calvingFull[idx] >= 95) continue;
-				if (slopeArr[idx] >= 0.72f) continue;
-				int wdC = waterDistHalf[idx];
-				float valleySlopeGate = 1.0f - (float) WorldgenMath.smoothstep(0.45, 0.72, slopeArr[idx]);
+				int archetype = (int) (Math.abs(cellHash >>> 42) % 100L);
+				int lobeCount = 3 + (int) (Math.abs(cellHash >>> 50) % 7L); // 3..9 płaskowyżów w skupisku
 
-				float sumVx = 0.0f;
-				float sumVz = 0.0f;
-				for (int a = 0; a < 4; a++) {
-					float ax = axisUx[a];
-					float az = axisUz[a];
-					float lx = x - ax * probeR;
-					float lz = z - az * probeR;
-					float rx = x + ax * probeR;
-					float rz = z + az * probeR;
-					if (lx < 1.0f || lx >= w - 2.0f || lz < 1.0f || lz >= h - 2.0f
-							|| rx < 1.0f || rx >= w - 2.0f || rz < 1.0f || rz >= h - 2.0f) {
+				ArrayList<PlateauLobe> localLobes = new ArrayList<>(lobeCount);
+				int maxAttempts = lobeCount * 5;
+				for (int attempt = 0; attempt < maxAttempts && localLobes.size() < lobeCount; attempt++) {
+					long lh = WorldgenMath.mix64(cellHash ^ (attempt * 0x94D049BB133111EBL));
+					int idxInCluster = localLobes.size();
+
+					float rx;
+					float rz;
+					float cliffH;
+					float jaggedAmp;
+					if (archetype < 30) {
+						if (idxInCluster == 0) {
+							rx = 6.2f + unit(lh >>> 4, 8) * 4.5f;  // duży szeroki stół (50..86b)
+							rz = 4.4f + unit(lh >>> 12, 8) * 3.6f;
+							cliffH = 6.0f + unit(lh >>> 20, 8) * 5.2f;
+							jaggedAmp = 0.22f + unit(lh >>> 28, 6) * 0.14f;
+						} else {
+							rx = 1.25f + unit(lh >>> 4, 8) * 1.65f; // mały satelita (10..23b)
+							rz = 1.15f + unit(lh >>> 12, 8) * 1.45f;
+							cliffH = 7.5f + unit(lh >>> 20, 8) * 7.2f; // wysoki (7.5..14.7b)
+							jaggedAmp = 0.24f + unit(lh >>> 28, 6) * 0.14f;
+						}
+					} else if (archetype < 50) {
+						if (idxInCluster < 2) {
+							boolean elongated = ((lh >>> 34) & 1L) != 0L;
+							rx = elongated
+									? (5.5f + unit(lh >>> 4, 8) * 4.8f)
+									: (4.6f + unit(lh >>> 4, 8) * 3.8f);
+							rz = elongated
+									? (3.0f + unit(lh >>> 12, 8) * 2.2f)
+									: (3.8f + unit(lh >>> 12, 8) * 3.0f);
+							cliffH = 5.5f + unit(lh >>> 20, 8) * 7.5f;
+						} else {
+							rx = 1.25f + unit(lh >>> 4, 8) * 1.55f;
+							rz = 1.15f + unit(lh >>> 12, 8) * 1.45f;
+							cliffH = 7.2f + unit(lh >>> 20, 8) * 7.3f;
+						}
+						jaggedAmp = 0.22f + unit(lh >>> 28, 6) * 0.14f;
+					} else if (archetype < 85) {
+						// Gęsto rozrzucone małe i wysokie mini-płaskowyże obok siebie
+						rx = 1.25f + unit(lh >>> 4, 8) * 1.75f; // 10..24b
+						rz = 1.15f + unit(lh >>> 12, 8) * 1.65f;
+						cliffH = 6.2f + unit(lh >>> 20, 8) * 8.8f; // 6.2..15.0b!
+						jaggedAmp = 0.24f + unit(lh >>> 28, 6) * 0.16f;
+					} else {
+						float sizeRoll = unit(lh >>> 2, 8);
+						if (sizeRoll < 0.56f) {
+							rx = 1.25f + unit(lh >>> 4, 8) * 1.65f;
+							rz = 1.15f + unit(lh >>> 12, 8) * 1.55f;
+							cliffH = 6.8f + unit(lh >>> 20, 8) * 8.0f;
+						} else if (sizeRoll < 0.84f) {
+							rx = 3.2f + unit(lh >>> 4, 8) * 2.6f;
+							rz = 2.4f + unit(lh >>> 12, 8) * 2.2f;
+							cliffH = 5.8f + unit(lh >>> 20, 8) * 7.2f;
+						} else {
+							rx = 6.0f + unit(lh >>> 4, 8) * 4.4f;
+							rz = 3.8f + unit(lh >>> 12, 8) * 3.4f;
+							cliffH = 6.0f + unit(lh >>> 20, 8) * 6.8f;
+						}
+						jaggedAmp = 0.22f + unit(lh >>> 28, 6) * 0.16f;
+					}
+
+					float spreadMax = (archetype >= 50 && archetype < 85) ? 14.5f : 18.5f;
+					float relAng = baseAngle + unit(lh >>> 36, 10) * (float) (Math.PI * 2.0);
+					float distFromAnchor = idxInCluster == 0
+							? unit(lh >>> 46, 8) * 2.5f
+							: (2.8f + (float) Math.sqrt(unit(lh >>> 46, 8)) * spreadMax);
+					float lx = ax + (float) Math.cos(relAng) * distFromAnchor;
+					float lz = az + (float) Math.sin(relAng) * distFromAnchor;
+					float maxExtent = Math.max(rx, rz) * 1.45f;
+					if (lx < maxExtent + 4.0f || lx >= w - maxExtent - 4.0f
+							|| lz < maxExtent + 4.0f || lz >= h - maxExtent - 4.0f) {
 						continue;
 					}
 
-					int lIdx0 = Math.round(lz) * w + Math.round(lx);
-					int rIdx0 = Math.round(rz) * w + Math.round(rx);
-					if (waterDistHalf[lIdx0] == 0 || waterDistHalf[rIdx0] == 0) continue;
-					float iceL0 = WorldgenMath.sampleBilinearGrid(ice, w, h, lx, lz);
-					float iceR0 = WorldgenMath.sampleBilinearGrid(ice, w, h, rx, rz);
-					if (iceL0 <= 4.0f || iceR0 <= 4.0f) continue;
+					float lobeAngle = baseAngle + (unit(lh >>> 54, 8) - 0.5f) * (float) Math.PI;
+					float cosT = (float) Math.cos(lobeAngle);
+					float sinT = (float) Math.sin(lobeAngle);
 
-					float vxL0 = WorldgenMath.sampleBilinearGrid(fvx, w, h, lx, lz);
-					float vzL0 = WorldgenMath.sampleBilinearGrid(fvz, w, h, lx, lz);
-					float vxR0 = WorldgenMath.sampleBilinearGrid(fvx, w, h, rx, rz);
-					float vzR0 = WorldgenMath.sampleBilinearGrid(fvz, w, h, rx, rz);
-					float lenL0 = WorldgenMath.fastHypot(vxL0, vzL0);
-					float lenR0 = WorldgenMath.fastHypot(vxR0, vzR0);
-					float surfL0 = WorldgenMath.sampleBilinearGrid(surf, w, h, lx, lz);
-					float surfR0 = WorldgenMath.sampleBilinearGrid(surf, w, h, rx, rz);
-
-					boolean aliveL = true;
-					boolean aliveR = true;
-					int stepsL = 0;
-					int stepsR = 0;
-					float sumSurfL = 0.0f;
-					float sumSurfR = 0.0f;
-					float sumIceL = 0.0f;
-					float sumIceR = 0.0f;
-					float lastIceL = iceL0;
-					float lastIceR = iceR0;
-					float lastSurfL = surfL0;
-					float lastSurfR = surfR0;
-					float lastBedL = WorldgenMath.sampleBilinearGrid(bed, w, h, lx, lz);
-					float lastBedR = WorldgenMath.sampleBilinearGrid(bed, w, h, rx, rz);
-					float divideAccum = 0.0f;
-					float waterBetweenSteps = 0.0f;
-
-					for (int step = 1; step <= maxSteps; step++) {
-						if (aliveL) {
-							float vxL = WorldgenMath.sampleBilinearGrid(fvx, w, h, lx, lz);
-							float vzL = WorldgenMath.sampleBilinearGrid(fvz, w, h, lx, lz);
-							float vLenL = WorldgenMath.fastHypot(vxL, vzL);
-							if (vLenL < 0.18f) {
-								aliveL = false;
-							} else {
-								float nlx = lx - vxL / vLenL;
-								float nlz = lz - vzL / vLenL;
-								if (nlx < 1.0f || nlx >= w - 2.0f || nlz < 1.0f || nlz >= h - 2.0f) {
-									aliveL = false;
-								} else {
-									int nIdx = Math.round(nlz) * w + Math.round(nlx);
-									float nIce = WorldgenMath.sampleBilinearGrid(ice, w, h, nlx, nlz);
-									if (waterDistHalf[nIdx] == 0 || nIce < 2.8f) {
-										aliveL = false;
-									} else {
-										lx = nlx;
-										lz = nlz;
-										stepsL++;
-										lastIceL = nIce;
-										lastBedL = WorldgenMath.sampleBilinearGrid(bed, w, h, lx, lz);
-										lastSurfL = WorldgenMath.sampleBilinearGrid(surf, w, h, lx, lz);
-										sumSurfL += lastSurfL;
-										sumIceL += nIce;
-									}
-								}
-							}
-						}
-						if (aliveR) {
-							float vxR = WorldgenMath.sampleBilinearGrid(fvx, w, h, rx, rz);
-							float vzR = WorldgenMath.sampleBilinearGrid(fvz, w, h, rx, rz);
-							float vLenR = WorldgenMath.fastHypot(vxR, vzR);
-							if (vLenR < 0.18f) {
-								aliveR = false;
-							} else {
-								float nrx = rx - vxR / vLenR;
-								float nrz = rz - vzR / vLenR;
-								if (nrx < 1.0f || nrx >= w - 2.0f || nrz < 1.0f || nrz >= h - 2.0f) {
-									aliveR = false;
-								} else {
-									int nIdx = Math.round(nrz) * w + Math.round(nrx);
-									float nIce = WorldgenMath.sampleBilinearGrid(ice, w, h, nrx, nrz);
-									if (waterDistHalf[nIdx] == 0 || nIce < 2.8f) {
-										aliveR = false;
-									} else {
-										rx = nrx;
-										rz = nrz;
-										stepsR++;
-										lastIceR = nIce;
-										lastBedR = WorldgenMath.sampleBilinearGrid(bed, w, h, rx, rz);
-										lastSurfR = WorldgenMath.sampleBilinearGrid(surf, w, h, rx, rz);
-										sumSurfR += lastSurfR;
-										sumIceR += nIce;
-									}
-								}
-							}
-						}
-						if (!aliveL && !aliveR) {
+					boolean overlapsSibling = false;
+					for (int s = 0; s < localLobes.size(); s++) {
+						if (lobesTooClose(lx, lz, rx, rz, cosT, sinT, localLobes.get(s))) {
+							overlapsSibling = true;
 							break;
 						}
-						if (step >= 2) {
-							boolean hitWater = false;
-							float bestDiv = 0.0f;
-							float minSideIce = Math.max(1.0f, Math.min(lastIceL, lastIceR));
-							float maxSideBed = Math.max(lastBedL, lastBedR);
-							for (int s = 1; s <= 3; s++) {
-								float u = s * 0.25f;
-								float mx = lx + (rx - lx) * u;
-								float mz = lz + (rz - lz) * u;
-								int mIdx = Math.round(mz) * w + Math.round(mx);
-								if (waterDistHalf[mIdx] == 0) {
-									hitWater = true;
-									break;
-								}
-								float mIce = WorldgenMath.sampleBilinearGrid(ice, w, h, mx, mz);
-								float rockDiv = (float) WorldgenMath.smoothstep(3.5, 0.5, mIce);
-								float mBed = WorldgenMath.sampleBilinearGrid(bed, w, h, mx, mz);
-								float bedRidge = mBed - maxSideBed;
-								float ridgeDiv = (bedRidge > 5.5f && mIce < minSideIce * 0.68f)
-										? (float) (WorldgenMath.smoothstep(5.5, 14.0, bedRidge) * WorldgenMath.smoothstep(0.68, 0.28, mIce / minSideIce))
-										: 0.0f;
-								float dVal = Math.max(rockDiv, ridgeDiv);
-								if (dVal > bestDiv) {
-									bestDiv = dVal;
-								}
-							}
-							if (hitWater) {
-								waterBetweenSteps += 1.0f;
-							} else {
-								divideAccum += bestDiv;
-							}
-						}
+					}
+					if (overlapsSibling) {
+						continue;
 					}
 
-					if (stepsL < 5 || stepsR < 5) continue;
-					float endDist = WorldgenMath.fastHypot(rx - lx, rz - lz);
-					if (endDist <= initSpan + 1.5f) continue;
-
-					float avgIceL = sumIceL / stepsL;
-					float avgIceR = sumIceR / stepsR;
-					float iceStartGate = (float) WorldgenMath.smoothstep(4.5, 9.5, Math.min(iceC, Math.min(iceL0, iceR0)));
-					float iceUpGate = (float) WorldgenMath.smoothstep(4.5, 9.5, Math.min(avgIceL, avgIceR));
-					float noWaterDivGate = 1.0f - (float) WorldgenMath.smoothstep(0.5, 2.5, waterBetweenSteps);
-					float domL = (sumSurfL / stepsL) + avgIceL * 0.55f;
-					float domR = (sumSurfR / stepsR) + avgIceR * 0.55f;
-					float rawDomDiff = domR - domL;
-
-					float spurScore = 0.0f;
-					if (divideAccum > 1.5f) {
-						float divideGate = (float) WorldgenMath.smoothstep(1.5, 4.8, divideAccum);
-						float sepGate = (float) WorldgenMath.smoothstep(initSpan + 1.5, initSpan + 6.5, endDist);
-						spurScore = iceStartGate * iceUpGate * divideGate * noWaterDivGate * sepGate * valleySlopeGate;
+					float bend = (unit(lh >>> 10, 6) - 0.5f) * 1.95f;
+					float sBend = (unit(lh >>> 14, 6) - 0.5f) * 1.65f;
+					float crossBend = (unit(lh >>> 22, 6) - 0.5f) * 1.45f;
+					float phaseA = unit(lh >>> 16, 8) * (float) (Math.PI * 2.0);
+					float phaseB = unit(lh >>> 24, 8) * (float) (Math.PI * 2.0);
+					float phaseC = unit(lh >>> 40, 8) * (float) (Math.PI * 2.0);
+					float targetY = validateLobeAndComputeTargetY(
+							worldSeed, originCellX, originCellZ,
+							surf, ice, slopeArr, waterDistHalf, impoundedWaterFull, calvingFull,
+							w, h, lx, lz, rx, rz, cosT, sinT, bend, sBend, crossBend,
+							phaseA, phaseB, phaseC, jaggedAmp, cliffH
+					);
+					if (Float.isNaN(targetY)) {
+						continue;
 					}
-
-					float headOnScore = 0.0f;
-					if (wdC >= 10 && stepsL >= 6 && stepsR >= 6 && lenL0 > 0.25f && lenR0 > 0.25f
-							&& endDist > initSpan + 6.0f && Math.abs(rawDomDiff) > 3.5f) {
-						float uxL = vxL0 / lenL0;
-						float uzL = vzL0 / lenL0;
-						float uxR = vxR0 / lenR0;
-						float uzR = vzR0 / lenR0;
-						float pushL = (uxL * ax + uzL * az);
-						float pushR = -(uxR * ax + uzR * az);
-						float dotLR = uxL * uxR + uzL * uzR;
-						float dropL = lastSurfL - surfL0;
-						float dropR = lastSurfR - surfR0;
-						if (pushL > 0.30f && pushR > 0.30f && dotLR < 0.25f && dropL > 2.5f && dropR > 2.5f) {
-							float pGate = (float) WorldgenMath.smoothstep(0.30, 0.65, pushL)
-									* (float) WorldgenMath.smoothstep(0.30, 0.65, pushR);
-							float angGate = (float) WorldgenMath.smoothstep(0.25, -0.35, dotLR);
-							float farSepGate = (float) WorldgenMath.smoothstep(initSpan + 6.0, initSpan + 13.0, endDist);
-							float dropGate = (float) WorldgenMath.smoothstep(2.5, 8.0, Math.min(dropL, dropR));
-							float asymGate = (float) WorldgenMath.smoothstep(3.5, 14.0, Math.abs(rawDomDiff));
-							float waterBufGate = (float) WorldgenMath.smoothstep(10.0, 12.0, wdC);
-							headOnScore = iceStartGate * iceUpGate * noWaterDivGate * valleySlopeGate
-									* pGate * angGate * farSepGate * dropGate * asymGate * waterBufGate;
-						}
-					}
-
-					float score = Math.max(spurScore, headOnScore);
-					if (score <= 1.0e-4f) continue;
-
-					float domDiff = rawDomDiff + ((rx - lx) * 0.08f + (rz - lz) * 0.055f);
-					float dirStrength = (float) Math.tanh(domDiff / 2.2);
-					sumVx += ax * dirStrength * score;
-					sumVz += az * dirStrength * score;
+					localLobes.add(new PlateauLobe(
+							lx, lz, rx, rz, cosT, sinT, bend, sBend, crossBend, targetY,
+							phaseA, phaseB, phaseC, jaggedAmp, lh ^ cellHash
+					));
 				}
-				seamVx[idx] = sumVx;
-				seamVz[idx] = sumVz;
+				allLobes.addAll(localLobes);
 			}
 		}
 
-		float[] tmpX = new float[area];
-		float[] tmpZ = new float[area];
-		for (int pass = 0; pass < 2; pass++) {
-			Arrays.fill(tmpX, 0.0f);
-			Arrays.fill(tmpZ, 0.0f);
-			for (int z = 1; z < h - 1; z++) {
+		if (allLobes.isEmpty()) {
+			return;
+		}
+
+		int lobeCount = allLobes.size();
+		boolean[] activeLobe = new boolean[lobeCount];
+		Arrays.fill(activeLobe, true);
+		for (int i = 0; i < lobeCount; i++) {
+			if (!activeLobe[i]) continue;
+			PlateauLobe a = allLobes.get(i);
+			for (int j = i + 1; j < lobeCount; j++) {
+				if (!activeLobe[j]) continue;
+				PlateauLobe b = allLobes.get(j);
+				if (lobesTooClose(a.cx, a.cz, a.rx, a.rz, a.cosT, a.sinT, b)) {
+					if (Long.compareUnsigned(a.priorityHash, b.priorityHash) >= 0) {
+						activeLobe[j] = false;
+					} else {
+						activeLobe[i] = false;
+						break;
+					}
+				}
+			}
+		}
+
+		float[] bestPriority = new float[area];
+		float[] clusterInt = new float[area];
+		float[] clusterSide = new float[area];
+		boolean[] hasClusterSide = new boolean[area];
+
+		for (int li = 0; li < lobeCount; li++) {
+			if (!activeLobe[li]) continue;
+			PlateauLobe lobe = allLobes.get(li);
+			float maxR = Math.max(lobe.rx, lobe.rz) * 2.25f + 4.0f;
+			float meanR = 0.5f * (lobe.rx + lobe.rz);
+			int x0 = Math.max(3, (int) Math.floor(lobe.cx - maxR));
+			int x1 = Math.min(w - 4, (int) Math.ceil(lobe.cx + maxR));
+			int z0 = Math.max(3, (int) Math.floor(lobe.cz - maxR));
+			int z1 = Math.min(h - 4, (int) Math.ceil(lobe.cz + maxR));
+
+			for (int z = z0; z <= z1; z++) {
+				float dz = z - lobe.cz;
 				int row = z * w;
-				for (int x = 1; x < w - 1; x++) {
+				for (int x = x0; x <= x1; x++) {
 					int idx = row + x;
-					float sx = seamVx[idx] * 2.0f;
-					float sz = seamVz[idx] * 2.0f;
-					for (int d = 0; d < 8; d++) {
-						int nIdx = idx + SiaGlacierConfig.DZ8[d] * w + SiaGlacierConfig.DX8[d];
-						float wt = d < 4 ? 1.0f : 0.5f;
-						sx += seamVx[nIdx] * wt;
-						sz += seamVz[nIdx] * wt;
+					float dx = x - lobe.cx;
+					float rNorm = evalLobeRNorm(
+							worldSeed, originCellX + x, originCellZ + z,
+							dx, dz, lobe.rx, lobe.rz, lobe.cosT, lobe.sinT,
+							lobe.bend, lobe.sBend, lobe.crossBend,
+							lobe.phaseA, lobe.phaseB, lobe.phaseC, lobe.jaggedAmp
+					);
+					if (rNorm > 2.15f) {
+						continue;
 					}
-					tmpX[idx] = sx * 0.125f;
-					tmpZ[idx] = sz * 0.125f;
+					float insideDist = (1.0f - rNorm) * meanR;
+					float cliffSide = WorldgenMath.clamp(insideDist * 0.65f, -1.0f, 1.0f);
+					float liftBlocks = Math.max(5.5f, lobe.targetY - surf[idx]);
+					float outerFade = rNorm <= 1.85f ? 1.0f : (float) WorldgenMath.smoothstep(2.15, 1.85, rNorm);
+					float lobeInt = WorldgenMath.clamp(liftBlocks / 17.5f, 0.0f, 1.0f) * outerFade;
+
+					float priority = insideDist > -0.35f
+							? (1.0f + liftBlocks)
+							: Math.max(0.01f, 0.9f + insideDist * 0.35f);
+					if (priority > bestPriority[idx]) {
+						bestPriority[idx] = priority;
+						clusterInt[idx] = lobeInt;
+						clusterSide[idx] = cliffSide;
+						hasClusterSide[idx] = true;
+					}
 				}
 			}
-			System.arraycopy(tmpX, 0, seamVx, 0, area);
-			System.arraycopy(tmpZ, 0, seamVz, 0, area);
 		}
 
-		float[] seamMag = new float[area];
-		float[] seamNx = new float[area];
-		float[] seamNz = new float[area];
 		for (int i = 0; i < area; i++) {
-			float len = WorldgenMath.fastHypot(seamVx[i], seamVz[i]);
-			if (len > 0.28f) {
-				float mag = (float) WorldgenMath.smoothstep(0.28, 1.15, len);
-				if (mag > 1.0e-4f) {
-					seamMag[i] = mag;
-					seamNx[i] = seamVx[i] / len;
-					seamNz[i] = seamVz[i] / len;
+			if (hasClusterSide[i]) {
+				outSide[i] = clusterSide[i];
+				if (clusterInt[i] > 0.005f) {
+					outIntensity[i] = clusterInt[i];
 				}
 			}
 		}
+	}
 
-		float[] maxIntArr = new float[area];
-		float[] sumSideArr = new float[area];
-		float[] sumAbsSideArr = new float[area];
-		float[] sumWArr = new float[area];
-		final int propR = 5;
-		final int propR2Max = 27;
-		for (int sz = 0; sz < h; sz++) {
-			int sRow = sz * w;
-			for (int sx = 0; sx < w; sx++) {
-				int sIdx = sRow + sx;
-				float sc = seamMag[sIdx];
-				if (sc <= 0.001f) continue;
-				float snx = seamNx[sIdx];
-				float snz = seamNz[sIdx];
-				float scIce = sc * (float) WorldgenMath.smoothstep(4.5, 10.5, ice[sIdx]);
-				int zMin = Math.max(propR, sz - propR);
-				int zMax = Math.min(h - 1 - propR, sz + propR);
-				int xMin = Math.max(propR, sx - propR);
-				int xMax = Math.min(w - 1 - propR, sx + propR);
-				for (int z = zMin; z <= zMax; z++) {
-					int dz = z - sz;
-					int dz2 = dz * dz;
-					int row = z * w;
-					for (int x = xMin; x <= xMax; x++) {
-						int dx = x - sx;
-						int d2 = dx * dx + dz2;
-						if (d2 > propR2Max) continue;
-						float dist = (float) Math.sqrt(d2);
-						int idx = row + x;
-						if (scIce > 0.0f) {
-							float falloff = 1.0f - (float) WorldgenMath.smootherstep(1.45, 5.10, dist);
-							float localInt = scIce * falloff;
-							if (localInt > maxIntArr[idx]) {
-								maxIntArr[idx] = localInt;
-							}
-						}
-						float signedCells = dx * snx + dz * snz;
-						float signedNorm = WorldgenMath.clamp(signedCells / 5.0f, -1.0f, 1.0f);
-						float wt = sc * (float) Math.exp(-d2 * 0.42);
-						sumSideArr[idx] += wt * signedNorm;
-						sumAbsSideArr[idx] += wt * Math.abs(signedNorm);
-						sumWArr[idx] += wt;
-					}
-				}
-			}
+	private static boolean lobesTooClose(
+			float ax, float az, float arx, float arz, float acos, float asin, PlateauLobe b
+	) {
+		float dx = b.cx - ax;
+		float dz = b.cz - az;
+		float dist = WorldgenMath.fastHypot(dx, dz);
+		if (dist < 0.01f) {
+			return true;
 		}
-		for (int z = propR; z < h - propR; z++) {
+		float nx = dx / dist;
+		float nz = dz / dist;
+		float ua = nx * acos + nz * asin;
+		float va = -nx * asin + nz * acos;
+		float extA = WorldgenMath.fastHypot(ua * arx, va * arz);
+		float ub = nx * b.cosT + nz * b.sinT;
+		float vb = -nx * b.sinT + nz * b.cosT;
+		float extB = WorldgenMath.fastHypot(ub * b.rx, vb * b.rz);
+		return dist < (extA + extB) * 1.24f + 1.8f;
+	}
+
+	private static float evalLobeRNorm(
+			long worldSeed, int worldWx, int worldWz,
+			float dx, float dz, float rx, float rz, float cosT, float sinT,
+			float bend, float sBend, float crossBend,
+			float phaseA, float phaseB, float phaseC, float jaggedAmp
+	) {
+		float meanR = 0.5f * (rx + rz);
+		float warpAmp = meanR * 0.34f;
+		float wDx = dx + (float) (WorldgenMath.fbm2D(worldWx * 0.085, worldWz * 0.085, worldSeed ^ 0xA1E3B5C7L, 2) - 0.5) * 2.0f * warpAmp;
+		float wDz = dz + (float) (WorldgenMath.fbm2D(worldWx * 0.085, worldWz * 0.085, worldSeed ^ 0x4D9F2E13L, 2) - 0.5) * 2.0f * warpAmp;
+		float u = wDx * cosT + wDz * sinT;
+		float v = -wDx * sinT + wDz * cosT;
+		float uNorm = u / Math.max(1.5f, rx);
+		float vNorm = v / Math.max(1.5f, rz);
+		float uWarped = u + bend * (vNorm * vNorm - 0.35f) * rx * 0.72f
+				+ sBend * (float) WorldgenMath.fastSin(vNorm * 2.6 + phaseA) * rx * 0.45f;
+		float vWarped = v + crossBend * (float) WorldgenMath.fastSin(uNorm * 2.4 + phaseB) * rz * 0.45f;
+		double phi = Math.atan2(vWarped, uWarped);
+		double ridge = WorldgenMath.sampleVoronoiRidge(worldWx * 0.13, worldWz * 0.13, worldSeed ^ 0x4A99ED7BL);
+		float ridgeBay = (float) WorldgenMath.smoothstep(0.32, 0.0, ridge) * 0.22f;
+		float angularJag = 0.16f * (float) WorldgenMath.fastSin(2.0 * phi + phaseA)
+				+ 0.14f * (float) WorldgenMath.fastCos(3.0 * phi + phaseB)
+				+ 0.10f * (float) WorldgenMath.fastSin(4.0 * phi - phaseC)
+				+ 0.09f * (float) WorldgenMath.fastSin(5.0 * phi + phaseC)
+				+ 0.06f * (float) WorldgenMath.fastCos(7.0 * phi - phaseA);
+		float wobble = WorldgenMath.clamp(angularJag * (jaggedAmp / 0.26f) + ridgeBay - 0.06f, -0.44f, 0.46f);
+		return WorldgenMath.fastHypot(uWarped / rx, vWarped / rz) + wobble;
+	}
+
+	/**
+	 * Weryfikuje cały obwód płaskowyżu (brak skał, drzew, jezior oraz stromości) i wyznacza wysokość korony
+	 * tak, by z każdej strony (360°) ściana klifu miała co najmniej 5.5 bloku wysokości, a góra była płaska.
+	 */
+	private static float validateLobeAndComputeTargetY(
+			long worldSeed, int originCellX, int originCellZ,
+			float[] surf, float[] ice, float[] slopeArr,
+			byte[] waterDistHalf, short[] impoundedWaterFull, byte[] calvingFull,
+			int w, int h, float cx, float cz, float rx, float rz, float cosT, float sinT,
+			float bend, float sBend, float crossBend,
+			float phaseA, float phaseB, float phaseC, float jaggedAmp, float cliffH
+	) {
+		float maxR = Math.max(rx, rz) * 1.62f + 2.0f;
+		int x0 = (int) Math.floor(cx - maxR);
+		int x1 = (int) Math.ceil(cx + maxR);
+		int z0 = (int) Math.floor(cz - maxR);
+		int z1 = (int) Math.ceil(cz + maxR);
+		if (x0 < 3 || x1 >= w - 3 || z0 < 3 || z1 >= h - 3) {
+			return Float.NaN;
+		}
+		float minS = Float.POSITIVE_INFINITY;
+		float maxS = Float.NEGATIVE_INFINITY;
+		float sumSlope = 0.0f;
+		int count = 0;
+		for (int z = z0; z <= z1; z++) {
+			float dz = z - cz;
 			int row = z * w;
-			for (int x = propR; x < w - propR; x++) {
+			for (int x = x0; x <= x1; x++) {
+				float dx = x - cx;
+				float rNorm = evalLobeRNorm(
+						worldSeed, originCellX + x, originCellZ + z,
+						dx, dz, rx, rz, cosT, sinT, bend, sBend, crossBend,
+						phaseA, phaseB, phaseC, jaggedAmp
+				);
+				if (rNorm > 1.25f) {
+					continue;
+				}
 				int idx = row + x;
-				float sw = sumWArr[idx];
-				if (sw <= 1.0e-5f) continue;
-				float meanSigned = WorldgenMath.clamp(sumSideArr[idx] / sw, -1.0f, 1.0f);
-				float meanAbs = sumAbsSideArr[idx] / sw;
-				outSide[idx] = meanSigned;
-				float maxInt = maxIntArr[idx];
-				if (maxInt > 0.01f && waterDistHalf[idx] > 0 && impoundedWaterFull[idx] == SiaGlacierConfig.UNSET_LAKE) {
-					float conflict = Math.max(0.0f, meanAbs - Math.abs(meanSigned));
-					float conflictGate = 1.0f - (float) WorldgenMath.smootherstep(0.10, 0.34, conflict);
-					float localIceGate = (float) WorldgenMath.smoothstep(4.5, 10.5, ice[idx]);
-					float nonCalvingGate = 1.0f - (float) WorldgenMath.smoothstep(45.0, 95.0, calvingFull[idx]);
-					float finalInt = WorldgenMath.clamp(maxInt * conflictGate * localIceGate * nonCalvingGate, 0.0f, 1.0f);
-					if (finalInt > 0.01f) {
-						outIntensity[idx] = finalInt;
-					}
+				if (ice[idx] < 3.0f || waterDistHalf[idx] < 3
+						|| impoundedWaterFull[idx] != SiaGlacierConfig.UNSET_LAKE || calvingFull[idx] >= 25) {
+					return Float.NaN;
+				}
+				if (rNorm <= 1.10f) {
+					float s = surf[idx];
+					if (s < minS) minS = s;
+					if (s > maxS) maxS = s;
+					sumSlope += slopeArr[idx];
+					count++;
 				}
 			}
 		}
+		if (count == 0) return Float.NaN;
+		float spread = maxS - minS;
+		if ((sumSlope / count) > 0.42f || spread > 8.5f) {
+			return Float.NaN;
+		}
+		float minCliffOnHighSide = 5.5f;
+		float cappedCliff = Math.max(minCliffOnHighSide, Math.min(cliffH, 16.5f - spread));
+		return maxS + cappedCliff;
+	}
+
+	private static float sampleFlatGlacierPatchMaxSurf(
+			float[] surf,
+			float[] ice,
+			float[] slopeArr,
+			byte[] waterDistHalf,
+			short[] impoundedWaterFull,
+			byte[] calvingFull,
+			int w,
+			int h,
+			int cx,
+			int cz,
+			int r,
+			float maxAvgSlope,
+			float maxSurfSpread
+	) {
+		float minS = Float.POSITIVE_INFINITY;
+		float maxS = Float.NEGATIVE_INFINITY;
+		float sumSlope = 0.0f;
+		int count = 0;
+		for (int dz = -r; dz <= r; dz++) {
+			int z = cz + dz;
+			if (z < 2 || z >= h - 2) return Float.NaN;
+			int row = z * w;
+			for (int dx = -r; dx <= r; dx++) {
+				if (dx * dx + dz * dz > r * r + 1) continue;
+				int x = cx + dx;
+				if (x < 2 || x >= w - 2) return Float.NaN;
+				int idx = row + x;
+				if (ice[idx] < 3.4f || waterDistHalf[idx] < 4
+						|| impoundedWaterFull[idx] != SiaGlacierConfig.UNSET_LAKE || calvingFull[idx] >= 25) {
+					return Float.NaN;
+				}
+				float s = surf[idx];
+				if (s < minS) minS = s;
+				if (s > maxS) maxS = s;
+				sumSlope += slopeArr[idx];
+				count++;
+			}
+		}
+		if (count == 0 || (sumSlope / count) > maxAvgSlope || (maxS - minS) > maxSurfSpread) {
+			return Float.NaN;
+		}
+		return maxS;
+	}
+
+	private static float unit(long shiftedHash, int bits) {
+		long mask = (1L << bits) - 1L;
+		return (shiftedHash & mask) / (float) mask;
 	}
 }

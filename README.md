@@ -2,7 +2,7 @@
 
 [![Minecraft](https://img.shields.io/badge/Minecraft-26.3%20%7C%2026.1.2%20%7C%201.21.1-blue.svg)](https://fabricmc.net/)
 [![Loader](https://img.shields.io/badge/Mod_Loader-Fabric-lightgrey.svg)](https://fabricmc.net/)
-[![Version](https://img.shields.io/badge/Version-0.1.0-green.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-0.1.1-brightgreen.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-All_Rights_Reserved-red.svg)](LICENSE)
 
 **Outflow** is a worldgen hydrology and cryology mod for **Fabric** that replaces Minecraft's sea-level-locked pools and floating water springs with watershed-driven lakes, physics-based alpine glaciers, 3D calving cliffs, angular ice floes, global snow-layer smoothing, and exposed rock cliffs.
@@ -15,13 +15,13 @@
   - 4-connected regional Priority-Flood basin discovery at any altitude with `3×3` cross-grid deduplication and watertight sub-bed cave sealing.
   - **6 Biome Lake Archetypes** (`TAIGA`, `WETLAND_JUNGLE`, `ALPINE`, `TEMPERATE`, `TUNDRA`, `ARID`) and **13 Biome-Adapted Bed Themes** with tailored sediments, aquatic flora, and elevation-aware surface freezing.
 - **2D Shallow Ice Approximation (SIA) Alpine Glaciers (`worldgen.glacier.sia`):**
-  - Regional glacier physics solver modeling firn cirques, avalanche snow redistribution (MFD), valley ice tongues, moraine debris advection, and glacier-dammed lakes (*jökulhlaup* & flotation criteria).
-  - **Volumetric 3D Calving Cliffs:** Undercut waterline grottos, overhanging serac ribs, macro bays, calving benches, vertical fissures, diagonal scars, and grounded underwater blue-ice keels.
-  - **Two-Layer Ice & Snow Architecture:** Strictly isolated ice-core and snow-cap smoothing across `16×16` chunk borders, plus stray glacier tree cleanup.
+  - Regional glacier physics solver modeling firn cirques, avalanche snow redistribution (MFD), valley ice tongues, moraine debris advection, cross-`MacroRegion` stitched borders (`SiaBoundaryStitcher`), and glacier-dammed lakes (*jökulhlaup* & flotation criteria).
+  - **Volumetric 3D Calving Cliffs, Plateaus, Wind-Eroded Stacks & Moulins:** Undercut waterline grottos, overhanging serac ribs, macro bays, 360°-cliff ice plateaus (`SiaCollisionAnalyzer`), wind-scoured blue-ice ostańce, steep fractured crevasses & rare Voronoi rifts, and curved sub-glacial moulins (`SiaMoulinCarver`) descending into caves.
+  - **Two-Layer Ice & Snow Architecture:** Strictly isolated ice-core and snow-cap smoothing across `16×16` chunk borders (with preserved `POWDER_SNOW` drifts), plus stray glacier tree cleanup.
 - **Organic Shoreline Ice-Shove Ridges (`worldgen.glacier.basin`):**
   - Curved shoreline pressure hummocks and `BLUE_ICE` fracture ridges along cold frozen-plains lake edges (`ICE_SHOVE_PLAINS`).
 - **Angular Ice Floes & Frozen Water Regimes (`worldgen.feature.icefloe`):**
-  - Multi-scale Voronoi ice floes split across proglacial lagoons (`COLD_OCEAN` with calved icebergs & growlers), frozen lakes (`FROZEN_OCEAN` with thermal leads & winddrifts), and frozen rivers (`FROZEN_RIVER`).
+  - Non-periodic multi-scale Voronoi ice floes split cleanly per block across proglacial lagoons (`COLD_OCEAN` with calved icebergs & growlers), frozen lakes (`FROZEN_OCEAN` with thermal leads & winddrifts), and frozen rivers (`FROZEN_RIVER`).
 - **Global Overworld Snow Layer Smoothing:**
   - Smooth `1..7`-layer snow ramps across snowy slopes, windblown plains snowdrifts, and canopy-aware taiga/grove smoothing.
 - **Exposed Rock Cliffs & Steep-Slope Fix:**
@@ -29,7 +29,7 @@
 - **Early Structure Protection (`worldgen.structure`):**
   - Mixin-backed `LakeStructureGuard` preventing villages and surface structures from generating flooded inside lakes or buried under glaciers.
 - **4-Tier Spatial Region Engine & Scale Auto-Detection (`worldgen.region`):**
-  - Hierarchical `Peta → Mega → Macro → Nano` caching with lock-free tile sharing (`SiaTerrainTileCache`, `LakeHeightTileCache`), **C2ME** parallel worldgen compatibility, and automatic `VANILLA` vs. `MEGA` preset detection for **Lithosphere**, **Tectonic**, **Terratonic**, and **JJ Thunder To The Max**.
+  - Hierarchical `Peta → Mega → Macro → Nano` caching with lock-free tile sharing (`SiaTerrainTileCache`, `LakeHeightTileCache`), **C2ME** parallel worldgen compatibility, and automatic 4-tier (`VANILLA`, `MEDIUM`, `LARGE`, `MEGA`) preset detection for **Lithosphere**, **Tectonic**, **Terratonic**, and **JJ Thunder To The Max**.
 
 ---
 
@@ -37,7 +37,7 @@
 
 | Branch | Mod Version | Minecraft | Java | Fabric Loader | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `main` | `0.1.0+26.3` | `26.3` | 25 | `>=0.20.1` | Primary target |
+| `main` | `0.1.1+26.3` | `26.3` | 25 | `>=0.20.1` | Primary target |
 | `26.1` | `0.1.0+26.1.2` | `26.1.2` | 25 | `>=0.18.4` | Backport |
 | `1.21.1` | `0.1.0+1.21.1` | `1.21.1` | 21 | `>=0.16.0` | Legacy port |
 | `26.4` | `0.1.0+26.4-rc-1` | `26.4-rc-1` | 25 | `>=0.20.1` | Preview port |
@@ -49,7 +49,7 @@ See [VERSION_DIFFERENCES.md](VERSION_DIFFERENCES.md) for API and mixin differenc
 ## Configuration & Commands
 
 Outflow works standalone without extra dependencies (apart from **Fabric API**) and stores modular JSON configs under `config/outflow/`:
-- `outflow.json` — scale preset (`AUTO` / `VANILLA` / `MEGA`), mega-terrain keyword detection, height heuristics
+- `outflow.json` — scale preset (`AUTO` / `VANILLA` / `MEDIUM` / `LARGE` / `MEGA`), mega-terrain keyword detection, height heuristics
 - `glaciers.json` — SIA glaciers, ice-shoves, glacial hydrology, ice-dammed lakes, calving cliffs, ice/snow smoothing
 - `lakes.json` — lake generation & waterworks settings
 - `features.json` — rock cliff exposure, ice floes, and worldgen feature toggles
@@ -60,7 +60,7 @@ Optional **Mod Menu** support provides an in-game tabbed configuration screen (`
 ### Commands
 - `/outflow config` — inspect active config & preset
 - `/outflow config reload` — reload `config/outflow/*.json` and invalidate caches
-- `/outflow config preset <auto|vanilla|mega>` — switch scale preset
+- `/outflow config preset <auto|vanilla|medium|large|mega>` — switch scale preset
 - `/outflow region [lakes|portals|clear]` — inspect region diagnostics or clear region caches
 - `/outflow glacier [scale <0.25..3.0>]` — inspect SIA glacier telemetry or adjust glacier thickness scale
 
@@ -93,4 +93,4 @@ Built `.jar` artifacts are written to `build/libs/`.
 **All Rights Reserved** — see [LICENSE](LICENSE).
 
 > *Jak chcesz uzyc kodu napisz do mnie.*  
-> *(If you want to use this code, please contact me via [GitHub](https://github.com/K8bus/outflow-0.0.1-Alpha.6).)*
+> *(If you want to use this code, please contact me via [Discord](https://discord.gg/CJ783YRr8f).)*

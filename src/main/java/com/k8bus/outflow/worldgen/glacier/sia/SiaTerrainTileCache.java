@@ -300,8 +300,7 @@ public final class SiaTerrainTileCache {
 
 	private static void computeAndComplete(
 			PendingTile pending,
-			FastHeightSampler heightSampler,
-			CachingBiomeResolver biomeResolver
+			FastHeightSampler heightSampler, CachingBiomeResolver biomeResolver
 	) {
 		TileKey key = pending.key;
 		try {
@@ -320,8 +319,7 @@ public final class SiaTerrainTileCache {
 			int tileX,
 			int tileZ,
 			int seaLevel,
-			FastHeightSampler heightSampler,
-			CachingBiomeResolver biomeResolver
+			FastHeightSampler heightSampler, CachingBiomeResolver biomeResolver
 	) {
 		short[] heights = new short[TILE_AREA];
 		float[] temps = new float[TILE_AREA];

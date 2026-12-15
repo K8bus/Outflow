@@ -96,16 +96,63 @@ public final class ChunkColumnUtil {
 		}
 	}
 
-	/** Zwraca {@code true}, jeśli stan bloku reprezentuje stałe podłoże pod lodowcem (bez lodu, sypkiego śniegu, drewna). */
+	public static final int SUBGLACIAL_OVERBURDEN_MAX_DEPTH = 24;
+
+	/** Zwraca {@code true}, jeśli stan bloku reprezentuje stałe podłoże pod lodowcem (bez lodu i drewna). */
 	public static boolean isSolidGlacierSubstrate(BlockState state) {
+		if (state.is(Blocks.POWDER_SNOW)) {
+			return true;
+		}
 		return isSolidRender(state)
 				&& !state.is(Blocks.ICE)
 				&& !state.is(Blocks.PACKED_ICE)
 				&& !state.is(Blocks.BLUE_ICE)
-				&& !state.is(Blocks.POWDER_SNOW)
 				&& !state.is(BlockTags.LOGS)
 				&& !state.is(BlockTags.LEAVES)
 				&& !state.is(BlockTags.PLANKS);
+	}
+
+	/**
+	 * Zwraca {@code true}, jeśli blok stanowi wierzchnią warstwę gleby, śniegu, sypkiego śniegu lub miękkiego osadu
+	 * (z wyłączeniem żwiru, który traktowany jest jak skała) do zastąpienia lodem pod stopą lodowca.
+	 */
+	public static boolean isSubGlacierOverburden(BlockState state) {
+		return state.is(Blocks.SNOW)
+				|| state.is(Blocks.SNOW_BLOCK)
+				|| state.is(Blocks.POWDER_SNOW)
+				|| state.is(BlockTags.DIRT)
+				|| state.is(Blocks.GRASS_BLOCK)
+				|| state.is(Blocks.PODZOL)
+				|| state.is(Blocks.MYCELIUM)
+				|| state.is(Blocks.MOSS_BLOCK)
+				|| state.is(Blocks.MUD)
+				|| state.is(Blocks.MUDDY_MANGROVE_ROOTS)
+				|| state.is(BlockTags.SAND)
+				|| state.is(Blocks.CLAY);
+	}
+
+	/**
+	 * Skanuje w dół od {@code groundY} przez warstwę miękkiego podłoża (ziemia, darń, śnieg, sypki śnieg, piasek, glina)
+	 * aż do napotkania litej skały, żwiru lub pustki; zwraca najwyższe Y tego niepodlegającego wymianie podłoża.
+	 */
+	public static int findSubGlacierRockTopY(
+			LevelChunkSection[] sections,
+			int minSectionY,
+			int minY,
+			int lx,
+			int lz,
+			int groundY
+	) {
+		int stopY = Math.max(minY + 2, groundY - SUBGLACIAL_OVERBURDEN_MAX_DEPTH);
+		int y = groundY;
+		while (y > stopY) {
+			BlockState state = getBlockFast(sections, minSectionY, lx, y, lz);
+			if (!isSubGlacierOverburden(state)) {
+				return y;
+			}
+			y--;
+		}
+		return y;
 	}
 
 	/** Zwraca {@code true}, jeśli stan bloku reprezentuje stały teren w rzeźbieniu koryt rzecznych. */

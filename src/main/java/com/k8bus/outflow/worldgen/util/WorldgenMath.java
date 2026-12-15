@@ -157,4 +157,23 @@ public final class WorldgenMath {
 		}
 		return Math.min(1.0, (Math.sqrt(d2) - Math.sqrt(d1)) * 1.45);
 	}
+
+	/** Wielooktawowy, obracany nieokresowy szum fBm 2D z przedziału {@code [0..1]}. */
+	public static double fbm2D(double x, double z, long seed, int octaves) {
+		double sum = 0.0;
+		double amp = 0.5;
+		double norm = 0.0;
+		double px = x;
+		double pz = z;
+		for (int i = 0; i < octaves; i++) {
+			sum += valueNoise2D(px, pz, seed + i * 0x9E3779B97F4A7C15L) * amp;
+			norm += amp;
+			double nx = (px * 0.80 - pz * 0.60) * 2.07;
+			double nz = (px * 0.60 + pz * 0.80) * 2.07;
+			px = nx;
+			pz = nz;
+			amp *= 0.5;
+		}
+		return norm > 0.0 ? sum / norm : 0.5;
+	}
 }

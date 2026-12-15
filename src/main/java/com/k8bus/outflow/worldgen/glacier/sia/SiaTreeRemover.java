@@ -157,9 +157,9 @@ final class SiaTreeRemover {
 					BlockState fill = colGlacierSnow[tIdx] ? SiaBlockPalette.SNOW_BLOCK_STATE : SiaBlockPalette.PACKED_ICE_STATE;
 					clearGlacierTreeColumn(centerChunk, wx, wz, loY, hiY, iceTop, fill, true, pos);
 					// Jeśli drzewo zamieniło blok pod pniem na DIRT/GRASS/PODZOL, przywróć powierzchnię lodowca
-					for (int dy = 1; dy <= 2; dy++) {
+					for (int dy = 1; dy <= 3; dy++) {
 						int by = loY - dy;
-						if (by <= minY + 1 || by > iceTop) break;
+						if (by <= minY + 1 || by > iceTop + 3) break;
 						BlockState below = centerChunk.getBlockState(pos.set(wx, by, wz));
 						if (SiaBlockPalette.isSoilOrGrass(below)) {
 							centerChunk.setBlockState(pos, fill, false);
@@ -222,6 +222,14 @@ final class SiaTreeRemover {
 							int iceTop = colGlacierBody[tIdx] ? colIceTopY[tIdx] : Integer.MIN_VALUE;
 							BlockState fill = colGlacierSnow[tIdx] ? SiaBlockPalette.SNOW_BLOCK_STATE : SiaBlockPalette.PACKED_ICE_STATE;
 							clearGlacierTreeColumn(centerChunk, wx, wz, loY, hiY, iceTop, fill, false, pos);
+							if (colGlacierBody[tIdx]) {
+								for (int sy = Math.max(minY + 2, colIceTopY[tIdx] - 3); sy <= Math.min(maxY - 2, colIceTopY[tIdx] + 3); sy++) {
+									BlockState st = centerChunk.getBlockState(pos.set(wx, sy, wz));
+									if (SiaBlockPalette.isSoilOrGrass(st)) {
+										centerChunk.setBlockState(pos, fill, false);
+									}
+								}
+							}
 						}
 					}
 				}

@@ -128,7 +128,7 @@ final class ValleySpineTracer {
 			float startX,
 			float startZ
 	) {
-		boolean litho = profile == RegionProfile.MEGA;
+		boolean litho = profile.isMegaGrid();
 		float stepDist = litho ? 14.0f : 9.0f;
 		int maxSteps = litho ? 20 : 18;
 		float dWall1 = litho ? 32.0f : 20.0f;
@@ -385,7 +385,7 @@ final class ValleySpineTracer {
 			float wallHeight,
 			float maxSlopeRise
 	) {
-		boolean litho = profile == RegionProfile.MEGA;
+		boolean litho = profile.isMegaGrid();
 		float stepDist = litho ? 14.0f : 9.0f;
 		int maxUpSteps = litho ? 10 : 8;
 		float maxWallScan = litho ? 160.0f : 96.0f;

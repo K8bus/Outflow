@@ -16,7 +16,7 @@ import net.minecraft.server.level.ServerLevel;
 
 /**
  * Handlery podkomend {@code /outflow config}: podgląd aktywnego presetu i mnożników skalarnych,
- * przeładowanie plików z {@code config/outflow/} w locie oraz zmiana presetu {@code AUTO/VANILLA/MEGA}.
+ * przeładowanie plików z {@code config/outflow/} w locie oraz zmiana presetu {@code AUTO/VANILLA/MEDIUM/LARGE/MEGA}.
  */
 final class ConfigDiagnosticCommand {
 	private ConfigDiagnosticCommand() {
@@ -46,18 +46,18 @@ final class ConfigDiagnosticCommand {
 				"[Outflow Config] dir=%s\n"
 						+ "  Preset: configured=%s -> active=%s (%s)\n"
 						+ "  Main: portalFluxScale=%.2fx, structureGuard=%s, removeMountainSprings=%s, workers=%s\n"
-						+ "  Lakes: %s (density=%.2fx, size=%.2fx, depth=%.2fx, spacing=%.2fx)\n"
+						+ "  Lakes: %s (density=%.2fx, depth=%.2fx, spacing=%.2fx)\n"
 						+ "  Rivers: %s\n"
-						+ "  Glaciers: %s (iceShoves=%s, hydro3D=%s, impound=%s, calving=%s, wallScale=%.2fx, acc=%.2fx, elaOffset=%+.1fb, iceSmooth=%s, snowSmooth=%s)\n"
+						+ "  Glaciers: %s (iceShoves=%s, hydro3D=%s, impound=%s, calving=%s, moulins=%s, wallScale=%.2fx, acc=%.2fx, elaOffset=%+.1fb, iceSmooth=%s, snowSmooth=%s)\n"
 						+ "  Features: cliffs=%s (stripDepth=%d), iceFloes=%s (scale=%.2fx)",
 				OutflowConfig.configDir(),
 				main.preset.name(), resolved.presetName(), resolved.reason(),
 				main.portalFluxScale, onOff(main.structureGuardEnabled), onOff(main.removeMountainWaterSprings),
 				main.parallelWorkerThreads == 0 ? "AUTO" : Integer.toString(main.parallelWorkerThreads),
-				onOff(lakes.enabled), lakes.densityScale, lakes.sizeScale, lakes.depthScale, lakes.spacingScale,
+				onOff(lakes.enabled), lakes.densityScale, lakes.depthScale, lakes.spacingScale,
 				riverSummary,
 				onOff(glaciers.enabled), onOff(glaciers.iceShovesEnabled), onOff(RegionProfile.ENABLE_RIVERS && glaciers.glacialHydrologyEnabled),
-				onOff(glaciers.iceDammedLakesEnabled), onOff(glaciers.calvingCliffsEnabled),
+				onOff(glaciers.iceDammedLakesEnabled), onOff(glaciers.calvingCliffsEnabled), onOff(glaciers.moulinsEnabled),
 				glaciers.wallHeightScale, glaciers.accumulationScale, glaciers.elaOffsetBlocks,
 				onOff(glaciers.iceLayerSmoothingEnabled), onOff(glaciers.snowSmoothingEnabled),
 				onOff(features.cliffFaceEnabled), features.cliffStripDepth,
@@ -83,7 +83,7 @@ final class ConfigDiagnosticCommand {
 		return Command.SINGLE_SUCCESS;
 	}
 
-	/** Obsługuje {@code /outflow config preset <auto|vanilla|mega>}: zapisuje preset i czyści cache. */
+	/** Obsługuje {@code /outflow config preset <auto|vanilla|medium|large|mega>}: zapisuje preset i czyści cache. */
 	static int setPreset(CommandContext<CommandSourceStack> ctx, ScalePreset preset) {
 		CommandSourceStack source = ctx.getSource();
 		ServerLevel level = source.getLevel();
