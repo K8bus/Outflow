@@ -6,8 +6,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.loader.api.ModContainer;
+import net.neoforged.fml.ModList;
+import net.neoforged.neoforgespi.language.IModInfo;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
@@ -208,16 +208,16 @@ public final class MegaPresetDetector {
 		if (targetModIds == null || targetModIds.isEmpty()) {
 			return null;
 		}
-		FabricLoader loader = FabricLoader.getInstance();
-		// Szybka ścieżka bezpośredniego odpytania FabricLoader
+		ModList modList = ModList.get();
+		// Szybka ścieżka bezpośredniego odpytania ModList
 		for (String id : targetModIds) {
-			if (loader.isModLoaded(id)) {
+			if (modList.isLoaded(id)) {
 				return id;
 			}
 		}
 		// Dodatkowe dopasowanie z normalizacją '-' <-> '_' oraz porównaniem bez wielkości liter
-		for (ModContainer container : loader.getAllMods()) {
-			String loadedId = container.getMetadata().getId().toLowerCase(Locale.ROOT);
+		for (IModInfo modInfo : modList.getMods()) {
+			String loadedId = modInfo.getModId().toLowerCase(Locale.ROOT);
 			String loadedNorm = loadedId.replace('-', '_');
 			for (String target : targetModIds) {
 				String targetNorm = target.replace('-', '_');

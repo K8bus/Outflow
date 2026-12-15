@@ -15,7 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
-import net.fabricmc.loader.api.FabricLoader;
+import net.neoforged.fml.loading.FMLPaths;
 
 /**
  * Zarządca konfiguracji Outflow zapisujący i wczytujący pliki JSON w standardowym katalogu
@@ -55,7 +55,7 @@ public final class OutflowConfig {
 
 	/** Zwraca ścieżkę do katalogu konfiguracji Outflow ({@code <configDir>/outflow}). */
 	public static Path configDir() {
-		return FabricLoader.getInstance().getConfigDir().resolve(DIR_NAME);
+		return FMLPaths.CONFIGDIR.get().resolve(DIR_NAME);
 	}
 
 	/** Zwraca bieżący numer generacji konfiguracji (rośnie przy każdym wczytaniu/zmianie). */

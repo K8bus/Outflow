@@ -1,13 +1,14 @@
 package com.k8bus.outflow.worldgen.region;
 
 import com.k8bus.outflow.config.ScalePreset;
+import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.FloatArgumentType;
-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.server.level.ServerLevel;
 
 /**
- * Rejestracja drzewa komend diagnostycznych i strojących {@code /outflow} w Fabric API.
+ * Rejestracja drzewa komend diagnostycznych i strojących {@code /outflow} w NeoForge.
  *
  * <p>Poszczególne grupy podkomend obsługują wyspecjalizowane klasy:
  * {@link RegionDiagnosticCommand}, {@link GlacierDiagnosticCommand}, {@link RiverDiagnosticCommand}
@@ -17,10 +18,9 @@ public final class OutflowRegionCommand {
 	private OutflowRegionCommand() {
 	}
 
-	/** Rejestruje drzewo komend {@code /outflow} w systemie komend Fabric API. */
-	public static void register() {
-		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
-				dispatcher.register(
+	/** Rejestruje drzewo komend {@code /outflow} w dispatcherze komend. */
+	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+		dispatcher.register(
 						Commands.literal("outflow")
 								.then(Commands.literal("config")
 										.executes(ConfigDiagnosticCommand::showConfig)
@@ -58,7 +58,6 @@ public final class OutflowRegionCommand {
 												.executes(ctx -> RiverDiagnosticCommand.setRiversEnabled(ctx, false)))
 										.then(Commands.literal("toggle")
 												.executes(ctx -> RiverDiagnosticCommand.setRiversEnabled(ctx, !RegionProfile.ENABLE_RIVERS))))
-				)
 		);
 	}
 

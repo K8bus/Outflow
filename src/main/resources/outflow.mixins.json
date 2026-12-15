@@ -3,14 +3,15 @@
 	"package": "com.k8bus.outflow.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"mixins": [
-		"ExampleMixin",
 		"SteepSlopeMixin",
 		"LazyXZConditionAccessor",
-		"LevelLoadingScreenMixin",
 		"StructureMixin",
 		"StructureCheckMixin",
 		"JigsawPlacerMixin",
 		"SnowAndFreezeFeatureMixin"
+	],
+	"client": [
+		"LevelLoadingScreenMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

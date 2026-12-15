@@ -4,46 +4,71 @@ import com.k8bus.outflow.config.MegaPresetDetector;
 import com.k8bus.outflow.config.OutflowConfig;
 import com.k8bus.outflow.worldgen.feature.CliffFaceFeature;
 import com.k8bus.outflow.worldgen.feature.IceFloeFeature;
+import com.k8bus.outflow.worldgen.feature.OutflowBiomeModifier;
 import com.k8bus.outflow.worldgen.lake.AlpineTarnFeature;
 import com.k8bus.outflow.worldgen.region.OutflowRegionCommand;
 import com.k8bus.outflow.worldgen.region.OutflowRegions;
+import com.mojang.serialization.MapCodec;
 import java.util.Set;
-import java.util.function.Predicate;
-import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
-import net.fabricmc.fabric.api.biome.v1.BiomeSelectionContext;
-import net.fabricmc.fabric.api.biome.v1.BiomeSelectors;
-import net.fabricmc.fabric.api.biome.v1.ModificationPhase;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.tag.convention.v2.ConventionalBiomeTags;
-import net.minecraft.core.Registry;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.tags.BiomeTags;
-import net.minecraft.world.entity.ai.village.poi.PoiTypes;
+import net.minecraft.world.entity.ai.village.poi.PoiType;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.state.BlockBehaviour;
-import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.world.BiomeModifier;
+import net.neoforged.neoforge.event.OnDatapackSyncEvent;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.server.ServerStartingEvent;
+import net.neoforged.neoforge.registries.DeferredBlock;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredRegister;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Główny punkt wejścia moda Outflow po stronie wspólnej (serwer i klient).
+ * Główny punkt wejścia moda Outflow po stronie wspólnej (serwer i klient) w NeoForge.
  * Odpowiada za wczytanie konfiguracji, rejestrację bloków, punktów zainteresowania (POI),
- * cech generacji terenu, modyfikacji biomów, nasłuchiwaczy datapacków oraz komend.
+ * cech generacji terenu, modyfikatorów biomów, nasłuchiwaczy datapacków oraz komend.
  */
-public class Outflow implements ModInitializer {
+@Mod(Outflow.MOD_ID)
+public class Outflow {
 	/** Identyfikator moda używany jako przestrzeń nazw wszystkich jego zasobów. */
 	public static final String MOD_ID = "outflow";
 	/** Logger moda Outflow. */
 	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
+	/** Rejestr bloków moda Outflow. */
+	public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(MOD_ID);
+	/** Rejestr punktów zainteresowania (POI) moda Outflow. */
+	public static final DeferredRegister<PoiType> POI_TYPES = DeferredRegister.create(Registries.POINT_OF_INTEREST_TYPE, MOD_ID);
+	/** Rejestr typów cech generacji terenu moda Outflow. */
+	public static final DeferredRegister<MapCodec<? extends Feature>> FEATURE_TYPES = DeferredRegister.create(Registries.FEATURE_TYPE, MOD_ID);
+	/** Rejestr serializatorów modyfikatorów biomów NeoForge dla moda Outflow. */
+	public static final DeferredRegister<MapCodec<? extends BiomeModifier>> BIOME_MODIFIER_SERIALIZERS =
+			DeferredRegister.create(NeoForgeRegistries.Keys.BIOME_MODIFIER_SERIALIZERS, MOD_ID);
+
 	/** Zastępowalny, bezkolizyjny blok znacznika służący do oznaczania stawów wysokogórskich (POI). */
+	public static final DeferredBlock<Block> TARN_MARKER_BLOCK = BLOCKS.registerBlock(
+			"tarn_marker",
+			props -> new Block(props.replaceable().noCollision().noOcclusion())
+	);
+
+	/** Bezpośrednie odwołanie do bloku znacznika po rejestracji (zachowane dla zgodności wywołań w worldgen). */
 	public static Block TARN_MARKER;
+
+	/** Punkt zainteresowania (POI) dla stawów wysokogórskich. */
+	public static final DeferredHolder<PoiType, PoiType> ALPINE_TARN_POI = POI_TYPES.register(
+			"alpine_tarn",
+			() -> new PoiType(Set.copyOf(TARN_MARKER_BLOCK.get().getStateDefinition().getPossibleStates()), 0, 1)
+	);
 
 	/** Instancja cechy generującej jeziora wysokogórskie (alpejskie stawy). */
 	public static final Feature ALPINE_TARN_FEATURE = AlpineTarnFeature.INSTANCE;
@@ -51,6 +76,9 @@ public class Outflow implements ModInitializer {
 	public static final ResourceKey<Feature> ALPINE_TARN_CONFIGURED = ResourceKey.create(Registries.FEATURE, id("alpine_tarn_lake"));
 	/** Klucz umieszczanej cechy jeziora wysokogórskiego w biomach. */
 	public static final ResourceKey<PlacedFeature> ALPINE_TARN_PLACED = ResourceKey.create(Registries.PLACED_FEATURE, id("alpine_tarn_lake"));
+	/** Rejestracja kodeka cechy jeziora wysokogórskiego. */
+	public static final DeferredHolder<MapCodec<? extends Feature>, MapCodec<AlpineTarnFeature>> ALPINE_TARN_TYPE =
+			FEATURE_TYPES.register("alpine_tarn_lake", () -> AlpineTarnFeature.CODEC);
 
 	/** Instancja cechy generującej strome ściany skalne i klify. */
 	public static final Feature CLIFF_FACE_FEATURE = CliffFaceFeature.INSTANCE;
@@ -58,6 +86,9 @@ public class Outflow implements ModInitializer {
 	public static final ResourceKey<Feature> CLIFF_FACE_CONFIGURED = ResourceKey.create(Registries.FEATURE, id("cliff_face"));
 	/** Klucz umieszczanej cechy ścian skalnych w biomach. */
 	public static final ResourceKey<PlacedFeature> CLIFF_FACE_PLACED = ResourceKey.create(Registries.PLACED_FEATURE, id("cliff_face"));
+	/** Rejestracja kodeka cechy ścian skalnych. */
+	public static final DeferredHolder<MapCodec<? extends Feature>, MapCodec<CliffFaceFeature>> CLIFF_FACE_TYPE =
+			FEATURE_TYPES.register("cliff_face", () -> CliffFaceFeature.CODEC);
 
 	/** Instancja cechy generującej kry lodowe na powierzchni wody. */
 	public static final Feature ICE_FLOE_FEATURE = IceFloeFeature.INSTANCE;
@@ -65,69 +96,54 @@ public class Outflow implements ModInitializer {
 	public static final ResourceKey<Feature> ICE_FLOE_CONFIGURED = ResourceKey.create(Registries.FEATURE, id("ice_floe"));
 	/** Klucz umieszczanej cechy kier lodowych w biomach. */
 	public static final ResourceKey<PlacedFeature> ICE_FLOE_PLACED = ResourceKey.create(Registries.PLACED_FEATURE, id("ice_floe"));
+	/** Rejestracja kodeka cechy kier lodowych. */
+	public static final DeferredHolder<MapCodec<? extends Feature>, MapCodec<IceFloeFeature>> ICE_FLOE_TYPE =
+			FEATURE_TYPES.register("ice_floe", () -> IceFloeFeature.CODEC);
+
+	/** Rejestracja serializatora modyfikatora biomów Outflow. */
+	public static final DeferredHolder<MapCodec<? extends BiomeModifier>, MapCodec<OutflowBiomeModifier>> OUTFLOW_BIOME_MODIFIER =
+			BIOME_MODIFIER_SERIALIZERS.register("outflow_worldgen", () -> OutflowBiomeModifier.CODEC);
 
 	/**
-	 * Inicjalizuje mod podczas uruchamiania gry: wczytuje pliki konfiguracyjne z {@code config/outflow/},
-	 * rejestruje bloki, POI, typy cech, modyfikacje biomów Overworldu, detekcję datapacków oraz komendy.
+	 * Inicjalizuje mod podczas uruchamiania NeoForge: wczytuje pliki konfiguracyjne z {@code config/outflow/},
+	 * rejestruje bloki, POI, typy cech, modyfikator biomów, detekcję datapacków oraz komendy.
 	 */
-	@Override
-	public void onInitialize() {
-		LOGGER.info("Initializing Outflow / Zenith Phase...");
+	public Outflow(IEventBus modEventBus, ModContainer modContainer) {
+		LOGGER.info("Initializing Outflow / Zenith Phase (NeoForge)...");
 		OutflowConfig.load();
 
-		// Rejestracja bloku znacznika stawów górskich oraz powiązanego punktu zainteresowania (POI)
-		ResourceKey<Block> markerKey = ResourceKey.create(Registries.BLOCK, id("tarn_marker"));
-		TARN_MARKER = new Block(BlockBehaviour.Properties.of().replaceable().noCollision().noOcclusion().setId(markerKey));
-		Registry.register(BuiltInRegistries.BLOCK, markerKey, TARN_MARKER);
-		PoiTypes.register(
-				BuiltInRegistries.POINT_OF_INTEREST_TYPE,
-				ResourceKey.create(Registries.POINT_OF_INTEREST_TYPE, id("alpine_tarn")),
-				Set.copyOf(TARN_MARKER.getStateDefinition().getPossibleStates()),
-				0,
-				1
-		);
+		BLOCKS.register(modEventBus);
+		POI_TYPES.register(modEventBus);
+		FEATURE_TYPES.register(modEventBus);
+		BIOME_MODIFIER_SERIALIZERS.register(modEventBus);
 
-		// Rejestracja kodeków niestandardowych typów cech generacji terenu
-		Registry.register(BuiltInRegistries.FEATURE_TYPE, id("alpine_tarn_lake"), AlpineTarnFeature.CODEC);
-		Registry.register(BuiltInRegistries.FEATURE_TYPE, id("cliff_face"), CliffFaceFeature.CODEC);
-		Registry.register(BuiltInRegistries.FEATURE_TYPE, id("ice_floe"), IceFloeFeature.CODEC);
+		modEventBus.addListener(this::onCommonSetup);
 
-		// Dodanie cech moda do wszystkich biomów Overworldu (w tym dodawanych przez Lithostitched/TerraBlender, np. Nature's Spirit)
-		Predicate<BiomeSelectionContext> overworldBiomes = BiomeSelectors.foundInOverworld()
-				.or(BiomeSelectors.tag(BiomeTags.IS_OVERWORLD))
-				.or(BiomeSelectors.tag(ConventionalBiomeTags.IS_OVERWORLD));
-		BiomeModifications.addFeature(overworldBiomes, GenerationStep.Decoration.LOCAL_MODIFICATIONS, ALPINE_TARN_PLACED);
-		BiomeModifications.addFeature(overworldBiomes, GenerationStep.Decoration.LOCAL_MODIFICATIONS, CLIFF_FACE_PLACED);
-		BiomeModifications.addFeature(overworldBiomes, GenerationStep.Decoration.TOP_LAYER_MODIFICATION, ICE_FLOE_PLACED);
-
-		// Usunięcie waniliowych źródeł wody w biomach górskich, aby nie zakłócały hydrologii moda
-		if (OutflowConfig.main().removeMountainWaterSprings) {
-			BiomeModifications.create(id("remove_springs"))
-					.add(ModificationPhase.REPLACEMENTS, BiomeSelectors.tag(BiomeTags.IS_MOUNTAIN), context -> {
-						ResourceKey<PlacedFeature> springWater = ResourceKey.create(
-								Registries.PLACED_FEATURE,
-								Identifier.fromNamespaceAndPath("minecraft", "spring_water")
-						);
-						context.getGenerationSettings().removeFeature(GenerationStep.Decoration.FLUID_SPRINGS, springWater);
-					});
-		}
-
-		// Rejestracja aktywnych datapacków serwera na potrzeby automatycznego wykrywania presetu MEGA
-		// (m.in. Tectonic, Lithosphere, Terratonic, JJ Thunder To The Max)
-		ServerLifecycleEvents.SERVER_STARTING.register(server -> {
-			MegaPresetDetector.updateActiveDatapacks(server.getPackRepository().getSelectedIds());
-		});
-		ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resourceManager, success) -> {
-			if (success) {
-				MegaPresetDetector.updateActiveDatapacks(server.getPackRepository().getSelectedIds());
-				OutflowRegions.clearAllCaches();
-			}
-		});
-
-		// Rejestracja komendy do obsługi i podglądu regionów oraz konfiguracji Outflow
-		OutflowRegionCommand.register();
+		NeoForge.EVENT_BUS.addListener(this::onServerStarting);
+		NeoForge.EVENT_BUS.addListener(this::onDatapackSync);
+		NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
 
 		LOGGER.info("[Outflow] Registered Zenith features.");
+	}
+
+	private void onCommonSetup(FMLCommonSetupEvent event) {
+		TARN_MARKER = TARN_MARKER_BLOCK.get();
+	}
+
+	private void onServerStarting(ServerStartingEvent event) {
+		TARN_MARKER = TARN_MARKER_BLOCK.get();
+		MegaPresetDetector.updateActiveDatapacks(event.getServer().getPackRepository().getSelectedIds());
+	}
+
+	private void onDatapackSync(OnDatapackSyncEvent event) {
+		if (event.getPlayer() == null) {
+			MegaPresetDetector.updateActiveDatapacks(event.getPlayerList().getServer().getPackRepository().getSelectedIds());
+			OutflowRegions.clearAllCaches();
+		}
+	}
+
+	private void onRegisterCommands(RegisterCommandsEvent event) {
+		OutflowRegionCommand.register(event.getDispatcher());
 	}
 
 	/**
