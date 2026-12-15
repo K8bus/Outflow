@@ -110,7 +110,7 @@ public enum RegionProfile {
 	 * ({@link com.k8bus.outflow.worldgen.river.regional.RegionalRiverSystem}) oraz 3D rzek glacjalnych
 	 * ({@link com.k8bus.outflow.worldgen.glacier.hydrology.GlacialHydrologySystem}).
 	 */
-	public static final boolean ENABLE_RIVERS = true;
+	public static final boolean ENABLE_RIVERS = false;
 
 	/** Zwraca {@code true}, jeśli generowanie wszystkich systemów rzecznych Outflow jest włączone. */
 	public static boolean areRiversEnabled() {

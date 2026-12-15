@@ -11,16 +11,16 @@ import com.k8bus.outflow.worldgen.region.RegionProfile;
  */
 public final class RiverConfig {
 	/** Opis pliku zapisywany w JSON-ie. */
-	public String _info = "Outflow rivers config: regional/coastal erosive rivers, spillover routing, and scalar channel width/depth multipliers.";
+	public String _info = "Outflow rivers config (currently disabled in code in this build): regional/coastal rivers, spillover routing, and scalar channel width/depth multipliers.";
 
 	/**
 	 * Główny przełącznik wszystkich niestandardowych rzek Outflow.
 	 * Zsynchronizowany z komendą {@code /outflow river on|off|toggle}.
 	 */
-	public boolean enabled = true;
+	public boolean enabled = false;
 
 	/** Czy generować rzeki regionalne, przybrzeżne meandry i odpływy z punktów przelewowych jezior. */
-	public boolean regionalRiversEnabled = true;
+	public boolean regionalRiversEnabled = false;
 
 	/** Czy włączyć starszy system A* rzek odpływowych ({@code OutflowRiverSystem}, domyślnie wyłączony). */
 	public boolean legacyOutflowRiversEnabled = false;
@@ -34,7 +34,7 @@ public final class RiverConfig {
 	/** Normalizuje i przycina wartości pól do bezpiecznych zakresów po wczytaniu z JSON-a. */
 	public void sanitize() {
 		if (_info == null || _info.isBlank()) {
-			_info = "Outflow rivers config: regional/coastal erosive rivers, spillover routing, and scalar channel width/depth multipliers.";
+			_info = "Outflow rivers config (currently disabled in code in this build): regional/coastal rivers, spillover routing, and scalar channel width/depth multipliers.";
 		}
 		if (!RegionProfile.ENABLE_RIVERS) {
 			enabled = false;
