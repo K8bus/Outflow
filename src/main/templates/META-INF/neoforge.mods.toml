@@ -1,0 +1,30 @@
+license="${mod_license}"
+issueTrackerURL="https://github.com/K8bus/outflow-0.0.1-Alpha.6/issues"
+
+[[mods]]
+modId="${mod_id}"
+version="${mod_version}"
+displayName="${mod_name}"
+displayURL="https://github.com/K8bus/outflow-0.0.1-Alpha.6"
+iconFile="assets/outflow/icon.png"
+authors="K8bus"
+description='''
+Real hydrology for Minecraft. Flood-fills natural lakes at any altitude with 13 biome-adapted beds, drifting ice floes, structure protection, exposed rock cliffs, and Lithosphere scaling.
+'''
+
+[[mixins]]
+config="outflow.mixins.json"
+
+[[dependencies.${mod_id}]]
+    modId="neoforge"
+    type="required"
+    versionRange="[${neo_version},)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="minecraft"
+    type="required"
+    versionRange="${minecraft_version_range}"
+    ordering="NONE"
+    side="BOTH"

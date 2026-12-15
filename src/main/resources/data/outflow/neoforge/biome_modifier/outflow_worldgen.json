@@ -1,0 +1,6 @@
+{
+  "type": "outflow:outflow_worldgen",
+  "alpine_tarn": "outflow:alpine_tarn_lake",
+  "cliff_face": "outflow:cliff_face",
+  "ice_floe": "outflow:ice_floe"
+}
