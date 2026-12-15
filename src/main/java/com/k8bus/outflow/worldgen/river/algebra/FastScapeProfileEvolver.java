@@ -20,6 +20,18 @@ public final class FastScapeProfileEvolver {
 	}
 
 	/**
+	 * Wylicza maksymalną zdolność erozyjnego wcięcia wgłębnego (w blokach) jako funkcję przepływu {@code Q}.
+	 * Małe cieki płyną blisko powierzchni terenu, a duże rzeki potrafią wycinać głębokie doliny i przełomy.
+	 */
+	public static double computeErosiveCapacity(float dischargeQ, boolean isLitho) {
+		double qEff = Math.max(1.0, dischargeQ);
+		double base = isLitho ? 6.0 : 5.0;
+		double scale = isLitho ? 3.1 : 2.5;
+		double cap = isLitho ? 54.0 : 38.0;
+		return base + Math.min(cap, Math.pow(qEff, 0.38) * scale);
+	}
+
+	/**
 	 * Próbkuje wysokości 3D wyłącznie na aktywnych węzłach drzewa rzecznego,
 	 * wykonuje niejawną ewolucję FastScape i przycina gałęzie wymuszające głębokie wąwozy/klify 3D.
 	 */
@@ -96,7 +108,7 @@ public final class FastScapeProfileEvolver {
 			}
 		}
 
-		double kDt = isLitho ? 4.0 : 3.0;
+		double kDt = isLitho ? 5.2 : 4.0;
 		for (int iter = 0; iter < FASTSCAPE_ITERS; iter++) {
 			for (int t = topoCount - 1; t >= 0; t--) {
 				int i = topoOrder[t];
@@ -108,7 +120,8 @@ public final class FastScapeProfileEvolver {
 				double aPowM = Math.pow(Math.max(1.0, dischargeQ[i]), FASTSCAPE_M);
 				double factor = kDt * aPowM / dIJ;
 				double zNew = (zProfile[i] + factor * zProfile[j]) / (1.0 + factor);
-				double terrainFloor = Math.max((double) oceanWaterY, groundY3D[i] - 4.5);
+				double nodeCap = computeErosiveCapacity(dischargeQ[i], isLitho);
+				double terrainFloor = Math.max((double) oceanWaterY, groundY3D[i] - nodeCap);
 
 				if (lockedOcean[j] && groundY3D[i] <= seaLevel + 1) {
 					zNew = oceanWaterY;
@@ -133,7 +146,6 @@ public final class FastScapeProfileEvolver {
 			}
 		}
 
-		float max3DGorge = isLitho ? 11.0f : 9.0f;
 		boolean[] blockedBy3DWall = new boolean[area];
 		FastHeightSampler localSampler = FastHeightSampler.forCurrentThread(
 				ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
@@ -149,12 +161,13 @@ public final class FastScapeProfileEvolver {
 			}
 			if (!lockedOcean[i] && j >= 0 && active[j]) {
 				double dIJ = cellSize * DrainageSinkType.distCells(i % side, i / side, j % side, j / side);
-				if ((fastScapeZ[i] - fastScapeZ[j]) / dIJ > 0.50) {
+				if ((fastScapeZ[i] - fastScapeZ[j]) / dIJ > 0.78) {
 					blockedBy3DWall[i] = true;
 					active[i] = false;
 					continue;
 				}
 			}
+			float max3DGorge = (float) (computeErosiveCapacity(dischargeQ[i], isLitho) + 6.0);
 			if (!lockedOcean[i] && (groundY3D[i] - fastScapeZ[i]) > max3DGorge) {
 				int wx = Math.round(minBlockX + (((i % side) - haloCells) << cellShift) + (cellSize * 0.5f));
 				int wz = Math.round(minBlockZ + (((i / side) - haloCells) << cellShift) + (cellSize * 0.5f));
@@ -191,7 +204,7 @@ public final class FastScapeProfileEvolver {
 			boolean isLitho,
 			double maxIncision
 	) {
-		double kDt = isLitho ? 4.0 : 3.0;
+		double kDt = isLitho ? 5.2 : 4.0;
 		for (int iter = 0; iter < FASTSCAPE_ITERS; iter++) {
 			for (int i = endIdx; i >= startIdx; i--) {
 				if (pin[i] || ocean[i]) continue;
@@ -199,7 +212,8 @@ public final class FastScapeProfileEvolver {
 				double aPowM = Math.pow(Math.max(1.0, q[i]), FASTSCAPE_M);
 				double factor = kDt * aPowM / dIJ;
 				double zNew = (zProf[i] + factor * zProf[i + 1]) / (1.0 + factor);
-				double terrainFloor = Math.max((double) oceanWaterY, gYReal[i] - maxIncision);
+				double nodeIncision = Math.max(maxIncision, computeErosiveCapacity(q[i], isLitho));
+				double terrainFloor = Math.max((double) oceanWaterY, gYReal[i] - nodeIncision);
 				zNew = Math.max(zProf[i + 1], Math.max(terrainFloor, zNew));
 				zNew = Math.min(zNew, Math.max((double) oceanWaterY, gYReal[i] - 0.5));
 				zNew = Math.min(zNew, zProf[i - 1]);

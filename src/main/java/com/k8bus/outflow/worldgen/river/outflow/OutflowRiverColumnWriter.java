@@ -1,5 +1,6 @@
 package com.k8bus.outflow.worldgen.river.outflow;
 
+import com.k8bus.outflow.worldgen.river.geometry.RiverChannelNoise;
 import com.k8bus.outflow.worldgen.river.geometry.RiverbedMaterialPalette;
 import com.k8bus.outflow.worldgen.util.ChunkColumnUtil;
 import com.k8bus.outflow.worldgen.util.WorldgenMath;
@@ -50,7 +51,10 @@ final class OutflowRiverColumnWriter {
 			BlockPos.MutableBlockPos mutablePos
 	) {
 		if (colWaterTopY >= glacierIceTopY - 3) {
-			int surfWaterY = WorldgenMath.clampInt(Math.max(colWaterTopY, glacierIceTopY - 1), minY + 3, maxWorldY - 2);
+			int surfWaterY = WorldgenMath.clampInt(Math.min(glacierIceTopY - 1, Math.max(glacierBedY + 1, colWaterTopY)), minY + 3, maxWorldY - 2);
+			if (surfWaterY <= glacierBedY) {
+				return;
+			}
 			int surfBedY = Math.max(minY + 2, Math.max(glacierBedY, surfWaterY - Math.min(2, bedDepth)));
 			int clearTop = Math.min(maxWorldY, Math.max(topWS, glacierIceTopY + 3));
 			for (int y = clearTop; y > surfWaterY; y--) {
@@ -198,8 +202,11 @@ final class OutflowRiverColumnWriter {
 			RandomSource random
 	) {
 		int waterLevel = colWaterTopY;
-		if (!hasExistingWaterAtLevel && groundY < waterLevel - 2) {
-			waterLevel = Math.max(OutflowRiverPathfinder.OCEAN_WATER_Y, groundY);
+		if (!hasExistingWaterAtLevel && groundY < waterLevel) {
+			waterLevel = groundY;
+		}
+		if (waterLevel <= minY + 2) {
+			return;
 		}
 		int bedY = Math.max(minY + 2, waterLevel - bedDepth);
 
@@ -247,6 +254,9 @@ final class OutflowRiverColumnWriter {
 			int topWS,
 			int groundY,
 			int waterLevel,
+			float distFromEdge,
+			float effHalfW,
+			float bankWidth,
 			double bankFraction,
 			boolean hasExistingWaterAtLevel,
 			BlockState origTop,
@@ -264,16 +274,14 @@ final class OutflowRiverColumnWriter {
 			BlockPos.MutableBlockPos mutablePos
 	) {
 		boolean placed = false;
-		float contourWobble = (WorldgenMath.valueNoise2D(wx * 0.14, wz * 0.14, 0x9E3779B97F4A7C15L) - 0.5f) * 0.10f;
-		float s = WorldgenMath.clamp((float) bankFraction + contourWobble, 0.0f, 1.0f);
-		float smooth = WorldgenMath.smootherstep01(s);
-		if (groundY > waterLevel + 14) {
-			float fade = WorldgenMath.smootherstep(14.0f, 24.0f, (float) (groundY - waterLevel));
-			smooth = smooth + (1.0f - smooth) * (fade * 0.72f);
-		}
+		float s = WorldgenMath.clamp((float) bankFraction, 0.0f, 1.0f);
 
 		if (groundY > waterLevel) {
-			int desiredY = waterLevel + Math.round(smooth * (groundY - waterLevel));
+			int desiredY = RiverChannelNoise.computeErosiveValleyTargetY(
+					wx, wz, distFromEdge, effHalfW, (float) waterLevel, waterLevel,
+					(float) groundY, groundY, bankWidth, 22.0f,
+					0.0f, false, isBadlands, isDesert, isColdAlpine, isSwampOrJungle
+			);
 			if (desiredY < groundY) {
 				for (int y = topWS; y > desiredY; y--) {
 					BlockState cur = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y, lz);
@@ -283,48 +291,41 @@ final class OutflowRiverColumnWriter {
 					}
 				}
 				int cutAmount = groundY - desiredY;
+				float wallNoise = WorldgenMath.valueNoise2D(wx * 0.12, wz * 0.12, 0x94D049BB133111EBL);
 				BlockState bankTop;
 				if (s < 0.22f && desiredY <= waterLevel + 1) {
 					bankTop = RiverbedMaterialPalette.pickBankEdgeState(
 							wx, wz, origTop, isBadlands, isSwampOrJungle, isDesert, isColdAlpine, allowSand
 					);
-				} else if (cutAmount >= 9 && s < 0.25f
-						&& WorldgenMath.valueNoise2D(wx * 0.12, wz * 0.12, 0x94D049BB133111EBL) > 0.45f) {
+				} else if ((isBadlands || isDesert) && cutAmount >= 3) {
+					bankTop = rockState;
+				} else if (cutAmount >= 9 && s < 0.65f && wallNoise > 0.35f) {
+					bankTop = rockState;
+				} else if (cutAmount >= 5 && s < 0.42f && wallNoise > 0.55f) {
 					bankTop = rockState;
 				} else {
 					bankTop = origTop;
 				}
 				mutablePos.set(wx, desiredY, wz);
 				chunk.setBlockState(mutablePos, bankTop, 2);
-				if (desiredY - 1 > minY && bankTop != rockState) {
-					mutablePos.set(wx, desiredY - 1, wz);
-					chunk.setBlockState(mutablePos, origSub, 2);
+				if (bankTop != rockState) {
+					for (int sub = 1; sub <= 2; sub++) {
+						int subY = desiredY - sub;
+						if (subY <= minY) break;
+						mutablePos.set(wx, subY, wz);
+						chunk.setBlockState(mutablePos, origSub, 2);
+					}
 				}
 				if (hadSnow && s >= 0.28f && bankTop != rockState && desiredY + 1 <= maxWorldY) {
 					mutablePos.set(wx, desiredY + 1, wz);
 					chunk.setBlockState(mutablePos, SNOW_LAYER_STATE, 2);
 				}
 				placed = true;
-			} else if (s < 0.20f && groundY <= waterLevel + 1) {
+			} else if (s < 0.20f && groundY >= waterLevel && groundY <= waterLevel + 1) {
 				mutablePos.set(wx, groundY, wz);
 				chunk.setBlockState(mutablePos, RiverbedMaterialPalette.pickBankEdgeState(
 						wx, wz, origTop, isBadlands, isSwampOrJungle, isDesert, isColdAlpine, allowSand
 				), 2);
-				placed = true;
-			}
-		} else if (groundY < waterLevel && groundY >= waterLevel - 2 && s < 0.26f && !hasExistingWaterAtLevel) {
-			float rimFade = WorldgenMath.smootherstep01(s / 0.26f);
-			int rimY = Math.round(waterLevel - (waterLevel - groundY) * rimFade);
-			if (rimY > groundY) {
-				BlockState rimTop = RiverbedMaterialPalette.pickBankEdgeState(
-						wx, wz, origTop, isBadlands, isSwampOrJungle, isDesert, isColdAlpine, allowSand
-				);
-				for (int y = groundY + 1; y < rimY; y++) {
-					mutablePos.set(wx, y, wz);
-					chunk.setBlockState(mutablePos, origSub, 2);
-				}
-				mutablePos.set(wx, rimY, wz);
-				chunk.setBlockState(mutablePos, rimTop, 2);
 				placed = true;
 			}
 		}

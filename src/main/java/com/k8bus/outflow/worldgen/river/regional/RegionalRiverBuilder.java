@@ -138,7 +138,7 @@ final class RegionalRiverBuilder {
 		return RegionalRiverFinalizer.finalizeAlgebraicReach(
 				reach, existingParents, heightSampler,
 				Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE,
-				seaLevel, oceanWaterY
+				seaLevel, oceanWaterY, isLitho
 		);
 	}
 
@@ -218,7 +218,7 @@ final class RegionalRiverBuilder {
 				waveOut[wi] = RegionalRiverFinalizer.finalizeAlgebraicReach(
 						reach, parentSnapshot, s,
 						megaMinX, megaMinZ, megaMaxX, megaMaxZ,
-						seaLevel, oceanWaterY
+						seaLevel, oceanWaterY, mega.profile.isMegaGrid()
 				);
 			});
 

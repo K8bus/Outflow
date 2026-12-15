@@ -244,7 +244,7 @@ final class OutflowRiverCarver {
 					int estWaterY = Math.max(OutflowRiverPathfinder.OCEAN_WATER_Y, Math.round(interpWaterY));
 					int overburden = Math.max(0, groundY - estWaterY);
 					float bankWidth = bestSegIdx >= 0
-							? RiverChannelNoise.computeNaturalBankWidth(effHalfW, overburden)
+							? Math.min((float) RiverChannelNoise.MAX_BANK_PAD, Math.max(4.0f, effHalfW * 0.6f + overburden * 1.15f + 3.0f))
 							: 6.5f;
 
 					boolean inRiverZone = bestSegIdx >= 0 && bestDist <= effHalfW + bankWidth;
@@ -356,8 +356,8 @@ final class OutflowRiverCarver {
 					boolean hasExistingWaterAtLevel = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, colWaterTopY, lz).is(Blocks.WATER);
 
 					int maxOverburden = inWaterChannel
-							? (isWaterfallCol ? 22 : 18)
-							: (isWaterfallCol ? 22 : 24);
+							? (isWaterfallCol ? 28 : 22)
+							: (isWaterfallCol ? 28 : 28);
 					if (groundY > colWaterTopY + maxOverburden) {
 						continue;
 					}
@@ -406,9 +406,13 @@ final class OutflowRiverCarver {
 						);
 						placedAny = true;
 					} else {
+						float distFromEdge = bestSegIdx >= 0
+								? (float) Math.max(0.0, bestDist - effHalfW)
+								: (float) Math.max(0.0, bestPoolDist - bestPool.radius);
 						if (OutflowRiverColumnWriter.writeBankColumn(
 								chunk, sections, minY, maxWorldY, minSectionY, writtenBiomeQuarts,
-								wx, lx, bx, wz, lz, bz, topWS, groundY, colWaterTopY, bankFraction,
+								wx, lx, bx, wz, lz, bz, topWS, groundY, colWaterTopY,
+								distFromEdge, effHalfW, (float) bankWidth, bankFraction,
 								hasExistingWaterAtLevel, origTop, origSub, rockState, hadSnow,
 								isBadlands, isSwampOrJungle, isDesert, isCold, isColdAlpine, allowSand,
 								riverBiome, frozenRiverBiome, mutablePos

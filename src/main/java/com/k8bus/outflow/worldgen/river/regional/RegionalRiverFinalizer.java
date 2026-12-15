@@ -2,6 +2,7 @@ package com.k8bus.outflow.worldgen.river.regional;
 
 import com.k8bus.outflow.worldgen.feature.FastHeightSampler;
 import com.k8bus.outflow.worldgen.river.algebra.AlgebraicReach;
+import com.k8bus.outflow.worldgen.river.algebra.FastScapeProfileEvolver;
 import com.k8bus.outflow.worldgen.river.geometry.ResampledCurve;
 import com.k8bus.outflow.worldgen.river.geometry.RiverChannelNoise;
 import com.k8bus.outflow.worldgen.river.geometry.SplineResampler;
@@ -28,7 +29,8 @@ final class RegionalRiverFinalizer {
 			int megaMaxX,
 			int megaMaxZ,
 			int seaLevel,
-			int oceanWaterY
+			int oceanWaterY,
+			boolean isLitho
 	) {
 		int n = reach.x.length;
 		if (n < 3) {
@@ -191,31 +193,46 @@ final class RegionalRiverFinalizer {
 		}
 
 		// 5b. Twarda weryfikacja jakości: ZERO wodospadów (>=3 b spadku na 2,5 b kroku) i ZERO głębokiego cięcia wzgórz (>11 b)!
+		float maxAllowedCut = (float) FastScapeProfileEvolver.computeErosiveCapacity(reach.peakFlux, isLitho) + 6.0f;
+		float maxObservedCut = 0.0f;
 		if (!reach.isOxbow) {
 			for (int i = 0; i < denseLen; i++) {
-				if (i > 0 && (denseWaterY[i - 1] - denseWaterY[i]) >= 3) {
+				if (i > 0 && (denseWaterY[i - 1] - denseWaterY[i]) >= 6) {
 					return null;
 				}
 				if (!denseEstuary[i] && denseWaterY[i] > oceanWaterY) {
 					int gCenter = heightSampler.sampleHeightQuantized(Math.round(curve.x[i]), Math.round(curve.z[i])) - 1;
-					if (gCenter - denseWaterY[i] > 11) {
+					float cut = gCenter - denseWaterY[i];
+					if (cut > maxAllowedCut) {
 						return null;
+					}
+					if (cut > maxObservedCut) {
+						maxObservedCut = cut;
 					}
 				} else if (denseWaterY[i] == oceanWaterY && i < denseLen - 4) {
 					int gCenter = heightSampler.sampleHeightQuantized(Math.round(curve.x[i]), Math.round(curve.z[i])) - 1;
-					if (gCenter - oceanWaterY > 11) {
+					float cut = gCenter - oceanWaterY;
+					if (cut > maxAllowedCut) {
 						return null;
+					}
+					if (cut > maxObservedCut) {
+						maxObservedCut = cut;
 					}
 				}
 			}
 		}
 
-		// 6. Obwiednia 2D z pełnym marginesem na szerokie zbocza doliny i difeomorficzny warp
+		// 6. Obwiednia 2D z dynamicznym zasięgiem zboczy doliny erozyjnej i difeomorficznym warpem
 		float sumHw = 0.0f;
 		for (int i = 0; i < denseLen; i++) {
 			sumHw += curve.halfWidth[i];
 		}
 		float warpScale = RiverChannelNoise.warpScaleForWidth(sumHw / denseLen) * (reach.isOxbow ? 0.65f : 1.0f);
+		int bankPad = Math.min(
+				RiverChannelNoise.MAX_VALLEY_PAD,
+				Math.max(RiverChannelNoise.MAX_BANK_PAD, (int) Math.ceil(12.0f + maxObservedCut * 1.25f))
+		);
+		float riverMaxIncision = Math.max(14.0f, maxAllowedCut);
 
 		int minX = Integer.MAX_VALUE;
 		int maxX = Integer.MIN_VALUE;
@@ -224,7 +241,7 @@ final class RegionalRiverFinalizer {
 		boolean intersectsCore = false;
 
 		for (int i = 0; i < denseLen; i++) {
-			int pad = (int) Math.ceil(curve.halfWidth[i] + RiverChannelNoise.MAX_BANK_PAD + warpScale) + 4;
+			int pad = (int) Math.ceil(curve.halfWidth[i] + bankPad + warpScale) + 4;
 			int x0 = (int) Math.floor(curve.x[i]) - pad;
 			int x1 = (int) Math.ceil(curve.x[i]) + pad;
 			int z0 = (int) Math.floor(curve.z[i]) - pad;
@@ -264,7 +281,9 @@ final class RegionalRiverFinalizer {
 				minX,
 				maxX,
 				minZ,
-				maxZ
+				maxZ,
+				bankPad,
+				riverMaxIncision
 		);
 	}
 

@@ -60,7 +60,7 @@ public final class LakeWaterworksCache {
 
 	/** Zwraca {@code true}, jeśli rzeki odpływowe z jezior są włączone (z uwzględnieniem globalnego {@link RegionProfile#ENABLE_RIVERS}). */
 	public static boolean areOutflowRiversEnabled() {
-		return RegionProfile.ENABLE_RIVERS && OutflowConfig.rivers().legacyOutflowRiversEnabled;
+		return RegionProfile.ENABLE_RIVERS && OutflowConfig.rivers().enabled && OutflowConfig.rivers().legacyOutflowRiversEnabled;
 	}
 
 	/**

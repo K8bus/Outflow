@@ -109,10 +109,8 @@ public enum RegionProfile {
 	 * rzek odpływowych z jezior ({@code OutflowRiverSystem}), rzek regionalnych i meandrów przybrzeżnych
 	 * ({@link com.k8bus.outflow.worldgen.river.regional.RegionalRiverSystem}) oraz 3D rzek glacjalnych
 	 * ({@link com.k8bus.outflow.worldgen.glacier.hydrology.GlacialHydrologySystem}).
-	 * <p>Wyłączony na stałe w kodzie w wydaniu Beta 10; hierarchia {@link PetaRegion} / {@link MegaRegion} /
-	 * {@link MacroRegion} / {@link NanoRegion}, jeziora oraz lodowce SIA pozostają w pełni aktywne.
 	 */
-	public static final boolean ENABLE_RIVERS = false;
+	public static final boolean ENABLE_RIVERS = true;
 
 	/** Zwraca {@code true}, jeśli generowanie wszystkich systemów rzecznych Outflow jest włączone. */
 	public static boolean areRiversEnabled() {

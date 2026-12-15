@@ -49,7 +49,10 @@ final class RegionalRiverColumnWriter {
 			BlockPos.MutableBlockPos mutablePos
 	) {
 		if (glacWaterY >= glacierIceTopY - 3) {
-			int surfWaterY = Math.max(minY + 3, Math.min(maxY - 2, Math.max(glacWaterY, glacierIceTopY - 1)));
+			int surfWaterY = Math.max(minY + 3, Math.min(maxY - 2, Math.min(glacierIceTopY - 1, Math.max(glacierBedY + 1, glacWaterY))));
+			if (surfWaterY <= glacierBedY) {
+				return;
+			}
 			int surfBedY = Math.max(minY + 2, Math.max(glacierBedY, surfWaterY - Math.min(2, glacDepthInt)));
 			ChunkColumnUtil.clearAirAbove(chunk, sections, minSectionY, wx, lx, wz, lz, surfWaterY,
 					Math.min(maxY - 1, Math.max(topWS, glacierIceTopY + 3)), mutablePos);
@@ -163,6 +166,7 @@ final class RegionalRiverColumnWriter {
 			int wx, int lx, int bx,
 			int wz, int lz, int bz,
 			int topWS,
+			int groundY,
 			int pbTopY,
 			int oceanWaterY,
 			boolean isCold,
@@ -172,20 +176,24 @@ final class RegionalRiverColumnWriter {
 			Holder<Biome> frozenRiverBiome,
 			BlockPos.MutableBlockPos mutablePos
 	) {
-		ChunkColumnUtil.clearAirAbove(chunk, sections, minSectionY, wx, lx, wz, lz, pbTopY, topWS, mutablePos);
+		int clampedTopY = Math.min(groundY, pbTopY);
+		if (clampedTopY <= minY + 1) {
+			return;
+		}
+		ChunkColumnUtil.clearAirAbove(chunk, sections, minSectionY, wx, lx, wz, lz, clampedTopY, topWS, mutablePos);
 		float sed = WorldgenMath.valueNoise2D(wx * 0.12, wz * 0.12, 0x13198A2E03707344L);
 		BlockState barMat = isSwampOrJungle
 				? (sed < 0.55f ? MUD_STATE : COARSE_DIRT_STATE)
-				: ((isDesert || pbTopY <= oceanWaterY + 2)
+				: ((isDesert || clampedTopY <= oceanWaterY + 2)
 						? (sed < 0.72f ? SAND_STATE : GRAVEL_STATE)
 						: (sed < 0.58f ? GRAVEL_STATE : COARSE_DIRT_STATE));
-		mutablePos.set(wx, pbTopY, wz);
+		mutablePos.set(wx, clampedTopY, wz);
 		chunk.setBlockState(mutablePos, barMat, 2);
-		if (pbTopY - 1 > minY) {
-			mutablePos.set(wx, pbTopY - 1, wz);
+		if (clampedTopY - 1 > minY) {
+			mutablePos.set(wx, clampedTopY - 1, wz);
 			chunk.setBlockState(mutablePos, isDesert ? SANDSTONE_STATE : GRAVEL_STATE, 2);
 		}
-		ChunkColumnUtil.setBiomeColumnUpwardsFast(sections, minSectionY, writtenBiomeQuarts, bx, pbTopY - 1, bz,
+		ChunkColumnUtil.setBiomeColumnUpwardsFast(sections, minSectionY, writtenBiomeQuarts, bx, clampedTopY - 1, bz,
 				isCold ? frozenRiverBiome : riverBiome);
 	}
 
@@ -206,8 +214,6 @@ final class RegionalRiverColumnWriter {
 			float bankMinInnerSign,
 			boolean bankAllowSand,
 			boolean bankWantsWetEdge,
-			boolean bankWantsRim,
-			int bankRimY,
 			boolean bankSetBiome,
 			BlockState origTop,
 			BlockState origSub,
@@ -226,43 +232,44 @@ final class RegionalRiverColumnWriter {
 			ChunkColumnUtil.clearAirAbove(chunk, sections, minSectionY, wx, lx, wz, lz, bankMinTargetY, topWS, mutablePos);
 			int cutAmount = groundY - bankMinTargetY;
 			BlockState rockState = RiverbedMaterialPalette.pickCliffRockState(wx, wz, bankWaterYRef, isBadlands, isDesert, origTop);
+			float wallExposure = WorldgenMath.valueNoise2D(wx * 0.11, wz * 0.11, 0x94D049BB133111EBL);
 			BlockState bankTop;
 			if (bankMinS < 0.14f && bankMinTargetY <= bankWaterYRef + 1) {
 				bankTop = RiverbedMaterialPalette.pickBankEdgeState(
 						wx, wz, origTop, isBadlands, isSwampOrJungle, isDesert, isColdAlpine, bankAllowSand
 				);
-			} else if (cutAmount >= 9 && bankMinS < 0.16f && bankMinInnerSign < -0.22f) {
+			} else if ((isBadlands || isDesert) && cutAmount >= 3) {
+				bankTop = rockState;
+			} else if (cutAmount >= 10 && bankMinTargetY <= bankWaterYRef + 3 && bankMinS < 0.25f) {
+				// Stożek piargowy u podnóża głębokich ścian kanionu/przełomu
+				bankTop = wallExposure < 0.58f ? GRAVEL_STATE : rockState;
+			} else if (cutAmount >= 10 && (bankMinS < 0.70f || wallExposure > 0.55f)) {
+				bankTop = rockState;
+			} else if (cutAmount >= 5 && bankMinS < 0.52f && (bankMinInnerSign < -0.18f || wallExposure > 0.45f)) {
 				bankTop = rockState;
 			} else {
 				bankTop = origTop;
 			}
 			mutablePos.set(wx, bankMinTargetY, wz);
 			chunk.setBlockState(mutablePos, bankTop, 2);
-			if (bankMinTargetY - 1 > minY && bankTop != rockState) {
-				mutablePos.set(wx, bankMinTargetY - 1, wz);
-				chunk.setBlockState(mutablePos, origSub, 2);
+			if (bankTop != rockState && bankTop != GRAVEL_STATE) {
+				for (int sub = 1; sub <= 2; sub++) {
+					int subY = bankMinTargetY - sub;
+					if (subY <= minY) break;
+					mutablePos.set(wx, subY, wz);
+					chunk.setBlockState(mutablePos, origSub, 2);
+				}
 			}
-			if (hadSnow && bankMinS >= 0.28f && bankTop != rockState && bankMinTargetY + 1 < maxY) {
+			if (hadSnow && bankMinS >= 0.28f && bankTop != rockState && bankTop != GRAVEL_STATE && bankMinTargetY + 1 < maxY) {
 				mutablePos.set(wx, bankMinTargetY + 1, wz);
 				chunk.setBlockState(mutablePos, SNOW_LAYER_STATE, 2);
 			}
 			placed = true;
-		} else if (bankWantsWetEdge) {
+		} else if (bankWantsWetEdge && groundY >= bankWaterYRef) {
 			mutablePos.set(wx, groundY, wz);
 			chunk.setBlockState(mutablePos, RiverbedMaterialPalette.pickBankEdgeState(
 					wx, wz, origTop, isBadlands, isSwampOrJungle, isDesert, isColdAlpine, bankAllowSand
 			), 2);
-			placed = true;
-		} else if (bankWantsRim && bankRimY > groundY) {
-			BlockState rimTop = RiverbedMaterialPalette.pickBankEdgeState(
-					wx, wz, origTop, isBadlands, isSwampOrJungle, isDesert, isColdAlpine, bankAllowSand
-			);
-			for (int y = groundY + 1; y < bankRimY; y++) {
-				mutablePos.set(wx, y, wz);
-				chunk.setBlockState(mutablePos, origSub, 2);
-			}
-			mutablePos.set(wx, bankRimY, wz);
-			chunk.setBlockState(mutablePos, rimTop, 2);
 			placed = true;
 		}
 		if (bankSetBiome) {

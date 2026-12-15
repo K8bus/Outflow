@@ -48,19 +48,6 @@ public final class WaterProfileRecessor {
 		int from = Math.max(0, startIdx);
 		int upto = Math.min(n - 1, Math.max(from - 1, endIdx));
 
-		float[] minRequiredSill = new float[n];
-		for (int i = n - 1; i >= 0; i--) {
-			float passFloor;
-			if (i > upto) {
-				passFloor = Math.max(minWaterY, waterY[i]);
-			} else if (gCenterArr[i] <= minWaterY + 1) {
-				passFloor = minWaterY;
-			} else {
-				passFloor = Math.max(minWaterY, (float) (gCenterArr[i] - 3));
-			}
-			minRequiredSill[i] = (i == n - 1) ? passFloor : Math.max(minRequiredSill[i + 1], passFloor);
-		}
-
 		for (int i = from; i <= upto; i++) {
 			int p0 = Math.max(0, i - 2);
 			int p1 = Math.min(n - 1, i + 2);
@@ -72,16 +59,11 @@ public final class WaterProfileRecessor {
 
 			float hw = halfWidth[i];
 			float probeIn = hw + 1.0f;
-			float probeOut = hw + 2.5f;
+			float probeOut = hw + 3.0f;
 
 			int gCenter = gCenterArr[i];
 			if (gCenter <= minWaterY + 1) {
 				supported[i] = minWaterY;
-				continue;
-			}
-
-			if (gCenter < minRequiredSill[i]) {
-				supported[i] = Math.max(minWaterY, Math.min(waterY[i], minRequiredSill[i] + 2.5f));
 				continue;
 			}
 
@@ -93,8 +75,11 @@ public final class WaterProfileRecessor {
 			int effL = gL2 > gL1 ? Math.min(gL1 + 2, gL2) : gL1;
 			int effR = gR2 > gR1 ? Math.min(gR1 + 2, gR2) : gR1;
 			int enclosingBank = Math.min(effL, effR);
-			int safeTop = Math.max(gCenter - 2, Math.min(gCenter - 1, enclosingBank - 1));
-			supported[i] = Math.max(minWaterY, Math.max(minRequiredSill[i], Math.min(waterY[i], (float) safeTop)));
+			// Nigdy nie budujemy brzegów ani nie utrzymujemy lustra wody powyżej niższego brzegu lub osi terenu:
+			// jeśli woda jest wyżej niż teren/brzeg, spada razem z nimi; jeśli jest niżej (kanion/przełom), zachowuje wcięcie.
+			int maxSupportedTop = Math.min(gCenter, enclosingBank);
+			float safeCap = maxSupportedTop > minWaterY + 1 ? (float) (maxSupportedTop - 1) : minWaterY;
+			supported[i] = Math.max(minWaterY, Math.min(waterY[i], safeCap));
 		}
 
 		for (int i = 0; i < n; i++) {

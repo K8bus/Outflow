@@ -31,10 +31,8 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
  * kompozytowanie kolumn (priorytet: lodowiec -> aktywna woda -> łacha Exnera -> skarpa).
  */
 final class RegionalRiverCarver {
-	/** Maksymalna tolerowana wysokość zbocza nad lustrem wody przy otwartym rzeźbieniu koryta (zero sztucznych kanionów!). */
-	private static final int MAX_CHANNEL_OVERBURDEN = 12;
-	/** Maksymalna wysokość zbocza dla skarpy — identyczna jak dla koryta, więc nigdy nie powstają suche rowy ani kamienne blizny. */
-	private static final int MAX_BANK_OVERBURDEN = 12;
+	/** Maksymalny margines wygaszania zbocza ponad zdolność erozyjną rzeki. */
+	private static final float OVERBURDEN_FEATHER_PAD = 10.0f;
 
 	private static final BlockState DIRT_STATE = Blocks.DIRT.defaultBlockState();
 
@@ -81,7 +79,7 @@ final class RegionalRiverCarver {
 			int[] segs = new int[32];
 			int segCount = 0;
 			for (int s = 0; s < n - 1; s++) {
-				int pad = (int) Math.ceil(Math.max(river.halfWidth[s], river.halfWidth[s + 1]) + RiverChannelNoise.MAX_BANK_PAD + warpScale) + 3;
+				int pad = (int) Math.ceil(Math.max(river.halfWidth[s], river.halfWidth[s + 1]) + river.bankPad + warpScale) + 3;
 				int sx0 = (int) Math.floor(Math.min(river.nodeX[s], river.nodeX[s + 1])) - pad;
 				int sx1 = (int) Math.ceil(Math.max(river.nodeX[s], river.nodeX[s + 1])) + pad;
 				int sz0 = (int) Math.floor(Math.min(river.nodeZ[s], river.nodeZ[s + 1])) - pad;
@@ -244,8 +242,6 @@ final class RegionalRiverCarver {
 				float bankMinInnerSign = 1.0f;
 				boolean bankAllowSand = false;
 				boolean bankWantsWetEdge = false;
-				boolean bankWantsRim = false;
-				int bankRimY = groundY;
 				boolean bankSetBiome = false;
 
 				// Akumulator przejścia pod/na lodowcu SIA
@@ -305,7 +301,7 @@ final class RegionalRiverCarver {
 						}
 					}
 
-					if (bestSeg < 0 || bestDist > bestHw + RiverChannelNoise.MAX_BANK_PAD + 2.0f) {
+					if (bestSeg < 0 || bestDist > bestHw + river.bankPad + 2.0f) {
 						continue;
 					}
 
@@ -329,12 +325,15 @@ final class RegionalRiverCarver {
 					}
 
 					int overburden = Math.max(0, Math.round(smoothOver));
-					float bankWidth = RiverChannelNoise.computeNaturalBankWidth(effHw, Math.max(overburden, Math.max(0, groundY - bestWaterY)));
-					if (effHw < 2.0f) {
+					float neededReach = overburden <= 1
+							? Math.max(4.0f, effHw * 1.15f)
+							: (effHw * 0.6f + overburden * 1.45f + 4.0f);
+					float bankWidth = Math.min((float) river.bankPad, Math.max(4.0f, neededReach));
+					if (effHw < 2.0f && overburden <= 3) {
 						bankWidth *= (0.45f + 0.55f * (effHw / 2.0f));
 					}
 					if (river.isOxbow) {
-						bankWidth *= 0.72f;
+						bankWidth = Math.min(bankWidth, 10.0f);
 					}
 					float effOuter = effHw + bankWidth;
 					if (bestDist > effOuter) {
@@ -397,8 +396,9 @@ final class RegionalRiverCarver {
 					}
 
 					boolean inChannel = bestDist <= effHw;
-					int maxAllowedGround = inChannel ? (bestWaterY + MAX_CHANNEL_OVERBURDEN) : (bestWaterY + MAX_BANK_OVERBURDEN);
-					if (groundY > maxAllowedGround) {
+					float riverCap = river.isOxbow ? 10.0f : river.maxIncision;
+					float maxAllowedOver = inChannel ? riverCap : (riverCap + OVERBURDEN_FEATHER_PAD);
+					if (groundY > bestWaterY + maxAllowedOver) {
 						continue;
 					}
 
@@ -424,27 +424,31 @@ final class RegionalRiverCarver {
 
 					if (inChannel) {
 						int localWaterY = bestWaterY;
-						if (!hasExistingWaterAtLevel && groundY < localWaterY - 2) {
-							localWaterY = Math.max(oceanWaterY, groundY);
+						if (!hasExistingWaterAtLevel && groundY < localWaterY) {
+							localWaterY = groundY;
+						}
+						if (localWaterY <= minY + 2) {
+							continue;
 						}
 						float normSigned = WorldgenMath.clamp(bestSignedSide / Math.max(1.0f, effHw), -1.0f, 1.0f);
 						float thalwegShift = river.isOxbow ? 0.0f : WorldgenMath.clamp(-bestCurv * 0.48f, -0.48f, 0.48f);
 						float shiftedDist = Math.abs(normSigned - thalwegShift) / Math.max(0.52f, 1.0f - Math.abs(thalwegShift) * 0.40f);
 						float prof = Math.max(0.0f, 1.0f - shiftedDist * shiftedDist);
 
-						// Depozycyjna łacha wewnętrzna (równanie Exnera przy niskim naprężeniu ścinającym na wewnętrznym łuku)
+						// Depozycyjna łacha wewnętrzna (równanie Exnera — nigdy nie buduje gruntu powyżej groundY!)
 						float barFactor = river.isOxbow ? 0.0f : (WorldgenMath.smootherstep(0.18f, 0.72f, innerSign)
 								* WorldgenMath.smootherstep(0.46f, 0.90f, radialRatio));
 						float barNoise = (WorldgenMath.valueNoise2D(wx * 0.14, wz * 0.14, 0x243F6A8885A308D3L) - 0.5f) * 0.14f;
 						boolean isExposedPointBar = !river.isOxbow && !bestEstuary && !isCold
 								&& effHw >= 4.5f && localWaterY <= seaLevel + 16
 								&& (barFactor + barNoise) > 0.70f
-								&& groundY >= localWaterY - 1;
+								&& groundY >= localWaterY;
 
 						if (isExposedPointBar) {
-							if (!hasPointBar || localWaterY < pbTopY) {
+							int candPbTopY = Math.min(groundY, localWaterY);
+							if (!hasPointBar || candPbTopY < pbTopY) {
 								hasPointBar = true;
-								pbTopY = localWaterY;
+								pbTopY = candPbTopY;
 							}
 							continue;
 						}
@@ -473,42 +477,29 @@ final class RegionalRiverCarver {
 						chanAllowSand |= allowSand;
 						if (lakeFloorClamp > chanLakeFloorClamp) chanLakeFloorClamp = lakeFloorClamp;
 					} else {
-						// Dyfuzyjna skarpa doliny rzecznej (równowaga dyfuzji stokowej klasy C^2 bez ostrego uskoku krawędzi)
-						float rawS = WorldgenMath.clamp((bestDist - effHw) / Math.max(1.0f, effOuter - effHw), 0.0f, 1.0f);
-						float contourWobble = (WorldgenMath.valueNoise2D(wx * 0.13, wz * 0.13, 0x9E3779B97F4A7C15L) - 0.5f) * 0.08f;
-						float s = WorldgenMath.clamp(rawS + contourWobble, 0.0f, 1.0f);
-						float blend = WorldgenMath.smootherstep01(s);
-						float bankCurve = innerSign < -0.18f ? (blend + (1.0f - blend) * blend * 0.48f) : blend;
-						if (groundY > bestWaterY + 5) {
-							float highFade = WorldgenMath.smootherstep(5.0f, (float) MAX_BANK_OVERBURDEN, groundY - bestWaterY);
-							bankCurve = bankCurve + (1.0f - bankCurve) * highFade;
-						}
-						int minBankY = bestWaterY + 1;
-						if (groundY > minBankY) {
-							int targetY = Math.round(minBankY + (groundY - minBankY) * bankCurve);
+						// Erozyjna skarpa / zbocze doliny rzecznej (nigdy nie podnosi terenu; proporcjonalne wcięcie V / kanion)
+						float distFromEdge = Math.max(0.0f, bestDist - effHw);
+						float s = WorldgenMath.clamp(distFromEdge / Math.max(1.0f, bankWidth), 0.0f, 1.0f);
+						int targetY = RiverChannelNoise.computeErosiveValleyTargetY(
+								wx, wz, distFromEdge, effHw, bestWaterYFloat, bestWaterY,
+								smoothGroundY, groundY, bankWidth, riverCap,
+								innerSign, river.isOxbow, isBadlands, isDesert, isColdAlpine, isSwampOrJungle
+						);
+						if (targetY < groundY) {
 							if (targetY < bankMinTargetY) {
 								bankMinTargetY = targetY;
 								bankWaterYRef = bestWaterY;
 								hasBank = true;
-							} else if (targetY == groundY && s < 0.12f && groundY <= bestWaterY + 1) {
-								bankWantsWetEdge = true;
-								bankWaterYRef = bestWaterY;
-								hasBank = true;
 							}
-						} else if (groundY < bestWaterY && groundY >= bestWaterY - 2 && !hasExistingWaterAtLevel && s < 0.24f) {
-							float rimFade = WorldgenMath.smootherstep01(s / 0.24f);
-							int rimY = Math.round(bestWaterY - (bestWaterY - groundY) * rimFade);
-							if (rimY > groundY && (!bankWantsRim || rimY > bankRimY)) {
-								bankWantsRim = true;
-								bankRimY = rimY;
-								bankWaterYRef = bestWaterY;
-								hasBank = true;
-							}
+						} else if (groundY >= bestWaterY && groundY <= bestWaterY + 1 && distFromEdge <= 1.6f) {
+							bankWantsWetEdge = true;
+							bankWaterYRef = bestWaterY;
+							hasBank = true;
 						}
 						if (s < bankMinS) bankMinS = s;
 						if (innerSign < bankMinInnerSign) bankMinInnerSign = innerSign;
 						bankAllowSand |= allowSand;
-						if (s < 0.42f) {
+						if (distFromEdge <= 6.0f || targetY <= groundY - 2) {
 							bankSetBiome = true;
 							if (!hasBank) bankWaterYRef = bestWaterY;
 						}
@@ -537,7 +528,7 @@ final class RegionalRiverCarver {
 				} else if (hasPointBar) {
 					RegionalRiverColumnWriter.writePointBarColumn(
 							chunk, sections, minY, minSectionY, writtenBiomeQuarts,
-							wx, lx, bx, wz, lz, bz, topWS, pbTopY, oceanWaterY,
+							wx, lx, bx, wz, lz, bz, topWS, groundY, pbTopY, oceanWaterY,
 							isCold, isSwampOrJungle, isDesert,
 							riverBiome, frozenRiverBiome, mutablePos
 					);
@@ -547,7 +538,7 @@ final class RegionalRiverCarver {
 							chunk, sections, minY, maxY, minSectionY, writtenBiomeQuarts,
 							wx, lx, bx, wz, lz, bz, topWS, groundY,
 							bankMinTargetY, bankWaterYRef, bankMinS, bankMinInnerSign,
-							bankAllowSand, bankWantsWetEdge, bankWantsRim, bankRimY, bankSetBiome,
+							bankAllowSand, bankWantsWetEdge, bankSetBiome,
 							origTop, origSub, hadSnow, isCold, isBadlands, isSwampOrJungle, isDesert,
 							riverBiome, frozenRiverBiome, mutablePos
 					)) {

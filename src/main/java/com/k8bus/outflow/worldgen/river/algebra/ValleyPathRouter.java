@@ -177,17 +177,17 @@ public final class ValleyPathRouter {
 				zProf[i] = zProf[i - 1];
 			}
 		}
-		FastScapeProfileEvolver.evolvePolyline1D(x, z, q, pin, ocean, gYReal, zProf, 1, len - 2, oceanWaterY, isLitho, 4.5);
+		FastScapeProfileEvolver.evolvePolyline1D(x, z, q, pin, ocean, gYReal, zProf, 1, len - 2, oceanWaterY, isLitho, 6.0);
 
-		double maxRouteCut = isLitho ? 11.5 : 9.5;
 		for (int i = 0; i < len; i++) {
+			double maxRouteCut = FastScapeProfileEvolver.computeErosiveCapacity(q[i], isLitho) + 6.0;
 			if (!ocean[i] && (gYReal[i] - zProf[i]) > maxRouteCut) {
 				return new SubdividedCurve(new float[0], new float[0], new float[0], new float[0], new float[0], new boolean[0], new boolean[0], 0);
 			}
 			if (i > 0 && !ocean[i]) {
 				double dSeg = Math.max(4.0, Math.hypot(x[i] - x[i - 1], z[i] - z[i - 1]));
 				double drop = zProf[i - 1] - zProf[i];
-				if (drop > Math.max(3.0, dSeg * 0.48)) {
+				if (drop > Math.max(6.0, dSeg * 0.85)) {
 					return new SubdividedCurve(new float[0], new float[0], new float[0], new float[0], new float[0], new boolean[0], new boolean[0], 0);
 				}
 			}
@@ -405,6 +405,7 @@ public final class ValleyPathRouter {
 					nClosed[v] = false;
 				} else {
 					refW = nRefW[v];
+					refQ = nRefQ[v];
 					refOc = nRefOcean[v];
 					distSqToPoly = 0.0f;
 				}
@@ -412,7 +413,8 @@ public final class ValleyPathRouter {
 				double stepDist = fineStep * DrainageSinkType.STEP_DIST8[d];
 				int vH = nH3d[v];
 				float over = vH - refW;
-				if (!refOc && over > 11.0f) {
+				float maxAStarCut = (float) FastScapeProfileEvolver.computeErosiveCapacity(refQ, isLitho) + 4.0f;
+				if (!refOc && over > maxAStarCut) {
 					float dStartSq = (vWx - startX) * (vWx - startX) + (vWz - startZ) * (vWz - startZ);
 					float dGoalSq = (vWx - goalX) * (vWx - goalX) + (vWz - goalZ) * (vWz - goalZ);
 					if (dStartSq > endPinRadSq && dGoalSq > endPinRadSq) {
@@ -423,7 +425,7 @@ public final class ValleyPathRouter {
 				if (refOc && vH <= oceanWaterY) {
 					terrainMult = 0.88;
 				} else if (over > 0.0f) {
-					terrainMult = 1.0 + 1.40 * over + 0.36 * over * over;
+					terrainMult = 1.0 + 1.30 * over + 0.22 * over * over;
 				} else {
 					terrainMult = Math.max(0.88, 1.0 + 0.025 * over);
 				}

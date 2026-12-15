@@ -262,7 +262,7 @@ final class MacroRegionBuilder {
 
 		// Zbuduj gładkie, bezszwowe rzeki regionalne i meandry przybrzeżne (Y=63/64 -> ocean Y=62) z grafu D8 Mega
 		// oraz algebraiczne rzeki wypływające ściśle z punktów przelewowych (spillover point) jezior w sąsiedztwie 3x3
-		RegionalRiver[] regionalRivers = (RegionProfile.ENABLE_RIVERS && OutflowConfig.rivers().regionalRiversEnabled)
+		RegionalRiver[] regionalRivers = (RegionProfile.ENABLE_RIVERS && OutflowConfig.rivers().enabled && OutflowConfig.rivers().regionalRiversEnabled)
 				? RegionalRiverSystem.buildForMacro(ctx, mega, macroX, macroZ, portals, lakeWaterworks.neighborhoodLakes(), siaGlacier)
 				: RegionalRiverSystem.EMPTY_RIVERS;
 

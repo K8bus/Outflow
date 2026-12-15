@@ -34,6 +34,10 @@ public final class RegionalRiver {
 	public final int maxBlockX;
 	public final int minBlockZ;
 	public final int maxBlockZ;
+	/** Maksymalny zasięg boczny zboczy doliny erozyjnej tej rzeki (w blokach od krawędzi lustra wody). */
+	public final int bankPad;
+	/** Maksymalna głębokość wcięcia erozyjnego obsługiwana przez zbocza tej rzeki. */
+	public final float maxIncision;
 	/** Stała bezpieczna skala difeomorficznego domain warpingu tej rzeki. */
 	public final float warpScale;
 
@@ -64,7 +68,8 @@ public final class RegionalRiver {
 				false, 0, 0,
 				nodeX, nodeZ, waterYFloat, waterY, halfWidth, depth, curvature, shieldsGrainD, isEstuary,
 				peakFlux, isCoastalMeander, reachesOcean,
-				minBlockX, maxBlockX, minBlockZ, maxBlockZ
+				minBlockX, maxBlockX, minBlockZ, maxBlockZ,
+				RiverChannelNoise.MAX_BANK_PAD, 14.0f
 		);
 	}
 
@@ -93,6 +98,43 @@ public final class RegionalRiver {
 			int minBlockZ,
 			int maxBlockZ
 	) {
+		this(
+				riverId, strahlerOrder, shreveMagnitude, isOxbow,
+				isLakeOutflow, sourceLakeStartX, sourceLakeStartZ,
+				nodeX, nodeZ, waterYFloat, waterY, halfWidth, depth, curvature, shieldsGrainD, isEstuary,
+				peakFlux, isCoastalMeander, reachesOcean,
+				minBlockX, maxBlockX, minBlockZ, maxBlockZ,
+				RiverChannelNoise.MAX_BANK_PAD, 14.0f
+		);
+	}
+
+	public RegionalRiver(
+			int riverId,
+			int strahlerOrder,
+			int shreveMagnitude,
+			boolean isOxbow,
+			boolean isLakeOutflow,
+			int sourceLakeStartX,
+			int sourceLakeStartZ,
+			float[] nodeX,
+			float[] nodeZ,
+			float[] waterYFloat,
+			int[] waterY,
+			float[] halfWidth,
+			float[] depth,
+			float[] curvature,
+			float[] shieldsGrainD,
+			boolean[] isEstuary,
+			float peakFlux,
+			boolean isCoastalMeander,
+			boolean reachesOcean,
+			int minBlockX,
+			int maxBlockX,
+			int minBlockZ,
+			int maxBlockZ,
+			int bankPad,
+			float maxIncision
+	) {
 		this.riverId = riverId;
 		this.strahlerOrder = strahlerOrder;
 		this.shreveMagnitude = shreveMagnitude;
@@ -116,6 +158,8 @@ public final class RegionalRiver {
 		this.maxBlockX = maxBlockX;
 		this.minBlockZ = minBlockZ;
 		this.maxBlockZ = maxBlockZ;
+		this.bankPad = bankPad;
+		this.maxIncision = maxIncision;
 		float meanHw = 3.0f;
 		if (halfWidth.length > 0) {
 			float sum = 0.0f;
@@ -135,7 +179,7 @@ public final class RegionalRiver {
 		if (n < 2) {
 			return true;
 		}
-		float extra = RiverChannelNoise.MAX_BANK_PAD + warpScale + 4.0f;
+		float extra = bankPad + warpScale + 4.0f;
 		for (int s = 0; s < n - 1; s++) {
 			float pad = Math.max(halfWidth[s], halfWidth[s + 1]) + extra;
 			float sx0 = Math.min(nodeX[s], nodeX[s + 1]) - pad;

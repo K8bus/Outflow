@@ -435,7 +435,11 @@ final class GlacialConduitCarver {
 		}
 
 		int waterY = Math.max(minY + 3, Math.round(waterYFloat));
-		if (groundY > waterY + 9) {
+		boolean hasWaterAtTarget = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, waterY, lz).is(Blocks.WATER);
+		if (!hasWaterAtTarget && groundY < waterY) {
+			waterY = groundY;
+		}
+		if (waterY <= minY + 2 || groundY > waterY + 18) {
 			return false;
 		}
 

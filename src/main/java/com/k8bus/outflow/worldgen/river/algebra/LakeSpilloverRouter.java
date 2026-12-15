@@ -156,7 +156,7 @@ public final class LakeSpilloverRouter {
 		heap.push(initH, spillIdx);
 
 		int maxExpandedNodes = isLitho ? 11000 : 9000;
-		int maxPostLipCuts = 6;
+		int maxPostLipCuts = 16;
 		int expanded = 0;
 
 		int targetIdx = -1;
@@ -285,19 +285,19 @@ public final class LakeSpilloverRouter {
 				int cut = Math.max(0, groundSurfaceY - uWaterY);
 				int nextStep = uStep + 1;
 				int nextCuts = uCuts;
-				if (nextStep <= 2) {
-					if (cut > 4) continue;
+				if (nextStep <= 3) {
+					if (cut > 8) continue;
 				} else {
-					if (cut > 2) continue;
+					if (cut > 6) continue;
 					if (cut > 0) {
-						if (uGroundY > uWaterY || uCuts + cut > maxPostLipCuts) continue;
+						if (uCuts + cut > maxPostLipCuts) continue;
 						nextCuts = uCuts + cut;
 					}
 				}
 
 				int nextWaterY = Math.max(oceanWaterY, Math.min(uWaterY, groundSurfaceY));
 				int drop = uWaterY - nextWaterY;
-				if (drop > 3) {
+				if (drop > 6) {
 					continue;
 				}
 				float stepCost = (float) DrainageSinkType.STEP_DIST8[d];

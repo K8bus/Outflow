@@ -7,8 +7,10 @@ import com.k8bus.outflow.worldgen.util.WorldgenMath;
  * modulacja szerokości brzegu, organiczne progi wodne oraz światowa fala meandrów.
  */
 public final class RiverChannelNoise {
-	/** Maksymalna szerokość strefy wygładzania brzegu uwzględniana w obwiedniach AABB. */
+	/** Maksymalna szerokość strefy wygładzania brzegu dla płytkich rzek nizinnych. */
 	public static final int MAX_BANK_PAD = 16;
+	/** Maksymalny zasięg boczny zboczy erozyjnej doliny lub przełomu rzecznego. */
+	public static final int MAX_VALLEY_PAD = 56;
 
 	private RiverChannelNoise() {
 	}
@@ -50,6 +52,93 @@ public final class RiverChannelNoise {
 		float base = WorldgenMath.clamp(halfWidth * 1.15f, 4.0f, 8.5f);
 		float extra = overburden > 1 ? WorldgenMath.clamp((overburden - 1) * 0.75f, 0.0f, 7.5f) : 0.0f;
 		return Math.min((float) MAX_BANK_PAD, base + extra);
+	}
+
+	/**
+	 * Wylicza docelowe nachylenie stoku doliny erozyjnej (wzrost wysokości Y na blok odległości od brzegu koryta).
+	 */
+	public static float computeValleySlope(
+			boolean isBadlands,
+			boolean isDesert,
+			boolean isColdAlpine,
+			boolean isSwampOrJungle,
+			float innerSign,
+			boolean isOxbow,
+			int wx,
+			int wz
+	) {
+		float baseSlope;
+		if (isBadlands || isColdAlpine) {
+			baseSlope = 1.08f;
+		} else if (isDesert) {
+			baseSlope = 0.92f;
+		} else if (isSwampOrJungle) {
+			baseSlope = 0.42f;
+		} else {
+			baseSlope = 0.62f;
+		}
+		if (!isOxbow) {
+			if (innerSign < -0.15f) {
+				baseSlope *= 1.0f + Math.min(0.42f, -innerSign * 0.35f);
+			} else if (innerSign > 0.15f) {
+				baseSlope *= Math.max(0.68f, 1.0f - innerSign * 0.24f);
+			}
+		}
+		float wallVar = 0.88f + 0.24f * WorldgenMath.valueNoise2D(wx * 0.028, wz * 0.028, 0xD1B54A32D192ED03L);
+		return baseSlope * wallVar;
+	}
+
+	/**
+	 * Wyznacza erozyjną wysokość docelową stoku doliny w odległości {@code distFromEdge >= 0} od brzegu lustra wody.
+	 * Gwarantuje brak budowania terenu ({@code targetY <= groundY}) i bezszwowe wtopienie w pierwotny stok przed {@code valleyPad}.
+	 */
+	public static int computeErosiveValleyTargetY(
+			int wx,
+			int wz,
+			float distFromEdge,
+			float effHw,
+			float waterYFloat,
+			int waterY,
+			float smoothGroundY,
+			int groundY,
+			float valleyPad,
+			float maxIncision,
+			float innerSign,
+			boolean isOxbow,
+			boolean isBadlands,
+			boolean isDesert,
+			boolean isColdAlpine,
+			boolean isSwampOrJungle
+	) {
+		if (groundY <= waterY) {
+			return groundY;
+		}
+		float overburden = Math.max(0.0f, smoothGroundY - waterYFloat);
+		float floodplainW = isOxbow
+				? 0.4f
+				: WorldgenMath.clamp(effHw * 0.38f, 0.75f, 3.0f)
+						* (1.0f - WorldgenMath.smootherstep(6.0f, 16.0f, overburden) * 0.78f);
+		float slope = computeValleySlope(isBadlands, isDesert, isColdAlpine, isSwampOrJungle, innerSign, isOxbow, wx, wz);
+		float dSlope = Math.max(0.0f, distFromEdge - floodplainW);
+		float lip = floodplainW > 0.0f ? Math.min(1.0f, distFromEdge / floodplainW) * 0.72f : 0.0f;
+		float rawH = waterYFloat + 0.40f + lip + dSlope * slope;
+
+		if (groundY - waterYFloat >= 7.0f && dSlope > 1.2f) {
+			float strataPhase = rawH * 0.38f + (WorldgenMath.valueNoise2D(wx * 0.032, wz * 0.032, 0x6A09E667F3BCC909L) - 0.5f) * 2.2f;
+			float strataAmp = WorldgenMath.smootherstep(6.0f, 16.0f, (float) (groundY - waterYFloat)) * 0.72f;
+			rawH += (float) Math.sin(strataPhase) * strataAmp;
+		}
+
+		float edgeFade = WorldgenMath.smootherstep(valleyPad * 0.70f, valleyPad, distFromEdge);
+		float safeH = rawH + (groundY - rawH) * edgeFade;
+		if (overburden > maxIncision) {
+			float overFade = WorldgenMath.smootherstep(maxIncision, maxIncision + 10.0f, overburden);
+			safeH = safeH + (groundY - safeH) * overFade;
+		}
+
+		int minAllowedBankY = waterY + (distFromEdge > 1.5f ? 1 : 0);
+		int targetY = Math.max(minAllowedBankY, Math.round(safeH));
+		return Math.min(groundY, targetY);
 	}
 
 	public static float worldSpaceMeanderWave(double wx, double wz, float wavelength, long worldSeed) {
