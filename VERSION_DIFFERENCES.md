@@ -1,15 +1,23 @@
-# Różnice między wersjami Outflow 0.1.0
+# Różnice między wersjami Outflow (0.1.0 / 0.1.1)
 
-Zestawienie zmian technicznych i różnic API pomiędzy czterema lokalnymi branchami wydania `0.1.0` (`1.21.1`, `26.1`, `main` / `26.3`, `26.4`).
+Zestawienie zmian technicznych i różnic API pomiędzy branchami **Fabric** (`1.21.1`, `26.1`, `26.3`, `26.4`) oraz **NeoForge** (`1.21.1-neoforge`, `26.3-neoforge`, `26.4-neoforge`).
 
 ## 1. Zestawienie branchy i środowiska budowania
 
-| Branch | Wersja moda | Minecraft | Java | Fabric Loom / Mappingi | Fabric Loader | Fabric API | ModMenu | Commit kodu |
+### Branche Fabric
+| Branch | Wersja moda | Minecraft | Java | Fabric Loom / Mappingi | Fabric Loader | Fabric API | ModMenu | Commit bazowy |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `1.21.1` | `0.1.0+1.21.1` | `1.21.1` (`~1.21.1`) | 21 | `fabric-loom-remap` `1.14.10` (Mojmap) | `>=0.16.0` | `0.116.19+1.21.1` | `11.0.4` | `2b843d3` |
-| `26.1` | `0.1.0+26.1.2` | `26.1.2` (`~26.1`) | 25 | `fabric-loom` `1.19-SNAPSHOT` (unobfuscated) | `>=0.18.4` | `0.155.4+26.1.2` | `18.0.0` | `c76bdc6` |
-| `main` | `0.1.0+26.3` | `26.3` (`~26.3`) | 25 | `fabric-loom` `1.19-SNAPSHOT` (unobfuscated) | `>=0.20.1` | `0.166.2+26.3` | `21.0.2` | `934777b` |
-| `26.4` | `0.1.0+26.4-rc-1` | `26.4-rc-1` (`>=26.4-alpha.1 <26.5`) | 25 | `fabric-loom` `1.19-SNAPSHOT` (unobfuscated) | `>=0.20.1` | `0.169.1+26.4` | `22.0.0-beta.2` | `542a15d` |
+| `1.21.1` | `0.1.1+1.21.1` | `1.21.1` (`~1.21.1`) | 21 | `fabric-loom-remap` `1.14.10` (Mojmap) | `>=0.18.4` | `0.116.19+1.21.1` | `11.0.4` | `7b3506a` |
+| `26.1` | `0.1.0+26.1.2` | `26.1.2` (`~26.1`) | 25 | `fabric-loom` `1.19-SNAPSHOT` (unobfuscated) | `>=0.18.4` | `0.155.4+26.1.2` | `18.0.0` | `8ed9352` |
+| `26.3` (`main`) | `0.1.1+26.3` | `26.3` (`~26.3`) | 25 | `fabric-loom` `1.19-SNAPSHOT` (unobfuscated) | `>=0.20.1` | `0.166.2+26.3` | `21.0.2` | `b16013f` |
+| `26.4` | `0.1.1+26.4` | `26.4` (`~26.4`) | 25 | `fabric-loom` `1.19-SNAPSHOT` (unobfuscated) | `>=0.20.1` | `0.169.2+26.4` | `22.0.0-beta.2` | `08b3679` |
+
+### Branche NeoForge (ModDevGradle `2.0.150`)
+| Branch | Wersja moda | Minecraft | Java | NeoForge | Metadane / AT | Katalog `run` | Commit bazowy |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `1.21.1-neoforge` | `0.1.1+1.21.1` | `1.21.1` | 21 | `21.1.268` | `neoforge.mods.toml` (`modLoader="javafml"`, `loaderVersion="[1,)"`, `logoFile`) + `META-INF/accesstransformer.cfg` | `run/neoforge-1.21.1` | `c112768` |
+| `26.3-neoforge` | `0.1.1+26.3` | `26.3` | 25 | `26.3.0.119` | `neoforge.mods.toml` (`iconFile`, bez wymaganego AT) | `run/neoforge` | `494712b` |
+| `26.4-neoforge` | `0.1.1+26.4` | `26.4` | 25 | `26.4.0.25-beta` | `neoforge.mods.toml` (`iconFile`, bez wymaganego AT) | `run/neoforge-26.4` | `acf07b0` |
 
 > **Uwaga dot. zależności w `build.gradle`:** `1.21.1` wymaga pluginu `net.fabricmc.fabric-loom-remap`, jawnych `mappings loom.officialMojangMappings()` oraz konfiguracji `modImplementation` / `modCompileOnly`. Linie `26.x` używają `net.fabricmc.fabric-loom` bez remappingu (`implementation` / `clientCompileOnly`).
 
@@ -99,3 +107,16 @@ Zestawienie zmian technicznych i różnic API pomiędzy czterema lokalnymi branc
 | Tooltipy etykiet | `setTooltipForNextRenderPass(...)` | `extractor.setTooltipForNextFrame(...)` | `extractor.setTooltipForNextFrame(...)` | `extractor.setTooltipForNextFrame(...)` |
 | `CycleButton.builder` | `builder(fn).withValues(...).withInitialValue(...)` | `builder(fn, initialValue).withValues(...)` | `builder(fn, initialValue).withValues(...)` | `builder(fn, initialValue).withValues(...)` |
 | Zamykanie ekranu (`onClose`) | `this.minecraft.setScreen(this.parent)` | `this.minecraft.setScreen(this.parent)` | `this.minecraft.gui.setScreen(this.parent)` | `this.minecraft.gui.setScreen(this.parent)` |
+
+---
+
+## 8. Porty NeoForge (`1.21.1-neoforge`, `26.3-neoforge`, `26.4-neoforge`)
+
+| Obszar | `1.21.1-neoforge` | `26.3-neoforge` i `26.4-neoforge` |
+| :--- | :--- | :--- |
+| Punkt wejścia i rejestry (`Outflow`) | `@Mod(Outflow.MOD_ID)` + `DeferredRegister`: `BLOCKS`, `POI_TYPES`, `Registries.FEATURE` (`Feature<NoneFeatureConfiguration>`), `BIOME_MODIFIER_SERIALIZERS` | `@Mod(Outflow.MOD_ID)` + `DeferredRegister`: `BLOCKS`, `POI_TYPES`, `Registries.FEATURE_TYPE` (`MapCodec<? extends Feature>`), `BIOME_MODIFIER_SERIALIZERS` |
+| Modyfikator biomów (`OutflowBiomeModifier`) | `modify(Holder<Biome>, Phase, Builder)` z `ResourceLocation`; dodaje `alpine_tarn_lake`, `cliff_face`, `ice_floe` dla `#minecraft:is_overworld` / `#c:is_overworld` i usuwa `spring_water` z gór | `modify(RegistryAccess, Holder<Biome>, Phase, Builder)` z `Identifier`; identyczna logika na `Tags.Biomes` + `BiomeTags` |
+| Dane datapacka | `data/outflow/worldgen/configured_feature/*.json` + `data/outflow/neoforge/biome_modifier/outflow_worldgen.json` | `data/outflow/worldgen/feature/*.json` + `data/outflow/neoforge/biome_modifier/outflow_worldgen.json` |
+| Access Transformer | `src/main/resources/META-INF/accesstransformer.cfg` (otwiera `SurfaceRules$Context` i pola `blockX`/`blockZ`/`chunk`, `LazyCondition`/`LazyXZCondition`, `DensityFunctions$Marker` + konstruktor i `Marker$Type`) | Brak (niepotrzebny na `26.3` / `26.4`) |
+| Klient i konfiguracja | Scalony `src/main/java` z `@Mod(value = Outflow.MOD_ID, dist = Dist.CLIENT)` w `OutflowClient` (`IConfigScreenFactory`), `LevelLoadingScreenMixin` w `"client"` w `outflow.mixins.json`, `FMLPaths.CONFIGDIR`, `ModList.get()` | Jak w `1.21.1-neoforge` (`compatibilityLevel = JAVA_25` w `outflow.mixins.json`; komendy `26.4` używają `FloatArgument`) |
+| Zdarzenia serwera i komend | `NeoForge.EVENT_BUS`: `ServerStartingEvent`, `OnDatapackSyncEvent` (`getPlayer() == null`), `RegisterCommandsEvent` | Jak w `1.21.1-neoforge` |

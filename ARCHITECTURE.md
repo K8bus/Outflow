@@ -1,7 +1,7 @@
 # Outflow — Technical Architecture & Internals
 
-> **Mod Version:** `0.1.1+26.3` (`mod_id = outflow`)  
-> **Primary Target Platform (`main`):** Minecraft `26.3` · Fabric Loader `>=0.20.1` · Fabric API `0.166.2+26.3` · Java `25` *(see [VERSION_DIFFERENCES.md](VERSION_DIFFERENCES.md) for `26.1.2`, `1.21.1`, and `26.4-rc-1` ports)*  
+> **Mod Version:** `0.1.1+1.21.1` / `0.1.1+26.3` / `0.1.1+26.4` (`mod_id = outflow`)  
+> **Target Platform (NeoForge branches):** NeoForge (`1.21.1-neoforge` / `26.3-neoforge` / `26.4-neoforge`) · ModDevGradle `2.0.150` · Java `21` (`1.21.1`) / `25` (`26.3`–`26.4`) *(see [VERSION_DIFFERENCES.md](VERSION_DIFFERENCES.md) for all Fabric & NeoForge branch differences)*  
 > **Scaling & Concurrency:** Automatic **Vanilla** vs **Lithosphere** detection (`ScalePreset` / `MegaPresetDetector`) · Full **C2ME** parallel worldgen support (lock-free cross-region solving, single-flight `CompletableFuture` deduplication, shared tile caching)  
 > **Codebase Organization:** Modular Single-Responsibility architecture — `169` focused Java files (`40,912` lines, `~242` avg lines/file) across `config`, `mixin`, `client`, and `13` `worldgen.*` domain packages under `com.k8bus.outflow`
 
@@ -63,17 +63,17 @@ This architecture enables five core properties:
 
 ## 2. Mod Initialization & Chunk Generation Pipeline
 
-`Outflow.onInitialize()` registers:
-1. **Block `outflow:tarn_marker`** — a replaceable, non-colliding, non-occluding marker block (`replaceable().noCollision().noOcclusion()`) placed inside lake basins and bound to **POI `outflow:alpine_tarn`** (`maxTickets = 0`, `validRange = 1`), tagged under `#minecraft:islake`.
-2. **3 feature type codecs (`BuiltInRegistries.FEATURE_TYPE`)**:
-   - `outflow:alpine_tarn_lake` → `worldgen.lake.AlpineTarnFeature.CODEC`
-   - `outflow:cliff_face` → `worldgen.feature.CliffFaceFeature.CODEC`
-   - `outflow:ice_floe` → `worldgen.feature.IceFloeFeature.CODEC`
-3. **Overworld biome modifications (`Fabric BiomeModifications`)**:
-   - `GenerationStep.Decoration.LOCAL_MODIFICATIONS`: attaches `ALPINE_TARN_PLACED`, followed immediately by `CLIFF_FACE_PLACED` (`BiomeSelectors.foundInOverworld()`).
-   - `GenerationStep.Decoration.TOP_LAYER_MODIFICATION`: attaches `ICE_FLOE_PLACED` (executes **after** vanilla `freeze_top_layer`).
-   - `ModificationPhase.REPLACEMENTS`: removes vanilla `minecraft:spring_water` from `FLUID_SPRINGS` in `#minecraft:is_mountain` biomes so random wall springs do not disrupt alpine hydrology.
-4. **Command tree `/outflow`** via `OutflowRegionCommand.register()`.
+`Outflow` (`@Mod(Outflow.MOD_ID)`) loads `OutflowConfig` and registers via `DeferredRegister`:
+1. **Block `outflow:tarn_marker`** — a replaceable, non-colliding, non-occluding marker block (`BLOCKS.registerBlock(...)`) placed inside lake basins and bound to **POI `outflow:alpine_tarn`** (`POI_TYPES`, `maxTickets = 0`, `validRange = 1`), tagged under `#minecraft:islake`.
+2. **3 worldgen features / feature types**:
+   - `outflow:alpine_tarn_lake` → `worldgen.lake.AlpineTarnFeature`
+   - `outflow:cliff_face` → `worldgen.feature.CliffFaceFeature`
+   - `outflow:ice_floe` → `worldgen.feature.IceFloeFeature`
+   *(Registered to `Registries.FEATURE` on `1.21.1-neoforge`, or `Registries.FEATURE_TYPE` as `*.CODEC` on `26.3-neoforge`/`26.4-neoforge`.)*
+3. **Overworld biome modifications (`OutflowBiomeModifier` + `data/outflow/neoforge/biome_modifier/outflow_worldgen.json`)**:
+   - `Phase.ADD`: attaches `alpine_tarn_lake` followed immediately by `cliff_face` to `LOCAL_MODIFICATIONS`, and `ice_floe` to `TOP_LAYER_MODIFICATION` (executing **after** vanilla `freeze_top_layer`) for `#minecraft:is_overworld` and `#c:is_overworld` biomes.
+   - `Phase.REMOVE`: when `OutflowConfig.main().removeMountainWaterSprings` is enabled, removes vanilla `minecraft:spring_water` from `FLUID_SPRINGS` in `#minecraft:is_mountain` and `#c:is_mountain` biomes so random wall springs do not disrupt alpine hydrology.
+4. **Commands & datapack events (`NeoForge.EVENT_BUS`)**: `RegisterCommandsEvent` → `OutflowRegionCommand.register(dispatcher)`, plus `ServerStartingEvent` and `OnDatapackSyncEvent` updating `MegaPresetDetector` and clearing caches on reload.
 
 ### Chunk Generation Execution Order
 
@@ -513,7 +513,7 @@ Status messages update dynamically across stages (e.g., `"Routing continental ba
 
 ## 9. Diagnostic & Tuning Commands (`/outflow`)
 
-Registered in `OutflowRegionCommand` (Fabric Command API v2) and delegated to four dedicated handler classes (`RegionDiagnosticCommand`, `GlacierDiagnosticCommand`, `RiverDiagnosticCommand`, `ConfigDiagnosticCommand`):
+Registered in `OutflowRegionCommand` (via NeoForge `RegisterCommandsEvent`) and delegated to four dedicated handler classes (`RegionDiagnosticCommand`, `GlacierDiagnosticCommand`, `RiverDiagnosticCommand`, `ConfigDiagnosticCommand`):
 
 | Command | Handler Class | Arguments | Behavior |
 | --- | --- | --- | --- |
@@ -535,14 +535,14 @@ Registered in `OutflowRegionCommand` (Fabric Command API v2) and delegated to fo
 
 | Package | Files | Total Lines | Max Lines | Role |
 | --- | ---: | ---: | ---: | --- |
-| `com.k8bus.outflow` (root) | 1 | 142 | 142 | Mod entrypoint & Fabric registrations (`Outflow`) |
+| `com.k8bus.outflow` (root) | 1 | ~130 | ~130 | Mod entrypoint & NeoForge `DeferredRegister` / event registrations (`Outflow`) |
 | `com.k8bus.outflow.config` | 8 | 854 | 266 | JSON config files, validation & `AUTO`/`VANILLA`/`MEGA` preset auto-detection |
 | `com.k8bus.outflow.mixin` | 6 | 289 | 115 | Server/common Mixins (`SteepSlope`, `Structure`, `StructureCheck`, `JigsawPlacer`, accessors) |
 | `com.k8bus.outflow.worldgen.util` | 7 | 902 | 295 | Shared primitive heaps, hash map, math/hashes/fBm, fast chunk-column helpers, parallel row executor |
 | `com.k8bus.outflow.worldgen.region` | 24 | 4,758 | 445 | 4-tier region hierarchy (`Peta`/`Mega`/`Macro`/`Nano`), portals, solvers, rasterizer & `/outflow` commands |
 | `com.k8bus.outflow.worldgen.lake` | 18 | 4,263 | 561 | Priority-Flood lake discovery, cave sealing, height tile cache, archetypes, themes & `AlpineTarnFeature` |
 | `com.k8bus.outflow.worldgen.structure` | 5 | 1,161 | 328 | `LakeStructureGuard` flood/glacier checks & spiral relocation |
-| `com.k8bus.outflow.worldgen.feature` | 4 | 685 | 367 | `FastHeightSampler`, `CliffFaceFeature`/`CliffFacePhase`, `IceFloeFeature` |
+| `com.k8bus.outflow.worldgen.feature` | 5 | ~740 | 367 | `FastHeightSampler`, `CliffFaceFeature`/`CliffFacePhase`, `IceFloeFeature`, `OutflowBiomeModifier` |
 | `com.k8bus.outflow.worldgen.feature.icefloe` | 4 | 1,210 | 529 | Non-periodic multi-scale Voronoi ice floes (`FloePlateSample`, sampler, block placer, chunk phase) |
 | `com.k8bus.outflow.worldgen.river.geometry` | 8 | 1,290 | 367 | Polylines, splines, meanders, terrain fitting, profile recession, noise & bed palette |
 | `com.k8bus.outflow.worldgen.river.algebra` | 12 | 2,875 | 633 | Drainage network solver, FastScape, hydraulic geometry, 3D valley routing, meanders & lake spillover |
@@ -551,19 +551,18 @@ Registered in `OutflowRegionCommand` (Fabric Command API v2) and delegated to fo
 | `com.k8bus.outflow.worldgen.glacier.sia` | 27 | 10,301 | 1,058 | 2D SIA solver, cross-Macro stitcher, plateaus, 3D calving cliffs, crevasses/canyons, ice/snow smoothers |
 | `com.k8bus.outflow.worldgen.glacier.hydrology` | 12 | 2,997 | 537 | 3D glacial hydrology (Shreve potential, GlaDS subglacial iterator, 3D splines, conduit carver) |
 | `com.k8bus.outflow.worldgen.glacier.basin` | 14 | 4,393 | 604 | `CryoRegime`, basin glacier plans, shoreline ice-shoves, valley spines & standalone valley glaciers |
-| `src/client/java/...` | 6 | 1,014 | 873 | `OutflowClient`, `OutflowDataGenerator`, `OutflowConfigScreen`, Mod Menu integration, HUD loading overlay |
+| `com.k8bus.outflow.client` + `LevelLoadingScreenMixin` | 4 | ~1,280 | 892 | `OutflowClient` (`IConfigScreenFactory`), `OutflowConfigScreen`, `OutflowConfigWidgets`, HUD loading overlay |
 
 ---
 
 ### Detailed Class Inventory (`src/main/java/com/k8bus/outflow/`)
 
 #### Root, Config & Mixins
-- `Outflow.java` (`136`) — `ModInitializer`: loads `OutflowConfig`, registers `TARN_MARKER`, `alpine_tarn` POI, feature codecs, `BiomeModifications`, mountain `spring_water` removal, and `/outflow` commands.
-- `config/` (`8` files) — `OutflowConfig.java` (`266`), `MegaPresetDetector.java` (`241`), `MainConfig.java` (`145`), `GlacierConfig.java` (`58`), `RiverConfig.java` (`47`), `LakeConfig.java` (`36`), `FeatureConfig.java` (`31`), `ScalePreset.java` (`30`).
-- `mixin/SteepSlopeMixin.java` (`29`) & `mixin/LazyXZConditionAccessor.java` (`20`) — Gradient-based steep-slope condition (`>= 4`) during `SURFACE`.
-- `mixin/StructureMixin.java` (`115`), `mixin/StructureCheckMixin.java` (`48`), `mixin/JigsawPlacerMixin.java` (`55`) — Injection hooks into `Structure`, `StructureCheck`, and `JigsawPlacement$Placer` for `LakeStructureGuard`.
+- `Outflow.java` — `@Mod(Outflow.MOD_ID)`: loads `OutflowConfig`, registers `TARN_MARKER`, `alpine_tarn` POI, features/feature types, `OutflowBiomeModifier` serializer, datapack lifecycle listeners, and `/outflow` commands.
+- `config/` (`8` files) — `OutflowConfig.java` (`FMLPaths.CONFIGDIR`), `MegaPresetDetector.java` (`ModList.get()`), `MainConfig.java`, `GlacierConfig.java`, `RiverConfig.java`, `LakeConfig.java`, `FeatureConfig.java`, `ScalePreset.java`.
+- `mixin/SteepSlopeMixin.java` & `mixin/LazyXZConditionAccessor.java` — Gradient-based steep-slope condition during `SURFACE`.
+- `mixin/StructureMixin.java`, `mixin/StructureCheckMixin.java`, `mixin/JigsawPlacerMixin.java` — Injection hooks into `Structure`, `StructureCheck`, and `JigsawPlacement$Placer` for `LakeStructureGuard`.
 - `mixin/SnowAndFreezeFeatureMixin.java` — Guards vanilla `SnowAndFreezeFeature` (`Biome.shouldFreeze`) against cross-chunk Voronoi biome bleeding on proglacial/lake `COLD_OCEAN`/`OCEAN`/`LUKEWARM_OCEAN` water columns.
-- `mixin/ExampleMixin.java` (`22`) — Template Fabric mixin stub.
 
 #### `worldgen/util/` (`7` files)
 - `MinDoubleHeap.java` (`78`), `MinFloatHeap.java` (`74`), `MinLongHeap.java` (`65`) — Primitive zero-boxing binary min-heaps shared across Dijkstra, Priority-Flood, and glacial hydrology solvers.
@@ -632,16 +631,16 @@ Registered in `OutflowRegionCommand` (Fabric Command API v2) and delegated to fo
 #### `worldgen/glacier/basin/` (`14` files)
 - `BasinGlacierSystem.java` (`256`), `CryoRegime.java` (`112`), `CryoRegimeClassifier.java` (`191`), `BasinGlacierPlan.java` (`276`), `BasinGlacierColumnSample.java` (`77`), `ValleySpine.java` (`146`), `ValleySpineTracer.java` (`564`), `ValleyGlacierFieldBuilder.java` (`604`), `StandaloneGlacierDiscovery.java` (`366`), `BasinGlacierPlanBuilder.java` (`522`), `GlacialIcebergSampler.java` (`214`), `BasinGlacierColumnEvaluator.java` (`514`), `BasinGlacierBlockPalette.java` (`242`), `BasinGlacierPlacer.java` (`362`).
 
-### `src/client/` & Resources (`src/main/resources/`)
+### Client & Resources (`src/main/java/.../client/` & `src/main/resources/`)
 
 | Path | Role |
 | --- | --- |
-| `src/client/java/.../client/OutflowClient.java` (`15`) & `OutflowDataGenerator.java` (`19`) | Client initializer and Fabric datagen entrypoint. |
-| `src/client/java/.../client/gui/OutflowConfigScreen.java` (`873`) & `compat/OutflowModMenuIntegration.java` (`17`) | Optional Mod Menu tabbed configuration screen using vanilla widgets. |
-| `src/client/java/.../mixin/LevelLoadingScreenMixin.java` (`68`) | `Calculating waterworks` & icy-blue `Calculating GlacierWorks` progress overlay on `LevelLoadingScreen`. |
-| `src/client/java/.../client/mixin/ExampleClientMixin.java` (`22`) | Template client mixin stub (`outflow.client.mixins.json`). |
-| `data/outflow/worldgen/feature/{alpine_tarn_lake,cliff_face,ice_floe}.json` | Configured feature definitions. |
+| `src/main/java/.../client/OutflowClient.java` | `@Mod(value = Outflow.MOD_ID, dist = Dist.CLIENT)` registering `OutflowConfigScreen` via `IConfigScreenFactory`. |
+| `src/main/java/.../client/gui/OutflowConfigScreen.java` & `OutflowConfigWidgets.java` | Tabbed configuration screen accessible from NeoForge's Mods menu using vanilla widgets. |
+| `src/main/java/.../mixin/LevelLoadingScreenMixin.java` | Client mixin (`"client"` in `outflow.mixins.json`): `Calculating waterworks` & icy-blue `Calculating GlacierWorks` progress overlay on `LevelLoadingScreen`. |
+| `data/outflow/worldgen/{configured_feature,feature}/*.json` | Configured feature (`1.21.1`) or feature (`26.3`/`26.4`) definitions for `alpine_tarn_lake`, `cliff_face`, and `ice_floe`. |
 | `data/outflow/worldgen/placed_feature/{alpine_tarn_lake,cliff_face,ice_floe}.json` | Placed feature definitions. |
+| `data/outflow/neoforge/biome_modifier/outflow_worldgen.json` | NeoForge biome modifier entry invoking `OutflowBiomeModifier`. |
 | `data/outflow/worldgen/biome/alpine_tarn.json` | `outflow:alpine_tarn` biome definition. |
 | `data/outflow/point_of_interest_type/alpine_tarn.json` & `data/minecraft/tags/point_of_interest_type/islake.json` | `outflow:alpine_tarn` POI definition and `#minecraft:islake` tag binding. |
-| `fabric.mod.json`, `outflow.mixins.json`, `outflow.accesswidener` | Fabric mod metadata, mixin registry (Java 25), and access widener. |
+| `src/main/templates/META-INF/neoforge.mods.toml`, `outflow.mixins.json`, `META-INF/accesstransformer.cfg` (`1.21.1` only) | NeoForge mod metadata template, mixin registry, and Access Transformer (`1.21.1-neoforge`). |
