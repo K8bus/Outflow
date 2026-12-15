@@ -138,7 +138,7 @@ final class SiaSnowSurfaceGrid {
 				}
 				boolean topIsFluidOrAir = topState.isAir() || !topState.getFluidState().isEmpty();
 				boolean glacierBody = sample.hasIce && !sample.isIceberg && !sample.isGrowler && !sample.isSubmergedShelf
-						&& (!inCenter || surfY >= sample.iceBottomY - 4);
+						&& (!inCenter || surfY >= sample.iceBottomY - 4 || sample.isCrevasse);
 				if (topIsFluidOrAir && (inCenter || !glacierBody)) {
 					continue;
 				}

@@ -128,51 +128,33 @@ final class SiaBoundaryStitcher {
 				}
 				outSurfPad[surfRow + gx + 1] = stitchedSurf;
 
-				outCalving[idx] = clampByte(Math.round(stitchByte(
-						raw.calvingFactor, nX != null ? nX.calvingFactor : null,
+				outCalving[idx] = stitchClampedByte(raw.calvingFactor, nX != null ? nX.calvingFactor : null,
 						nZ != null ? nZ.calvingFactor : null, nD != null ? nD.calvingFactor : null,
-						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, false
-				)), 0, 100);
-				outCliffBack[idx] = clampByte(Math.round(stitchByte(
-						raw.cliffBackDist, nX != null ? nX.cliffBackDist : null,
+						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, 0, 100);
+				outCliffBack[idx] = stitchClampedByte(raw.cliffBackDist, nX != null ? nX.cliffBackDist : null,
 						nZ != null ? nZ.cliffBackDist : null, nD != null ? nD.cliffBackDist : null,
-						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, false
-				)), 0, 127);
-				outRockDist[idx] = clampByte(Math.round(stitchByte(
-						raw.rockDist, nX != null ? nX.rockDist : null,
+						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, 0, 127);
+				outRockDist[idx] = stitchClampedByte(raw.rockDist, nX != null ? nX.rockDist : null,
 						nZ != null ? nZ.rockDist : null, nD != null ? nD.rockDist : null,
-						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, false
-				)), 0, 127);
-				outZone[idx] = clampByte(Math.round(stitchByte(
-						raw.zoneIndex, nX != null ? nX.zoneIndex : null,
+						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, 0, 127);
+				outZone[idx] = stitchClampedByte(raw.zoneIndex, nX != null ? nX.zoneIndex : null,
 						nZ != null ? nZ.zoneIndex : null, nD != null ? nD.zoneIndex : null,
-						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, false
-				)), -100, 100);
-				outStrain[idx] = clampByte(Math.round(stitchByte(
-						raw.strainIndex, nX != null ? nX.strainIndex : null,
+						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, -100, 100);
+				outStrain[idx] = stitchClampedByte(raw.strainIndex, nX != null ? nX.strainIndex : null,
 						nZ != null ? nZ.strainIndex : null, nD != null ? nD.strainIndex : null,
-						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, false
-				)), 0, 100);
-				outMoraine[idx] = clampByte(Math.round(stitchByte(
-						raw.moraineLoad, nX != null ? nX.moraineLoad : null,
+						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, 0, 100);
+				outMoraine[idx] = stitchClampedByte(raw.moraineLoad, nX != null ? nX.moraineLoad : null,
 						nZ != null ? nZ.moraineLoad : null, nD != null ? nD.moraineLoad : null,
-						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, false
-				)), 0, 100);
-				outSnoutMoraine[idx] = clampByte(Math.round(stitchByte(
-						raw.snoutMoraine, nX != null ? nX.snoutMoraine : null,
+						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, 0, 100);
+				outSnoutMoraine[idx] = stitchClampedByte(raw.snoutMoraine, nX != null ? nX.snoutMoraine : null,
 						nZ != null ? nZ.snoutMoraine : null, nD != null ? nD.snoutMoraine : null,
-						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, false
-				)), 0, 100);
-				outCollInt[idx] = clampByte(Math.round(stitchByte(
-						raw.collisionIntensity, nX != null ? nX.collisionIntensity : null,
+						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, 0, 100);
+				outCollInt[idx] = stitchClampedByte(raw.collisionIntensity, nX != null ? nX.collisionIntensity : null,
 						nZ != null ? nZ.collisionIntensity : null, nD != null ? nD.collisionIntensity : null,
-						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, false
-				)), 0, 100);
-				outCollSide[idx] = clampByte(Math.round(stitchByte(
-						raw.collisionSide, nX != null ? nX.collisionSide : null,
+						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, 0, 100);
+				outCollSide[idx] = stitchClampedByte(raw.collisionSide, nX != null ? nX.collisionSide : null,
 						nZ != null ? nZ.collisionSide : null, nD != null ? nD.collisionSide : null,
-						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, false
-				)), -100, 100);
+						gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, -100, 100);
 
 				float fx = stitchByte(
 						raw.flowDirX, nX != null ? nX.flowDirX : null,
@@ -531,6 +513,18 @@ final class SiaBoundaryStitcher {
 		int ezNbZ = dirZ < 0 ? core : 0;
 		float fb = rawSurf(centerNb, gxInNb, gz, 0.0f);
 		return stitchSurfCore(gxInNb, gz, core, storeSide, centerNb, nX, nZ, nD, exSelfX, exNbX, ezSelfZ, ezNbZ, wXFixed, wZ, fb);
+	}
+
+	private static byte stitchClampedByte(
+			byte[] selfArr, byte[] xArr, byte[] zArr, byte[] dArr,
+			int gx, int gz,
+			int exSelfX, int exNbX, int ezSelfZ, int ezNbZ,
+			int storeSide, float wX, float wZ, int minVal, int maxVal
+	) {
+		return clampByte(Math.round(stitchByte(
+				selfArr, xArr, zArr, dArr,
+				gx, gz, exSelfX, exNbX, ezSelfZ, ezNbZ, storeSide, wX, wZ, false
+		)), minVal, maxVal);
 	}
 
 	private static float stitchByte(

@@ -8,7 +8,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
@@ -95,14 +94,17 @@ final class BasinGlacierPlacer {
 						continue;
 					}
 
-					// Na suchych zboczach kotwiczymy na groundY; nad niecką jeziora ciągniemy lód w głąb wody aż do dna!
+					// Na suchych zboczach kotwiczymy na litej skale lub żwirze poniżej wierzchniej ziemi/śniegu; nad niecką jeziora ciągniemy lód w głąb wody aż do dna!
 					boolean overWaterBasin = plan.lake != null && groundY < waterLevel;
+					int rockGroundY = overWaterBasin
+							? groundY
+							: ChunkColumnUtil.findSubGlacierRockTopY(sections, minSectionY, minY, lx, lz, groundY);
 					int bottomY;
 					if (overWaterBasin) {
 						bottomY = Math.max(minY + 3, Math.min(groundY + 1, Math.min(waterLevel - 2, sample.iceBottomY)));
 					} else {
-						// Wpuszczamy stopę klifu 1 blok w glebę na suchych bokach, żeby spod ściany nie wystawała trawa
-						bottomY = Math.max(minY + 3, sample.isSheerFace ? groundY : groundY + 1);
+						// Wpuszczamy stopę klifu 1 blok w glebę na suchych bokach i zastępujemy podlodowcowy dirt/śnieg lodem aż do skały
+						bottomY = Math.max(minY + 3, (sample.isSheerFace && rockGroundY == groundY) ? groundY : rockGroundY + 1);
 					}
 					if (topY < bottomY) {
 						continue;
@@ -114,7 +116,7 @@ final class BasinGlacierPlacer {
 					}
 
 					for (int y = bottomY; y <= topY; y++) {
-						if (y > waterLevel && y <= groundY && !(sample.isSheerFace && y == groundY)) {
+						if (y > waterLevel && y <= rockGroundY && !(sample.isSheerFace && y == groundY)) {
 							BlockState existing = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y, lz);
 							if (ChunkColumnUtil.isSolidGlacierSubstrate(existing)) {
 								continue;
@@ -149,7 +151,7 @@ final class BasinGlacierPlacer {
 						mutablePos.set(wx, topY, wz);
 						BlockState support = chunk.getBlockState(mutablePos);
 						if (support.is(Blocks.PACKED_ICE) || support.is(Blocks.ICE)
-								|| support.is(Blocks.POWDER_SNOW) || support.is(BlockTags.DIRT)) {
+								|| ChunkColumnUtil.isSubGlacierOverburden(support)) {
 							chunk.setBlockState(mutablePos, BasinGlacierBlockPalette.SNOW_BLOCK_STATE, 2);
 							support = BasinGlacierBlockPalette.SNOW_BLOCK_STATE;
 						}

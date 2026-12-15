@@ -591,6 +591,27 @@ public final class SiaGlacierField {
 		return false;
 	}
 
+	/** Szybki test O(1), czy w jakimkolwiek wierzchołku siatki 8×8 pokrywającym chunk {@code (chunkMinX, chunkMinZ)} leży lód. */
+	boolean hasGlacierIceInChunk(int chunkMinX, int chunkMinZ) {
+		if (empty || chunkMinX + 15 < minBlockX || chunkMinX > maxBlockX
+				|| chunkMinZ + 15 < minBlockZ || chunkMinZ > maxBlockZ) {
+			return false;
+		}
+		int gx0 = Math.max(0, (chunkMinX - minBlockX) >> CELL_SHIFT);
+		int gx1 = Math.min(storeSide - 1, ((chunkMinX + 15 - minBlockX) >> CELL_SHIFT) + 1);
+		int gz0 = Math.max(0, (chunkMinZ - minBlockZ) >> CELL_SHIFT);
+		int gz1 = Math.min(storeSide - 1, ((chunkMinZ + 15 - minBlockZ) >> CELL_SHIFT) + 1);
+		for (int sz = gz0; sz <= gz1; sz++) {
+			int row = sz * storeSide;
+			for (int sx = gx0; sx <= gx1; sx++) {
+				if (iceH[row + sx] > 0.0f) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	/** Ewaluuje pojedynczą kolumnę {@code (wx, wz)} w polu lodowcowym SIA. */
 	public void evaluateColumn(int wx, int wz, SiaColumnSample out) {
 		SiaColumnEvaluator.evaluateColumn(this, wx, wz, out);

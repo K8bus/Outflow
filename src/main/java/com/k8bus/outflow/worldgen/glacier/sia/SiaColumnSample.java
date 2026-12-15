@@ -119,6 +119,22 @@ public final class SiaColumnSample {
 	float crevasseLipFadeScratch;
 	boolean crevasseHitWallScratch;
 	int crevasseWallBaseYScratch;
+	/** Bufory robocze cech kolizyjnych i ostańców z {@link SiaColumnSurfaceFeatures} bez alokacji. */
+	float collTopYFloat;
+	boolean collThrustCliff;
+	boolean collThrustPrecipice;
+	boolean collThrustFlute;
+	boolean collThrustCrack;
+	boolean collThrustOverhang;
+	int collThrustOverhangBotY;
+	int collThrustRefBaseY;
+	float collThrustShoulderSnowFade;
+	float collOstaniecSnowFactor;
+	float collPlateauTopMask;
+	int collPillarWallIntensity;
+	/** Wysokość Y powierzchni przed wycięciem szczeliny oraz znormalizowany ułamek głębokości wcięcia [0..1]. */
+	public float crevassePreTopYFloat;
+	public float crevasseCutRatio;
 
 	/** Zeruje wszystkie pola przed ponowną ewaluacją kolejnej kolumny. */
 	public void reset() {
@@ -166,6 +182,8 @@ public final class SiaColumnSample {
 		snowCapLayers = 0;
 		snowCover = 0.0f;
 		proglacialDist = SiaGlacierConfig.UNSET_PROGLACIAL;
+		crevassePreTopYFloat = 0.0f;
+		crevasseCutRatio = 0.0f;
 		flowPhase = 0.0f;
 		cliffFrontSigned = 0.0f;
 		cliffUndercutDepth = 0.0f;

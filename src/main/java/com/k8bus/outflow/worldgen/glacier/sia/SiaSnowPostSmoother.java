@@ -76,10 +76,10 @@ final class SiaSnowPostSmoother {
 		int minY = centerChunk.getMinY();
 		int maxY = centerChunk.getMaxY();
 
-		// Szybki pre-scan: pomiń chunki, w których nie ma lodu trzonu lodowca
+		// Szybki pre-scan: najpierw siatka 8×8 pola SIA, potem kolumny tylko jeśli w chunku występuje lód
 		SiaColumnSample sample = new SiaColumnSample();
 		boolean anyGlacier = false;
-		if (hasSia) {
+		if (hasSia && sia.hasGlacierIceInChunk(chunkMinX, chunkMinZ)) {
 			for (int lx = 0; lx < 16 && !anyGlacier; lx++) {
 				for (int lz = 0; lz < 16; lz++) {
 					sia.evaluateColumn(chunkMinX + lx, chunkMinZ + lz, sample);

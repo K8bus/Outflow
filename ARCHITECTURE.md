@@ -1,6 +1,6 @@
 # Outflow — Technical Architecture & Internals
 
-> **Mod Version:** `0.1.1-beta+26.3` (`mod_id = outflow`)  
+> **Mod Version:** `0.1.1-beta.3+26.3` (`mod_id = outflow`)  
 > **Primary Target Platform (`main`):** Minecraft `26.3` · Fabric Loader `>=0.20.1` · Fabric API `0.166.2+26.3` · Java `25` *(see [VERSION_DIFFERENCES.md](VERSION_DIFFERENCES.md) for `26.1.2`, `1.21.1`, and `26.4-rc-1` ports)*  
 > **Scaling & Concurrency:** Automatic **Vanilla** vs **Lithosphere** detection (`ScalePreset` / `MegaPresetDetector`) · Full **C2ME** parallel worldgen support (lock-free cross-region solving, single-flight `CompletableFuture` deduplication, shared tile caching)  
 > **Codebase Organization:** Modular Single-Responsibility architecture — `169` focused Java files (`40,912` lines, `~242` avg lines/file) across `config`, `mixin`, `client`, and `13` `worldgen.*` domain packages under `com.k8bus.outflow`

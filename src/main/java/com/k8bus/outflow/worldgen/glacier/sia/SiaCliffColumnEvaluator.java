@@ -289,11 +289,11 @@ final class SiaCliffColumnEvaluator {
 					* (1.0f - (float) WorldgenMath.smootherstep(0.35, 0.70, calvingBlend))
 					* (1.0f - borderFade);
 			if (swellMask > 0.01f) {
-				float reliefOut = SiaColumnEvaluator.computeGlacialRelief(wx, wz, worldSeed, cliffOgiveWave, strainVal, swellMask);
+				float reliefOut = SiaColumnSurfaceFeatures.computeGlacialRelief(wx, wz, worldSeed, cliffOgiveWave, strainVal, swellMask);
 				float minSafeReliefY = Math.max(bedInterp + 1.25f,
 						bestLakeW + (anyImpounded ? SiaGlacierConfig.GLACIER_IMPOUND_EDGE_CLEARANCE : 2.0f));
 				topYFloat = Math.max(minSafeReliefY, topYFloat + reliefOut);
-				swellCrestSignal = SiaColumnEvaluator.computeSwellCrestSignal(wx, wz, worldSeed);
+				swellCrestSignal = SiaColumnSurfaceFeatures.computeSwellCrestSignal(wx, wz, worldSeed);
 			}
 		}
 
@@ -372,11 +372,11 @@ final class SiaCliffColumnEvaluator {
 				+ cliffOgiveWave * 0.10f
 				- swellCrestSignal * 0.14f
 				- strainVal * 0.14f
-				+ SiaColumnEvaluator.computeSnowPatch(wx, wz, worldSeed);
+				+ SiaColumnSurfaceFeatures.computeSnowPatch(wx, wz, worldSeed);
 		if (seracLiftSignal > 0.65f) {
 			cliffSnowSignal -= (seracLiftSignal - 0.65f) * 0.42f;
 		}
-		float snoutSnowFade = SiaColumnEvaluator.computeSnoutSnowFade(isOverLake, calvingBlend, hGrounded, zoneVal);
+		float snoutSnowFade = SiaColumnSurfaceFeatures.computeSnoutSnowFade(isOverLake, calvingBlend, hGrounded, zoneVal);
 		float cliffSnowCover = isCliffBench ? 0.0f
 				: (float) WorldgenMath.smoothstep(-0.22, 0.16, cliffSnowSignal) * snoutSnowFade;
 
@@ -384,7 +384,7 @@ final class SiaCliffColumnEvaluator {
 		float cliffBareWeight = 1.0f - (float) WorldgenMath.smootherstep(0.05, 0.45, cliffSnowCover);
 		float cliffReliefRamp = (float) WorldgenMath.smoothstep(0.12, 0.32, distIntoCliff);
 		if (cliffBareWeight > 0.01f && !isCliffBench && cliffReliefRamp > 0.01f && hGrounded >= 2.5f) {
-			float hummock = SiaColumnEvaluator.computeBareIceHummock(wx, wz, worldSeed);
+			float hummock = SiaColumnSurfaceFeatures.computeBareIceHummock(wx, wz, worldSeed);
 			float reliefAmp = cliffBareWeight * cliffReliefRamp * (float) WorldgenMath.smootherstep(2.5, 6.5, hGrounded);
 			float candidateTop = topYFloat + hummock * reliefAmp;
 			if (candidateTop > bestLakeW + safeFloorFreeboard) {
