@@ -171,6 +171,14 @@ public final class MacroRegion {
 		return prev != null ? prev : computed;
 	}
 
+	/**
+	 * Zwraca {@link MacroRegion} wyłącznie wtedy, gdy znajduje się już w pamięci podręcznej (bez wywoływania obliczeń).
+	 */
+	public static MacroRegion getIfCached(RegionPos.RegionContext ctx, int macroX, int macroZ) {
+		MacroCacheKey key = new MacroCacheKey(ctx.worldSeed(), macroX, macroZ, ctx.profile());
+		return CACHE.getIfPresent(key);
+	}
+
 	/** Czyści pamięć podręczną wszystkich regionów Macro. */
 	public static void clearCache() {
 		CACHE.invalidateAll();
