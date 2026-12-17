@@ -9,7 +9,8 @@
 		"StructureMixin",
 		"StructureCheckMixin",
 		"JigsawPlacerMixin",
-		"SnowAndFreezeFeatureMixin"
+		"SnowAndFreezeFeatureMixin",
+		"RandomStateMixin"
 	],
 	"client": [
 		"LevelLoadingScreenMixin"

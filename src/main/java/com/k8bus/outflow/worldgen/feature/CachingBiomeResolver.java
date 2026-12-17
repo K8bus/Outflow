@@ -31,7 +31,7 @@ public final class CachingBiomeResolver {
 	 * Tworzy nowy buforujący próbnik biomów powiązany z podanym {@link BiomeSource} oraz {@link RandomState}.
 	 */
 	public static CachingBiomeResolver create(BiomeSource biomeSource, RandomState randomState) {
-		return new CachingBiomeResolver(biomeSource, randomState.sampler());
+		return new CachingBiomeResolver(biomeSource, FastHeightSampler.threadLocalBiomeSampler(randomState));
 	}
 
 	/**

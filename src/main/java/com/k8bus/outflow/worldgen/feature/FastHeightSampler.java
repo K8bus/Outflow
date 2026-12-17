@@ -1,9 +1,13 @@
 package com.k8bus.outflow.worldgen.feature;
 
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import net.minecraft.util.KeyDispatchDataCodec;
 import net.minecraft.world.level.LevelHeightAccessor;
+import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.DensityFunctions;
@@ -34,8 +38,11 @@ public final class FastHeightSampler {
 	private static final int DEFAULT_CELL_WIDTH = 4;
 	/** Domyślna wysokość komórki siatki szumu w pionie (w blokach). */
 	private static final int DEFAULT_CELL_HEIGHT = 8;
-	/** Pamięć podręczna próbnika przypisana do bieżącego wątku. */
-	private static final ThreadLocal<CachedSampler> THREAD_CACHE = new ThreadLocal<>();
+	/** Pamięć podręczna stanu szumu (próbnik wysokości + próbnik klimatu) przypisana do bieżącego wątku. */
+	private static final ThreadLocal<ThreadNoiseState> THREAD_STATE = new ThreadLocal<>();
+	/** Jednorazowo wyszukana metoda C2ME 0.4.0 {@code NoiseRouterExtension#c2me$getOriginalNoiseRouter}. */
+	private static volatile boolean c2meOriginalRouterLookedUp;
+	private static volatile Method c2meOriginalRouterMethod;
 	/** Rozmiar bezblokadowej pamięci podręcznej 3D (potęga dwójki, 16384 wpisy ≈ 160 KB na wątek roboczy). */
 	private static final int HEIGHT_CACHE_SIZE = 1 << 14;
 	private static final int HEIGHT_CACHE_MASK = HEIGHT_CACHE_SIZE - 1;
@@ -147,9 +154,9 @@ public final class FastHeightSampler {
 		int prelimStep = Math.max(1, noiseSettings.getCellHeight());
 
 		// Ponowne użycie próbnika z pamięci podręcznej wątku, jeśli odpowiada bieżącemu RandomState i parametrom
-		CachedSampler cached = THREAD_CACHE.get();
+		ThreadNoiseState state = getOrCreateThreadState(randomState);
+		CachedSampler cached = state.cachedSampler;
 		if (cached != null
-				&& cached.randomStateRef.get() == randomState
 				&& cached.minY == minY
 				&& cached.maxY == maxY
 				&& cached.seaLevel == seaLevel
@@ -159,10 +166,11 @@ public final class FastHeightSampler {
 			return cached.sampler;
 		}
 
-		// Odczyt initialDensityWithoutJaggedness oraz końcowej gęstości ze związanego NoiseRoutera w RandomState
-		NoiseRouter router = randomState.router();
-		DensityFunction initialDensity = wrapColumnCaches(router.initialDensityWithoutJaggedness());
-		DensityFunction finalDensity = wrapColumnCaches(router.finalDensity());
+		// Odczyt nieskompilowanego initialDensityWithoutJaggedness oraz finalDensity (z obsługą C2ME 0.4.0 DFC)
+		DensityFunction rawInitial = resolveInitialDensity(randomState);
+		DensityFunction rawFinal = resolveFinalDensity(randomState);
+		DensityFunction initialDensity = wrapColumnCaches(rawInitial, state.cacheDedup);
+		DensityFunction finalDensity = wrapColumnCaches(rawFinal, state.cacheDedup);
 
 		// Nie przetrzymuj silnych referencji do ChunkGenerator/LevelHeightAccessor/RandomState w ThreadLocal
 		FastHeightSampler sampler = new FastHeightSampler(
@@ -179,8 +187,136 @@ public final class FastHeightSampler {
 				cellHeight,
 				prelimStep
 		);
-		THREAD_CACHE.set(new CachedSampler(new WeakReference<>(randomState), minY, maxY, seaLevel, cellWidth, cellHeight, prelimStep, sampler));
+		state.cachedSampler = new CachedSampler(minY, maxY, seaLevel, cellWidth, cellHeight, prelimStep, sampler);
 		return sampler;
+	}
+
+	/**
+	 * Zwraca buforowany na bieżącym wątku {@link Climate.Sampler} z nieskompilowanymi funkcjami gęstości
+	 * owiniętymi we współdzielone z {@link FastHeightSampler} bufory {@link ColumnCache2D}/{@link PointCache3D}.
+	 */
+	static Climate.Sampler threadLocalBiomeSampler(RandomState randomState) {
+		if (randomState == null) {
+			return null;
+		}
+		ThreadNoiseState state = getOrCreateThreadState(randomState);
+		if (state.cachedBiomeSampler != null) {
+			return state.cachedBiomeSampler;
+		}
+		Climate.Sampler base = resolveUncompiledBiomeSampler(randomState);
+		if (base == null) {
+			return randomState.sampler();
+		}
+		Climate.Sampler wrapped = new Climate.Sampler(
+				wrapColumnCaches(base.temperature(), state.cacheDedup),
+				wrapColumnCaches(base.humidity(), state.cacheDedup),
+				wrapColumnCaches(base.continentalness(), state.cacheDedup),
+				wrapColumnCaches(base.erosion(), state.cacheDedup),
+				wrapColumnCaches(base.depth(), state.cacheDedup),
+				wrapColumnCaches(base.weirdness(), state.cacheDedup),
+				base.spawnTarget()
+		);
+		state.cachedBiomeSampler = wrapped;
+		return wrapped;
+	}
+
+	/** Zwraca {@code true}, jeśli funkcja gęstości jest skompilowaną klasą C2ME DFC. */
+	public static boolean isCompiledDensityFunction(DensityFunction fn) {
+		return fn != null && fn.getClass().getName().startsWith("com.ishland.c2me.");
+	}
+
+	/**
+	 * Próbuje odzyskać oryginalny, nieskompilowany {@link NoiseRouter} zapisany przez C2ME 0.4.0
+	 * ({@code NoiseRouterExtension#c2me$getOriginalNoiseRouter}) bez zależności kompilacyjnej od C2ME.
+	 */
+	public static NoiseRouter tryExtractOriginalRouter(NoiseRouter router) {
+		if (router == null) {
+			return null;
+		}
+		if (!c2meOriginalRouterLookedUp) {
+			Method found = null;
+			try {
+				found = router.getClass().getMethod("c2me$getOriginalNoiseRouter");
+			} catch (Throwable ignored) {
+			}
+			c2meOriginalRouterMethod = found;
+			c2meOriginalRouterLookedUp = true;
+		}
+		Method m = c2meOriginalRouterMethod;
+		if (m == null) {
+			return null;
+		}
+		try {
+			Object orig = m.invoke(router);
+			if (orig instanceof NoiseRouter origRouter && origRouter != router
+					&& !isCompiledDensityFunction(origRouter.finalDensity())) {
+				return origRouter;
+			}
+		} catch (Throwable ignored) {
+		}
+		return null;
+	}
+
+	private static ThreadNoiseState getOrCreateThreadState(RandomState randomState) {
+		ThreadNoiseState state = THREAD_STATE.get();
+		if (state != null && state.randomStateRef.get() == randomState) {
+			return state;
+		}
+		ThreadNoiseState created = new ThreadNoiseState(new WeakReference<>(randomState));
+		THREAD_STATE.set(created);
+		return created;
+	}
+
+	private static DensityFunction resolveInitialDensity(RandomState randomState) {
+		if ((Object) randomState instanceof OutflowRandomStateAccess access) {
+			DensityFunction captured = access.outflow$getUncompiledInitialDensity();
+			if (captured != null && !isCompiledDensityFunction(captured)) {
+				return captured;
+			}
+		}
+		NoiseRouter orig = tryExtractOriginalRouter(randomState.router());
+		if (orig != null) {
+			return orig.initialDensityWithoutJaggedness();
+		}
+		return randomState.router().initialDensityWithoutJaggedness();
+	}
+
+	private static DensityFunction resolveFinalDensity(RandomState randomState) {
+		if ((Object) randomState instanceof OutflowRandomStateAccess access) {
+			DensityFunction captured = access.outflow$getUncompiledFinalDensity();
+			if (captured != null && !isCompiledDensityFunction(captured)) {
+				return captured;
+			}
+		}
+		NoiseRouter orig = tryExtractOriginalRouter(randomState.router());
+		if (orig != null) {
+			return orig.finalDensity();
+		}
+		return randomState.router().finalDensity();
+	}
+
+	private static Climate.Sampler resolveUncompiledBiomeSampler(RandomState randomState) {
+		Climate.Sampler raw = randomState.sampler();
+		if ((Object) randomState instanceof OutflowRandomStateAccess access) {
+			Climate.Sampler captured = access.outflow$getUncompiledSampler();
+			if (captured != null && !isCompiledDensityFunction(captured.depth())
+					&& !isCompiledDensityFunction(captured.temperature())) {
+				return captured;
+			}
+		}
+		NoiseRouter orig = tryExtractOriginalRouter(randomState.router());
+		if (orig != null) {
+			return new Climate.Sampler(
+					orig.temperature(),
+					orig.vegetation(),
+					orig.continents(),
+					orig.erosion(),
+					orig.depth(),
+					orig.ridges(),
+					raw.spawnTarget()
+			);
+		}
+		return raw;
 	}
 
 	/**
@@ -417,10 +553,11 @@ public final class FastHeightSampler {
 
 	/**
 	 * Zastępuje węzły {@code Cache2D}, {@code FlatCache} i {@code CacheOnce} lekkimi buforami
-	 * w obrębie wątku (poza {@code NoiseChunk} waniliowe markery nie wykonują żadnego cache'owania).
+	 * w obrębie wątku (poza {@code NoiseChunk} waniliowe markery oraz skompilowane węzły C2ME DFC 0.4.0
+	 * nie wykonują buforowania kolumnowego), współdzieląc instancje buforów pomiędzy wspólnymi poddrzewami.
 	 */
-	private static DensityFunction wrapColumnCaches(DensityFunction fn) {
-		if (fn == null || !fn.getClass().getName().startsWith("net.minecraft.")) {
+	private static DensityFunction wrapColumnCaches(DensityFunction fn, Map<DensityFunction, DensityFunction> dedup) {
+		if (fn == null || isCompiledDensityFunction(fn)) {
 			return fn;
 		}
 		try {
@@ -428,11 +565,25 @@ public final class FastHeightSampler {
 				if (node instanceof DensityFunctions.MarkerOrMarked marker) {
 					DensityFunctions.Marker.Type type = marker.type();
 					if (type == DensityFunctions.Marker.Type.Cache2D
-							|| type == DensityFunctions.Marker.Type.FlatCache) {
-						return new ColumnCache2D(marker.wrapped());
-					}
-					if (type == DensityFunctions.Marker.Type.CacheOnce) {
-						return new PointCache3D(marker.wrapped());
+							|| type == DensityFunctions.Marker.Type.FlatCache
+							|| type == DensityFunctions.Marker.Type.CacheOnce) {
+						try {
+							DensityFunction existing = dedup.get(node);
+							if (existing != null) {
+								return existing;
+							}
+						} catch (Throwable ignored) {
+						}
+						DensityFunction cached = type == DensityFunctions.Marker.Type.CacheOnce
+								? new PointCache3D(marker.wrapped())
+								: new ColumnCache2D(marker.wrapped());
+						if (dedup.size() < 512) {
+							try {
+								dedup.put(node, cached);
+							} catch (Throwable ignored) {
+							}
+						}
+						return cached;
 					}
 				}
 				return node;
@@ -578,20 +729,9 @@ public final class FastHeightSampler {
 	}
 
 	/**
-	 * Wpis pamięci podręcznej wątku przechowujący próbnik wraz ze słabą referencją do {@link RandomState}
-	 * i parametrami przestrzeni wysokości służącymi do weryfikacji zgodności.
-	 *
-	 * @param randomStateRef słaba referencja do stanu losowego zapobiegająca wyciekom pamięci po zmianie świata
-	 * @param minY           minimalna wysokość {@code Y}, dla której utworzono próbnik
-	 * @param maxY           maksymalna wysokość {@code Y}, dla której utworzono próbnik
-	 * @param seaLevel       poziom morza, dla której utworzono próbnik
-	 * @param cellWidth      poziomy rozmiar komórki szumu
-	 * @param cellHeight     pionowy rozmiar komórki szumu
-	 * @param prelimStep     pionowy krok sondowania wstępnej powierzchni terenu
-	 * @param sampler        zbuforowana instancja próbnika wysokości
+	 * Wpis pamięci podręcznej wątku przechowujący próbnik wysokości oraz parametry przestrzeni wysokości.
 	 */
 	private record CachedSampler(
-			WeakReference<RandomState> randomStateRef,
 			int minY,
 			int maxY,
 			int seaLevel,
@@ -600,5 +740,20 @@ public final class FastHeightSampler {
 			int prelimStep,
 			FastHeightSampler sampler
 	) {
+	}
+
+	/**
+	 * Stan wątku powiązany słabą referencją z {@link RandomState}, współdzielący deduplikowane bufory
+	 * {@link ColumnCache2D}/{@link PointCache3D} między {@link FastHeightSampler} i {@link CachingBiomeResolver}.
+	 */
+	private static final class ThreadNoiseState {
+		final WeakReference<RandomState> randomStateRef;
+		final Map<DensityFunction, DensityFunction> cacheDedup = new HashMap<>();
+		Climate.Sampler cachedBiomeSampler;
+		CachedSampler cachedSampler;
+
+		ThreadNoiseState(WeakReference<RandomState> randomStateRef) {
+			this.randomStateRef = randomStateRef;
+		}
 	}
 }
