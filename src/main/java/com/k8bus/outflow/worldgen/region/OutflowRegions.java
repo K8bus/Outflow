@@ -61,6 +61,11 @@ public final class OutflowRegions {
 		return MacroRegion.getOrCompute(ctx, p.blockToMacro(blockX), p.blockToMacro(blockZ), blockX >> 4, blockZ >> 4);
 	}
 
+	public static MacroRegion getMacroIfCachedAtBlock(RegionPos.RegionContext ctx, int blockX, int blockZ) {
+		RegionProfile p = ctx.profile();
+		return MacroRegion.getIfCached(ctx, p.blockToMacro(blockX), p.blockToMacro(blockZ));
+	}
+
 	/** Pobiera z pamięci podręcznej lub oblicza {@link NanoRegion} o zadanych współrzędnych Nano. */
 	public static NanoRegion getNano(RegionPos.RegionContext ctx, int nanoX, int nanoZ) {
 		return NanoRegion.getOrCompute(ctx, nanoX, nanoZ);

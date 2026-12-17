@@ -16,6 +16,17 @@ repositories {
 		name = "Terraformers"
 		url = "https://maven.terraformersmc.com/"
 	}
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = "Modrinth"
+				url = "https://api.modrinth.com/maven"
+			}
+		}
+		filter {
+			includeGroup "maven.modrinth"
+		}
+	}
 }
 
 loom {
@@ -23,10 +34,10 @@ loom {
 
 	runs {
 		client {
-			vmArgs "-Xmx16G", "-Xms2G"
+			vmArgs "-Xmx16G", "-Xms2G", "-XX:+UseZGC"
 		}
 		server {
-			vmArgs "-Xmx16G", "-Xms2G"
+			vmArgs "-Xmx16G", "-Xms2G", "-XX:+UseZGC"
 		}
 	}
 
@@ -55,6 +66,9 @@ dependencies {
 
 	// Optional Mod Menu integration (compile-only so Outflow never requires Mod Menu at runtime).
 	clientCompileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
+
+	// Optional Distant Horizons integration (compile-only so Outflow never requires Distant Horizons at runtime).
+	compileOnly "maven.modrinth:distanthorizons:${project.distant_horizons_version}"
 }
 
 processResources {

@@ -1,5 +1,6 @@
 package com.k8bus.outflow;
 
+import com.k8bus.outflow.compat.OutflowOverworldTracker;
 import com.k8bus.outflow.config.MegaPresetDetector;
 import com.k8bus.outflow.config.OutflowConfig;
 import com.k8bus.outflow.worldgen.feature.CliffFaceFeature;
@@ -123,6 +124,9 @@ public class Outflow implements ModInitializer {
 				OutflowRegions.clearAllCaches();
 			}
 		});
+
+		// Rejestracja śledzenia aktywnego Overworldu na potrzeby opcjonalnych mostków LOD
+		OutflowOverworldTracker.register();
 
 		// Rejestracja komendy do obsługi i podglądu regionów oraz konfiguracji Outflow
 		OutflowRegionCommand.register();
