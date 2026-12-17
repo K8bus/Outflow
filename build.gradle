@@ -12,6 +12,25 @@ base {
 	archivesName = project.mod_id
 }
 
+repositories {
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = "Modrinth"
+				url = "https://api.modrinth.com/maven"
+			}
+		}
+		filter {
+			includeGroup "maven.modrinth"
+		}
+	}
+}
+
+dependencies {
+	// Optional Distant Horizons integration (compile-only so Outflow never requires Distant Horizons at runtime).
+	compileOnly "maven.modrinth:distanthorizons:${project.distant_horizons_version}"
+}
+
 java {
 	withSourcesJar()
 	toolchain {

@@ -1,5 +1,6 @@
 package com.k8bus.outflow;
 
+import com.k8bus.outflow.compat.OutflowOverworldTracker;
 import com.k8bus.outflow.config.MegaPresetDetector;
 import com.k8bus.outflow.config.OutflowConfig;
 import com.k8bus.outflow.worldgen.feature.CliffFaceFeature;
@@ -122,6 +123,7 @@ public class Outflow {
 		NeoForge.EVENT_BUS.addListener(this::onServerStarting);
 		NeoForge.EVENT_BUS.addListener(this::onDatapackSync);
 		NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
+		OutflowOverworldTracker.register();
 
 		LOGGER.info("[Outflow] Registered Zenith features.");
 	}
