@@ -2,6 +2,7 @@
 	"required": true,
 	"package": "com.k8bus.outflow.mixin",
 	"compatibilityLevel": "JAVA_21",
+	"plugin": "com.k8bus.outflow.mixin.OutflowMixinPlugin",
 	"mixins": [
 		"ExampleMixin",
 		"SteepSlopeMixin",
@@ -10,7 +11,12 @@
 		"StructureCheckMixin",
 		"JigsawPlacerMixin",
 		"SnowAndFreezeFeatureMixin",
-		"RandomStateMixin"
+		"RandomStateMixin",
+		"compat.dh.DhChunkGeneratorMixin",
+		"compat.dh.DhRoughSurfaceGeneratorMixin",
+		"compat.dh.WorldGenerationQueueMixin",
+		"compat.dh.AbstractFullDataNetworkRequestQueueAccessor",
+		"compat.dh.RemoteWorldRetrievalQueueMixin"
 	],
 	"client": [
 		"LevelLoadingScreenMixin"
