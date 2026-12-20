@@ -1,5 +1,6 @@
 package com.k8bus.outflow.worldgen.glacier.basin;
 
+import com.k8bus.outflow.config.OutflowConfig;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.biome.Biome;
@@ -75,6 +76,16 @@ public enum CryoRegime {
 		// Biomy oceaniczne oraz obniżenia poniżej poziomu morza stanowią ujście (OCEAN_SINK)
 		if (biome.is(BiomeTags.IS_OCEAN) || biome.is(BiomeTags.IS_DEEP_OCEAN) || surfaceY <= seaLevel - 2) {
 			return OCEAN_SINK;
+		}
+
+		if (OutflowConfig.glaciers().glacierWorldEnabled) {
+			if ((surfaceY >= seaLevel + 28 || localRelief >= 14) && surfaceY >= seaLevel + 16) {
+				return GLACIAL_WALL;
+			}
+			if (localRelief < 22 && surfaceY < seaLevel + 48) {
+				return ICE_SHOVE_PLAINS;
+			}
+			return ALPINE_MIXED;
 		}
 
 		float temp = biome.value().getBaseTemperature();

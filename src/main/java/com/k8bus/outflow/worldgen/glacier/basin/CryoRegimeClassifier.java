@@ -1,5 +1,6 @@
 package com.k8bus.outflow.worldgen.glacier.basin;
 
+import com.k8bus.outflow.config.OutflowConfig;
 import com.k8bus.outflow.worldgen.lake.LakeBasinData;
 import com.k8bus.outflow.worldgen.feature.FastHeightSampler;
 import com.k8bus.outflow.worldgen.region.MegaRegion;
@@ -63,14 +64,15 @@ public final class CryoRegimeClassifier {
 		if (lake.basinCellCount < minValleyCells || lake.waterLevel < seaLevel + 16) {
 			return base;
 		}
+		boolean glacierWorld = OutflowConfig.glaciers().glacierWorldEnabled;
 		// Nigdy nie awansuj płaskich jezior polarnych równin (snowy_plains i ice_spikes należą do ICE_SHOVE_PLAINS!)
-		if (centerBiome.is(Biomes.SNOWY_PLAINS) || centerBiome.is(Biomes.ICE_SPIKES)) {
+		if (!glacierWorld && (centerBiome.is(Biomes.SNOWY_PLAINS) || centerBiome.is(Biomes.ICE_SPIKES))) {
 			return base;
 		}
 
-		float centerTemp = centerBiome.value().getBaseTemperature();
+		float centerTemp = glacierWorld ? -0.5f : centerBiome.value().getBaseTemperature();
 		float elevLapse = lake.waterLevel > 80 ? (lake.waterLevel - 80) * 0.00125f : 0.0f;
-		float effTemp = Math.min(centerTemp - elevLapse, lake.ambientTempCap);
+		float effTemp = glacierWorld ? -0.5f : Math.min(centerTemp - elevLapse, lake.ambientTempCap);
 		// Dopuszczaj alpejskie łąki / gaje / chłodne doliny jeśli otaczają je lodowe szczyty,
 		// ale od razu odrzucaj ciepłe niziny (pustynie, sawanny, dżungle).
 		if (effTemp > 0.55f) {
@@ -146,6 +148,9 @@ public final class CryoRegimeClassifier {
 		if (biome.is(Biomes.FROZEN_PEAKS)) {
 			return true;
 		}
+		if (OutflowConfig.glaciers().glacierWorldEnabled && !biome.is(BiomeTags.IS_OCEAN) && !biome.is(BiomeTags.IS_DEEP_OCEAN)) {
+			return surfaceY >= seaLevel + 16;
+		}
 		if (biome.is(Biomes.SNOWY_SLOPES) && surfaceY >= seaLevel + 18) {
 			return true;
 		}
@@ -166,8 +171,13 @@ public final class CryoRegimeClassifier {
 			return false;
 		}
 		if (biome.is(BiomeTags.IS_OCEAN)
-				|| biome.is(BiomeTags.IS_DEEP_OCEAN)
-				|| biome.is(Biomes.SNOWY_PLAINS)
+				|| biome.is(BiomeTags.IS_DEEP_OCEAN)) {
+			return false;
+		}
+		if (OutflowConfig.glaciers().glacierWorldEnabled) {
+			return surfaceY >= seaLevel + 8;
+		}
+		if (biome.is(Biomes.SNOWY_PLAINS)
 				|| biome.is(Biomes.ICE_SPIKES)) {
 			return false;
 		}
@@ -181,6 +191,9 @@ public final class CryoRegimeClassifier {
 	public static boolean isColdMountainSeedBiome(Holder<Biome> b) {
 		if (b == null) {
 			return false;
+		}
+		if (OutflowConfig.glaciers().glacierWorldEnabled) {
+			return !b.is(BiomeTags.IS_OCEAN) && !b.is(BiomeTags.IS_DEEP_OCEAN);
 		}
 		return b.is(Biomes.FROZEN_PEAKS)
 				|| b.is(Biomes.JAGGED_PEAKS)

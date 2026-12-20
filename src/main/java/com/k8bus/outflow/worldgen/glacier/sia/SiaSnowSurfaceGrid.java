@@ -325,7 +325,6 @@ final class SiaSnowSurfaceGrid {
 									&& !nearProglacialWater && !sample.isImpoundedLake
 									&& !sample.isTerminalMoraine && !sample.isOutwashGravel
 									&& SiaBlockPalette.isNaturalSnowSlopeBase(solidState)
-									&& !ChunkColumnUtil.isInsideProtectedStructure3D(structureBoxes, wx, solidY, surfY, wz)
 									&& level.getBiome(pos.set(wx, solidY + 1, wz)).value().coldEnoughToSnow(pos, seaLevel)) {
 								g.snowZone[idx] = true;
 							}
@@ -346,8 +345,7 @@ final class SiaSnowSurfaceGrid {
 									&& !nearProglacialWater && !sample.isImpoundedLake
 									&& !sample.isTerminalMoraine && !sample.isOutwashGravel
 									&& (groundHasSnow || coldAtGround)
-									&& SiaBlockPalette.isNaturalSnowSlopeBase(solidState)
-									&& !ChunkColumnUtil.isInsideProtectedStructure3D(structureBoxes, wx, solidY, surfY, wz);
+									&& SiaBlockPalette.isNaturalSnowSlopeBase(solidState);
 							if (naturalColdGround) {
 								g.snowZone[idx] = true;
 								if ((groundOpenAir || groundHasSnow)
@@ -381,7 +379,6 @@ final class SiaSnowSurfaceGrid {
 								&& !nearProglacialWater && !sample.isImpoundedLake
 								&& !sample.isTerminalMoraine && !sample.isOutwashGravel
 								&& SiaBlockPalette.isNaturalSnowSlopeBase(solidState)
-								&& !ChunkColumnUtil.isInsideProtectedStructure3D(structureBoxes, wx, solidY, surfY, wz)
 								&& level.getBiome(pos.set(wx, solidY + 1, wz)).value().coldEnoughToSnow(pos, seaLevel)) {
 							g.snowZone[idx] = true;
 						}
@@ -399,8 +396,7 @@ final class SiaSnowSurfaceGrid {
 								&& !sample.isTerminalMoraine && !sample.isOutwashGravel
 								&& (hasSnowOnSlope || coldMargin)
 								&& SiaBlockPalette.isNaturalSnowSlopeBase(solidState)
-								&& (solidState.is(Blocks.POWDER_SNOW) || ChunkColumnUtil.canSupportSnowLayer(c, pos.set(wx, solidY, wz), solidState))
-								&& !ChunkColumnUtil.isInsideProtectedStructure3D(structureBoxes, wx, solidY, surfY, wz)) {
+								&& (solidState.is(Blocks.POWDER_SNOW) || ChunkColumnUtil.canSupportSnowLayer(c, pos.set(wx, solidY, wz), solidState))) {
 							g.canSmooth[idx] = true;
 							g.snowZone[idx] = !nanoIceShove;
 							if (inCenter) {

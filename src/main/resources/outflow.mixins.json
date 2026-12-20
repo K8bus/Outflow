@@ -10,6 +10,7 @@
 		"StructureMixin",
 		"StructureCheckMixin",
 		"JigsawPlacerMixin",
+		"BiomeMixin",
 		"SnowAndFreezeFeatureMixin",
 		"compat.dh.DhChunkGeneratorMixin",
 		"compat.dh.DhRoughSurfaceGeneratorMixin",

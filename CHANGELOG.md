@@ -1,6 +1,57 @@
 # Changelog
 
-## 0.1.1 (MC 26.4)
+## 0.1.2 (MC 26.4)
+
+### MC 26.4 New Ice Blocks
+- Added `Blocks.BRITTLE_ICE` along wet crack edges and sparse thin bare patches on frozen lake ice cover (`IceFloeBlockPlacer.placeFrozenLakePan`, never under `SNOW` layers).
+- Added clustered `Blocks.ICICLE` chains (`TIP_DIRECTION = DOWN`, `THICKNESS = BASE/MIDDLE/FRUSTUM/TIP`, length `1..4`) hanging on glacier cliff overhangs and crevasses strictly directly underneath pure ice blocks (`ICE` / `PACKED_ICE` / `BLUE_ICE`) with at least 2 blocks of air clearance (`SiaSnowCornicePlacer.placeIceCliffIciclesInChunk`).
+
+## 0.1.2 (MC 26.3)
+
+### Snow-Capped Trees, Wind Drifts & Slope Smoothing
+- Added `SiaWinterCanopyAndDriftPlacer` (Stage 4 pure-physics wind-driven pass running in `TOP_LAYER_MODIFICATION` after `SURFACE_STRUCTURES` and `VEGETAL_DECORATION`, with no `structureBoxes` exclusion):
+  - Multi-tier snow caps (`SNOW[1..7]` across all branch tiers, plus `SNOW_BLOCK` deep inside wide dense crowns) shaped by the global wind vector, including a `±4`-block `CANOPY_WRITE_MARGIN` guarded by `WorldGenLevel.ensureCanWrite` so overhanging neighbor-chunk branches are never left bare.
+  - Sky-exposed roof, parapet, bridge, and ruin drifts (`SNOW[1..7]`), leaving covered interiors naturally dry and skipping block entities, light sources, `FARMLAND`, `DIRT_PATH`, fluids, ice, and leaves.
+  - Local windward/leeward snowdrift banks around tree trunks and any real 3+-block solid walls (up to `1 SNOW_BLOCK + SNOW[5]`), capped near doors, fence gates, lights, paths, water, and drops.
+  - Physical exterior wall-trench/eave gap filling (`fillExteriorWallTrenches`) when a solid wall towers above an adjacent open-sky snowbank.
+- Upgraded `SiaSnowPostSmoother` to 5 smoothing passes inside the existing `M = 6` margin and replaced biased `SNOW_BLOCK` slope quantization with uniform `1/8`-block `0..7` buckets (allowing bare `SNOW_BLOCK` `layers = 0` to eliminate `Y.7 → (Y+1).1` double contour steps).
+- Removed `isInsideProtectedStructure3D` halo blocking from non-glacier `SiaSnowSurfaceGrid` smoothing checks so snow smooths cleanly right up to building walls.
+- Updated `SnowAndFreezeFeatureMixin` (`outflow$preserveMultiLayerSnow`) to protect `LAYERS > 1` snow and bare `SNOW_BLOCK` (`layers = 0`) from being reset to `LAYERS = 1` by `minecraft:freeze_top_layer`.
+
+### Glaciers, Cornices, Glacier World & Stony Peaks
+- Added `SiaSnowCornicePlacer` (Stage 3, integrated directly with `SiaSnowPostSmoother`'s smoothed `h[]` heightfield) building cantilevered `SNOW_BLOCK` + `SNOW[1..7]` cornices that taper continuously downward from the cliff rim strictly on full calving cliffs over lakes and ice plateaus/buttes (blocked around crevasses `5×5`, inside enclosed pits/moulins, and without diagonally detached corner blocks).
+- Added **`Glacier World (Ice Age)`** config toggle (`glaciers.glacierWorldEnabled`, exposed in Mod Menu Basic & Advanced → Glaciers tabs and `/outflow config`), lifting thermal/biome restrictions via `BiomeMixin`, `SnowAndFreezeFeatureMixin`, `SiaGlacierSolver`, `SiaTerrainTileCache`, `CryoRegime`, `CryoRegimeClassifier`, `LakeChunkPlacer`, `LakeCaveShellSealer`, and `OutflowLodHelper`.
+- Added small perpetual-snow cirque/pocket glaciers on high `Biomes.STONY_PEAKS` (`FLAG_STONY_PEAK` in `SiaTerrainTileCache`, concave-pocket mass balance in `SiaMassBalanceModel`).
+
+### Rivers, Lakes & Cleanup
+- Restored macro Voronoi ("turtle shell") river ice floes in `IceFloePhase` with smooth `frostField` snow patches in `IceFloeBlockPlacer`, cross-chunk `isNearShore`, and a `3×3` quart `isNearFrozenRiverBiome` guard fixing shoreline `snowy_plains` regime bleed and jagged riverbank snow teeth.
+- Fixed `isCrackEdge` in `applyFrozenLakeColumn` for `thawField < 0.28`, `bayDrop`, and `pocketDrop` open-water edges.
+- Updated `LakeChunkPlacer` to paint lake-bed materials multiple blocks downward (`minPaintY = min(floorY - 3, lowest adjacent floorY)`) with gravity-block support guards so 2+-block bed drops no longer expose pre-conversion blocks.
+- Made cave-seal floor elevation continuous in `LakeChunkPlacer.computeColumnFloorY` and `LakeCaveShellSealer.estimateNeighborBedTopY` (`safeSurfaceY - maxNormalDrop` instead of snapping straight to `safeSurfaceY`), eliminating abrupt `+10..15`-block vertical stone walls and pillars inside lakes.
+- Removed the obsolete `outflow:tarn_marker` block and `outflow:alpine_tarn` POI registration from `Outflow` and `LakeChunkPlacer`.
+- Updated `CliffFacePhase` to preserve the top 2 grass/dirt blocks on cliff rims (`maxNeighbor <= h + 1`, skipping tiny `< 3`-block drops), skip flat ground at the base of overhangs/walls (`h - minNeighbor < 2`), and keep stripping exposed rock faces underneath.
+
+## 0.1.1-neoforge (MC 1.21.1, 26.3 & 26.4)
+
+### NeoForge Ports (`1.21.1-neoforge`, `26.3-neoforge`, `26.4-neoforge`)
+- Ported Outflow `0.1.1` (with `RegionProfile.ENABLE_RIVERS = false`) to **NeoForge** via ModDevGradle `2.0.150` across three dedicated branches:
+  - `26.3-neoforge` — Minecraft `26.3`, NeoForge `26.3.0.119` (Java 25, dev run dir `run/neoforge`).
+  - `26.4-neoforge` — Minecraft `26.4`, NeoForge `26.4.0.25-beta` (Java 25, dev run dir `run/neoforge-26.4`).
+  - `1.21.1-neoforge` — Minecraft `1.21.1`, NeoForge `21.1.268` (Java 21, dev run dir `run/neoforge-1.21.1`).
+- Replaced Fabric API integrations with native NeoForge equivalents:
+  - `@Mod(Outflow.MOD_ID)` with `DeferredRegister` for `tarn_marker` (`BLOCKS`), `alpine_tarn` (`POINT_OF_INTEREST_TYPE`), worldgen features / feature types, and `BIOME_MODIFIER_SERIALIZERS`.
+  - Added `OutflowBiomeModifier` (`data/outflow/neoforge/biome_modifier/outflow_worldgen.json`) targeting `#minecraft:is_overworld` / `#c:is_overworld` biomes for `alpine_tarn_lake`, `cliff_face`, and `ice_floe`, and removing `minecraft:spring_water` in `#minecraft:is_mountain` / `#c:is_mountain` when `removeMountainWaterSprings` is enabled.
+  - Replaced Fabric lifecycle/command callbacks with `ServerStartingEvent`, `OnDatapackSyncEvent`, and `RegisterCommandsEvent`.
+  - Replaced `FabricLoader` config-dir & mod-list queries with `FMLPaths.CONFIGDIR` and `ModList.get()`.
+  - Merged `src/client` into `src/main` with `@Mod(value = Outflow.MOD_ID, dist = Dist.CLIENT)` registering `OutflowConfigScreen` via `IConfigScreenFactory`, moved `LevelLoadingScreenMixin` into `"client"` in `outflow.mixins.json`, and generated `META-INF/neoforge.mods.toml`.
+  - Added `META-INF/accesstransformer.cfg` on `1.21.1-neoforge` replacing `outflow.accesswidener` (`SurfaceRules$Context` fields, `LazyCondition`/`LazyXZCondition`, and `DensityFunctions$Marker` record + constructor).
+
+## 0.1.1 (MC 26.3)
+
+### Distant Horizons LOD Integration
+- Added optional **Distant Horizons** (`3.4.1-26.3`, compile-only dependency) LOD surface integration via `DhOutflowSurfaceBridge`, `OutflowLodHelper`, and `OutflowOverworldTracker`, with conditional mixin activation in `OutflowMixinPlugin` so Outflow still runs standalone without Distant Horizons installed.
+- Integrated Outflow lakes, glaciers, rivers, ice floes, and exposed rock cliffs into Distant Horizons rough surface generation (`DhRoughSurfaceGeneratorMixin`) and chunked `SURFACE`/`TERRAIN` generation before early return (`DhChunkGeneratorMixin`).
+- Added hooks for external `IDhApiWorldGenerator` results (`WorldGenerationQueueMixin`) and client-side retrieval tasks (`RemoteWorldRetrievalQueueMixin` / `AbstractFullDataNetworkRequestQueueAccessor`), e.g. Distant Horizons SeedGen.
 
 ### Config UI & Scale Presets
 - Redesigned the Mod Menu config screen with **Basic | Advanced** tabs: **Basic** provides simple **World Scale**, **Lakes**, and **Glaciers** presets plus main ON/OFF toggles, while **Advanced** keeps full sliders and auto-detection settings.

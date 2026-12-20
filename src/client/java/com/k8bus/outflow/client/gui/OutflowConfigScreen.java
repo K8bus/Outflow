@@ -350,6 +350,13 @@ public final class OutflowConfigScreen extends Screen {
 				glaciersPresetBtn
 		);
 
+		addBooleanRow(
+				"Glacier World (Ice Age)",
+				"Remove temperature and biome limits so the whole world is covered in snow, frozen lakes, and glaciers (including warm biomes and Stony Peaks).",
+				this.draftGlaciers.glacierWorldEnabled,
+				v -> this.draftGlaciers.glacierWorldEnabled = v
+		);
+
 		this.list.addHeader("Core Features");
 
 		addBooleanRow(
@@ -645,6 +652,13 @@ public final class OutflowConfigScreen extends Screen {
 		);
 
 		this.list.addHeader("Glacial Subsystems & Smoothing");
+
+		addBooleanRow(
+				"Glacier World (Ice Age)",
+				"Remove temperature and biome limits so the whole world is covered in snow, frozen lakes, and glaciers (including warm biomes and Stony Peaks).",
+				this.draftGlaciers.glacierWorldEnabled,
+				v -> this.draftGlaciers.glacierWorldEnabled = v
+		);
 
 		addBooleanRow(
 				"Lake Ice-Shoves",

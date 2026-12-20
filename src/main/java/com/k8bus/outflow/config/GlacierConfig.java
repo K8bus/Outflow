@@ -49,6 +49,13 @@ public final class GlacierConfig {
 	/** Czy uruchamiać Etap 2 globalnego wygładzania warstw śniegu (1..7) w całym Overworldzie. */
 	public boolean snowSmoothingEnabled = true;
 
+	/**
+	 * Tryb „Glacier World” (epoka lodowcowa): zdejmuje ograniczenia termiczne i biomowe,
+	 * dzięki czemu cały świat pokrywa się śniegiem, zamarzniętymi jeziorami i lodowcami
+	 * (w tym w ciepłych biomach, pustyniach i na szczytach {@code STONY_PEAKS}).
+	 */
+	public boolean glacierWorldEnabled = false;
+
 	/** Normalizuje i przycina wartości pól do bezpiecznych zakresów po wczytaniu z JSON-a. */
 	public void sanitize() {
 		if (_info == null || _info.isBlank()) {

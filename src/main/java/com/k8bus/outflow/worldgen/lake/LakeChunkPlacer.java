@@ -1,6 +1,6 @@
 package com.k8bus.outflow.worldgen.lake;
 
-import com.k8bus.outflow.Outflow;
+import com.k8bus.outflow.config.OutflowConfig;
 import com.k8bus.outflow.worldgen.glacier.basin.BasinGlacierPlan;
 import com.k8bus.outflow.worldgen.glacier.basin.BasinGlacierSystem;
 import com.k8bus.outflow.worldgen.glacier.basin.CryoRegime;
@@ -27,7 +27,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
  * <ol>
  *   <li><b>Skorupa</b> ({@link LakeCaveShellSealer}): uszczelnienie jaskiń pod dnem i wokół maski {@code FLAG_LAKE} do {@code lakeWaterY},</li>
  *   <li><b>Woda</b>: wypełnienie słupa wody/lodu, czyszczenie pokrywy śnieżnej i nadpisanie biomu wodnego,</li>
- *   <li><b>Dno</b>: powierzchnia osadów dobrana według {@link LakeBedTheme} oraz znacznik POI {@code tarn_marker},</li>
+ *   <li><b>Dno</b>: powierzchnia osadów dobrana według {@link LakeBedTheme},</li>
  *   <li><b>Roślinność</b>: trawa morska i lilie wodne dopasowane do biomu i głębokości.</li>
  * </ol>
  * Obsługuje również powiązane z nieckami ściany lodowcowe {@link CryoRegime#GLACIAL_WALL}
@@ -52,7 +52,6 @@ final class LakeChunkPlacer {
 		final boolean[] colBedConverted = new boolean[256];
 		final double[] colEdgeDepth = new double[256];
 		final byte[] colBasinCorners = new byte[256];
-		final boolean[] colTarnMarker = new boolean[256];
 
 		final boolean[] colShorePatch = new boolean[256];
 		final short[] colShoreWaterY = new short[256];
@@ -71,7 +70,6 @@ final class LakeChunkPlacer {
 			Arrays.fill(colSurfaceCaps, null);
 			Arrays.fill(colOrigBiomes, null);
 			Arrays.fill(colLakeBiomes, null);
-			Arrays.fill(colTarnMarker, false);
 			Arrays.fill(colShorePatch, false);
 			Arrays.fill(colShoreSub1, null);
 			Arrays.fill(colShoreSub2, null);
@@ -230,9 +228,10 @@ final class LakeChunkPlacer {
 						ws.quartBedThemes[quartSlot] = bedTheme;
 					}
 					boolean isBadlands = bedTheme == LakeBedTheme.BADLANDS;
+					boolean glacierWorld = OutflowConfig.glaciers().glacierWorldEnabled;
 					float baseTemp = origBiome.value().getBaseTemperature();
 					float elevTemp = waterLevel > 80 ? baseTemp - (waterLevel - 80) * 0.00125f : baseTemp;
-					float temp = Math.min(elevTemp, lake.ambientTempCap);
+					float temp = glacierWorld ? -0.5f : Math.min(elevTemp, lake.ambientTempCap);
 
 					// Odczyt faktycznej powierzchni gruntu i trzech wierzchnich warstw bloków w kolumnie
 					while (groundY > minY) {
@@ -314,9 +313,6 @@ final class LakeChunkPlacer {
 						ws.colBedConverted[colIdx] = LakeBedPalette.isConvertibleLakeBedSurface(origTop);
 						ws.colEdgeDepth[colIdx] = Math.max(0.0, waterLevel - interpH);
 						ws.colBasinCorners[colIdx] = (byte) basinCorners;
-						if (wx == lake.startX && wz == lake.startZ) {
-							ws.colTarnMarker[colIdx] = true;
-						}
 						hasWaterColumns = true;
 					} else {
 						if (topWithPowderSnow < waterLevel && groundY < waterLevel && groundY >= waterLevel - 2) {
@@ -433,8 +429,7 @@ final class LakeChunkPlacer {
 				placedAny = true;
 			}
 
-			// Krok 3: DNO wg LakeBedTheme oraz znacznik POI TARN_MARKER
-			BlockState tarnMarkerState = Outflow.TARN_MARKER.defaultBlockState();
+			// Krok 3: DNO wg LakeBedTheme
 			for (int colIdx = 0; colIdx < 256; colIdx++) {
 				if (!ws.colPlacedWater[colIdx]) {
 					continue;
@@ -458,9 +453,37 @@ final class LakeChunkPlacer {
 					chunk.setBlockState(mutablePos, bedState, 2);
 				}
 
-				// Używamy level.setBlock dla TARN_MARKER, aby ServerLevel poprawnie zarejestrował punkt POI jeziora
-				if (ws.colTarnMarker[colIdx]) {
-					level.setBlock(new BlockPos(wx, floorY - 2, wz), tarnMarkerState, 2);
+				// Malowanie osadów także w głąb (min. 3 bloki lub do najniższego sąsiada w chunku), aby przy
+				// progach 2+ blokowych pionowe ścianki dna nie odsłaniały starej trawy/ziemi/śniegu.
+				if (convertedBed) {
+					int minPaintY = floorY - 3;
+					if (lx > 0 && ws.colPlacedWater[colIdx - 16]) {
+						minPaintY = Math.min(minPaintY, ws.colWaterFloorY[colIdx - 16]);
+					}
+					if (lx < 15 && ws.colPlacedWater[colIdx + 16]) {
+						minPaintY = Math.min(minPaintY, ws.colWaterFloorY[colIdx + 16]);
+					}
+					if (lz > 0 && ws.colPlacedWater[colIdx - 1]) {
+						minPaintY = Math.min(minPaintY, ws.colWaterFloorY[colIdx - 1]);
+					}
+					if (lz < 15 && ws.colPlacedWater[colIdx + 1]) {
+						minPaintY = Math.min(minPaintY, ws.colWaterFloorY[colIdx + 1]);
+					}
+					minPaintY = Math.max(minY + 1, minPaintY);
+					boolean bedIsGravity = bedState.is(Blocks.SAND)
+							|| bedState.is(Blocks.RED_SAND)
+							|| bedState.is(Blocks.GRAVEL);
+					for (int y = floorY - 2; y >= minPaintY; y--) {
+						BlockState existing = ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y, lz);
+						if (!LakeBedPalette.isConvertibleLakeBedSurface(existing)) {
+							break;
+						}
+						if (bedIsGravity && !ChunkColumnUtil.getBlockFast(sections, minSectionY, lx, y - 1, lz).isSolidRender()) {
+							break;
+						}
+						mutablePos.set(wx, y, wz);
+						chunk.setBlockState(mutablePos, bedState, 2);
+					}
 				}
 			}
 
@@ -530,18 +553,14 @@ final class LakeChunkPlacer {
 	) {
 		double safeInterpH = lake.estimateCaveSafeInterpH(gx, gz, fx, fz);
 		int safeSurfaceY = (int) Math.round(safeInterpH);
-		// Wykrywamy wyłącznie realne wyrwy jaskiniowe (nagły spadek gruntu względem gładkiej powierzchni niecki)
-		if (groundY + 1 < safeSurfaceY - maxNormalDrop) {
-			int floorY = Math.max(minY + 4, Math.min(waterLevel, safeSurfaceY));
-			if (basinCorners == 4 && floorY >= waterLevel && waterLevel - 1 >= minY + 4) {
-				floorY = waterLevel - 1;
-			}
-			return floorY;
-		}
-
 		int interpSurfaceY = (int) Math.floor(interpH);
 		int minSafeFloor = Math.max(minY + 4, interpSurfaceY - floorGuardOffset);
-		int floorY = Math.max(groundY + 1, minSafeFloor);
+		int caveSealFloor = Math.max(minY + 4, Math.min(waterLevel, safeSurfaceY - maxNormalDrop));
+		if (basinCorners == 4 && caveSealFloor >= waterLevel && waterLevel - 1 >= minY + 4) {
+			caveSealFloor = waterLevel - 1;
+		}
+		// Ciągłe podniesienie dna bez pionowego skoku (+10..15 b) i filarów na progu maxNormalDrop
+		int floorY = Math.max(groundY + 1, Math.max(minSafeFloor, caveSealFloor));
 
 		// Delikatnie pogłębiamy wnętrze płytkich niecek łąkowych i śnieżnych (bez naruszania linii brzegowej)
 		int naturalDepth = waterLevel - groundY;

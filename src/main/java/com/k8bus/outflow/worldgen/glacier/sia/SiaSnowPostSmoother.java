@@ -135,11 +135,11 @@ final class SiaSnowPostSmoother {
 		float[] h = g.h;
 		float[] nextH = new float[W * W];
 
-		// 3 przebiegi zachowującego krawędzie 2D wygładzania z zawężającym się oknem aż do [M..M+15]
-		for (int pass = 0; pass < 3; pass++) {
+		// 5 przebiegów zachowującego krawędzie 2D wygładzania w ramach istniejącego marginesu M=6 (aż do [M..M+15])
+		for (int pass = 0; pass < 5; pass++) {
 			System.arraycopy(h, 0, nextH, 0, W * W);
-			int lo = (M - 2) + pass;
-			int hi = W - (M - 2) - pass;
+			int lo = (M - 4) + pass;
+			int hi = W - (M - 4) - pass;
 			for (int gz = lo; gz < hi; gz++) {
 				int row = gz * W;
 				for (int gx = lo; gx < hi; gx++) {
@@ -284,13 +284,17 @@ final class SiaSnowPostSmoother {
 					targetLayers = targetEighths - (targetSolidY + 1) * 8;
 				} else {
 					targetSolidY = baseSolidY;
+					BlockState baseState = centerChunk.getBlockState(pos.set(wx, baseSolidY, wz));
+					boolean snowBase = baseState.is(Blocks.SNOW_BLOCK) || baseState.is(Blocks.POWDER_SNOW);
 					float sm = g.slope[idx];
 					float open = g.openSnow[idx];
 					float plainDrift = SiaBicubicSampler.computePlainSnowDrift(wx, wz, worldSeed) * open * g.canopyOpen[idx];
-					float driftH = h[idx] + 0.48f * sm + plainDrift * (1.0f - 0.70f * sm);
+					float s = h[idx] - (baseSolidY + 1.0f);
+					float driftOffset = s + 0.50f * sm + plainDrift * (1.0f - 0.70f * sm);
 					float dither = SiaBlockPalette.computeSnowDitherEighths(wx, wz, worldSeed, Math.max(0.25f, 1.0f - 0.75f * sm));
-					int rawL = Math.round((driftH - (baseSolidY + 1.0f)) * 8.0f + dither);
-					int minL = (g.origLayers[idx] > 0 || g.underCanopy[idx]) ? 1 : 0;
+					// Równe kubełki 1/8 (0..7) na stoku bez kumulacji na 1 i 7 oraz z pełną wysokością 0 na SNOW_BLOCK
+					int rawL = (int) Math.floor(driftOffset * 8.0f + 0.5f * (1.0f - sm) + dither);
+					int minL = (!snowBase && (g.origLayers[idx] > 0 || g.underCanopy[idx])) ? 1 : 0;
 					targetLayers = Math.min(7, Math.max(minL, rawL));
 				}
 				if (targetSolidY < baseSolidY - 1) {
@@ -371,5 +375,22 @@ final class SiaSnowPostSmoother {
 				}
 			}
 		}
+
+		// ETAP 3: Zawietrzne nawisy śnieżne (cornices) zintegrowane z wygładzoną powierzchnią h[]
+		SiaSnowCornicePlacer.placeCornicesInChunk(
+				centerChunk, g, h, chunkMinX, chunkMinZ, minY, maxY, structureBoxes, worldSeed, pos
+		);
+		// Sople (MC 26.4) wiszące na klifach lodowcowych wyłącznie bezpośrednio pod blokiem lodu
+		if (anyGlacier && hasSia) {
+			SiaSnowCornicePlacer.placeIceCliffIciclesInChunk(
+					centerChunk, g, sia, chunkMinX, chunkMinZ, minY, maxY, structureBoxes, worldSeed, pos
+			);
+		}
+
+		// ETAP 4: Czysto fizyczny nawiew śniegu na korony drzew, dachy/ruiny, przy ścianach/pniach i w szczelinach pod okapami
+		SiaWinterCanopyAndDriftPlacer.applyInChunk(
+				level, centerChunk, g, chunkMinX, chunkMinZ, minY, maxY,
+				hasTreeBlocksInChunk, worldSeed, pos
+		);
 	}
 }

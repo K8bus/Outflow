@@ -61,10 +61,10 @@ final class SiaMassBalanceModel {
 				Holder<Biome> biome = NoiseBiomeResolver.getNoiseBiome(wx >> 2, Math.max(seaLevel, prelim) >> 2, qz);
 				Biome bVal = biome.value();
 				if (!bVal.hasPrecipitation()) continue;
-				if (bVal.getBaseTemperature() > 0.36f) continue;
+				boolean isStonyPeaks = biome.is(Biomes.STONY_PEAKS);
+				if (!isStonyPeaks && bVal.getBaseTemperature() > 0.36f) continue;
 				if (biome.is(BiomeTags.IS_OCEAN) || biome.is(BiomeTags.IS_DEEP_OCEAN)
-						|| biome.is(Biomes.SNOWY_PLAINS) || biome.is(Biomes.ICE_SPIKES)
-						|| biome.is(Biomes.STONY_PEAKS)) {
+						|| biome.is(Biomes.SNOWY_PLAINS) || biome.is(Biomes.ICE_SPIKES)) {
 					continue;
 				}
 				return true;
@@ -253,17 +253,31 @@ final class SiaMassBalanceModel {
 				bowlArr[idx] = bowlFactor;
 				slopeKeepArr[idx] = slopeKeep;
 
+				boolean isStonyPeak = (bf & SiaTerrainTileCache.FLAG_STONY_PEAK) != 0;
 				if (isColdAlpine && b > yEla) {
 					float elevFactor = WorldgenMath.clamp((b - yEla) / 26.0f, 0.0f, 1.25f);
 					float coldFactor = WorldgenMath.clamp((0.35f - effTemp) / 0.85f, 0.35f, 1.15f);
 					float rawSnow = baseAcc * elevFactor * coldFactor;
-					float localStay = bowlFactor * slopeKeep;
-					float localAcc = rawSnow * localStay * (1.0f + WorldgenMath.clamp(troughDepth / 15.0f, 0.0f, 0.65f));
-					massBalance[idx] = localAcc;
-					if (localAcc > 0.01f) {
-						anyPositiveBalance = true;
+					if (isStonyPeak) {
+						// Małe lodowce kotłowe / pola firnowe wyłącznie w zagłębieniach i żlebach między nagimi skałami
+						if (bowlFactor >= 0.30f && slope <= 0.58f) {
+							float localStay = bowlFactor * slopeKeep;
+							float localAcc = rawSnow * localStay * 0.42f;
+							massBalance[idx] = localAcc;
+							if (localAcc > 0.01f) {
+								anyPositiveBalance = true;
+							}
+						}
+						snowFlux[idx] = rawSnow * 0.35f;
+					} else {
+						float localStay = bowlFactor * slopeKeep;
+						float localAcc = rawSnow * localStay * (1.0f + WorldgenMath.clamp(troughDepth / 15.0f, 0.0f, 0.65f));
+						massBalance[idx] = localAcc;
+						if (localAcc > 0.01f) {
+							anyPositiveBalance = true;
+						}
+						snowFlux[idx] = rawSnow * (1.0f - localStay) * 0.88f;
 					}
-					snowFlux[idx] = rawSnow * (1.0f - localStay) * 0.88f;
 				} else if (isAlpineMeadow && cInf >= 0.16f && effTemp <= 0.30f && b > yEla - 8.0f && bowlFactor > 0.22f) {
 					float elevFactor = WorldgenMath.clamp((b - (yEla - 8.0f)) / 24.0f, 0.20f, 1.05f);
 					float coldFactor = WorldgenMath.clamp((0.38f - effTemp) / 0.85f, 0.30f, 0.95f);
@@ -358,11 +372,13 @@ final class SiaMassBalanceModel {
 			int row = gz * gridW;
 			for (int gx = 1; gx < gridW - 1; gx++) {
 				int idx = row + gx;
+				boolean isStonyPeak = (biomeFlags[idx] & SiaTerrainTileCache.FLAG_STONY_PEAK) != 0;
+				float cellAccCap = isStonyPeak ? maxCellAcc * 0.45f : maxCellAcc;
 				float dep = avalancheDeposit[idx];
 				if (dep > 0.0f) {
-					massBalance[idx] = Math.min(maxCellAcc, massBalance[idx] + dep);
-				} else if (massBalance[idx] > maxCellAcc) {
-					massBalance[idx] = maxCellAcc;
+					massBalance[idx] = Math.min(cellAccCap, massBalance[idx] + (isStonyPeak ? dep * 0.45f : dep));
+				} else if (massBalance[idx] > cellAccCap) {
+					massBalance[idx] = cellAccCap;
 				}
 				if (massBalance[idx] > 0.01f) {
 					anyPositiveBalance = true;

@@ -1,5 +1,6 @@
 package com.k8bus.outflow.worldgen.lake;
 
+import com.k8bus.outflow.config.OutflowConfig;
 import com.k8bus.outflow.worldgen.glacier.sia.SiaColumnSample;
 import com.k8bus.outflow.worldgen.glacier.sia.SiaGlacierField;
 import com.k8bus.outflow.worldgen.region.NanoRegion;
@@ -107,6 +108,7 @@ final class LakeCaveShellSealer {
 		Arrays.fill(ws.winHasLake, (byte) 0);
 		Arrays.fill(ws.winPendingImpounded, (byte) 0);
 		boolean anyLakeFlag = false;
+		int maxNormalDrop = profile == BasinProfile.VANILLA ? 5 : (profile.cellSize + 2);
 
 		for (int lz = 0; lz < WIN_SIZE; lz++) {
 			int wz = winMinZ + lz;
@@ -158,7 +160,7 @@ final class LakeCaveShellSealer {
 				}
 
 				short estBedTop = estimateNeighborBedTopY(
-						nr, wx, wz, waterY, minY, ws.siaSample, ws.winPendingImpounded, wIdx
+						nr, wx, wz, waterY, minY, maxNormalDrop, ws.siaSample, ws.winPendingImpounded, wIdx
 				);
 				if (estBedTop < waterY) {
 					anyLakeFlag = true;
@@ -242,7 +244,9 @@ final class LakeCaveShellSealer {
 						}
 						if (surfaceCap == null) {
 							float baseTemp = origBiome.value().getBaseTemperature();
-							float elevTemp = maxReachWaterY > 80 ? baseTemp - (maxReachWaterY - 80) * 0.00125f : baseTemp;
+							float elevTemp = OutflowConfig.glaciers().glacierWorldEnabled
+									? -0.5f
+									: (maxReachWaterY > 80 ? baseTemp - (maxReachWaterY - 80) * 0.00125f : baseTemp);
 							surfaceCap = LakeChunkPlacer.selectShoreSurfaceCap(bedTheme, elevTemp);
 							colSurfaceCaps[colIdx] = surfaceCap;
 						}
@@ -339,6 +343,7 @@ final class LakeCaveShellSealer {
 			int wz,
 			short waterY,
 			int minY,
+			int maxNormalDrop,
 			SiaColumnSample siaScratch,
 			byte[] winPendingImpounded,
 			int wIdx
@@ -378,7 +383,7 @@ final class LakeCaveShellSealer {
 			boolean inWaterContour = basinCorners == 4 || (basinWeight >= 0.35 && interpH <= lake.waterLevel + 0.5);
 			if (inWaterContour) {
 				int safeSurfaceY = (int) Math.round(lake.estimateCaveSafeInterpH(gx, gz, fx, fz));
-				int estFloor = Math.max(minY + 4, Math.min(waterY, safeSurfaceY));
+				int estFloor = Math.max(minY + 4, Math.min(waterY, safeSurfaceY - maxNormalDrop));
 				if (basinCorners == 4 && estFloor >= waterY && waterY - 1 >= minY + 4) {
 					estFloor = waterY - 1;
 				}

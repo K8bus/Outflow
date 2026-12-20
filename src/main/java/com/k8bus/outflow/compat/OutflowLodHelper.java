@@ -1,5 +1,6 @@
 package com.k8bus.outflow.compat;
 
+import com.k8bus.outflow.config.OutflowConfig;
 import com.k8bus.outflow.worldgen.feature.icefloe.FloePlateSample;
 import com.k8bus.outflow.worldgen.feature.icefloe.IceFloeVoronoiSampler;
 import com.k8bus.outflow.worldgen.glacier.basin.BasinGlacierColumnSample;
@@ -199,6 +200,9 @@ public final class OutflowLodHelper {
 
 	/** Wylicza temperaturę efektywną dla tafli jeziora przy danej wysokości lustra wody. */
 	public static float computeLakeTemp(Holder<Biome> origMcBiome, int waterLevel, float ambientTempCap) {
+		if (OutflowConfig.glaciers().glacierWorldEnabled) {
+			return -0.5f;
+		}
 		float baseTemp = origMcBiome != null ? origMcBiome.value().getBaseTemperature() : 0.5f;
 		float elevTemp = waterLevel > 80 ? baseTemp - (waterLevel - 80) * 0.00125f : baseTemp;
 		return Math.min(elevTemp, ambientTempCap);
