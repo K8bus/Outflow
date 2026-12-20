@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 (MC 26.3)
+
+### Distant Horizons LOD Integration
+- Added optional **Distant Horizons** (`3.4.1-26.3`, compile-only dependency) LOD surface integration via `DhOutflowSurfaceBridge`, `OutflowLodHelper`, and `OutflowOverworldTracker`, with conditional mixin activation in `OutflowMixinPlugin` so Outflow still runs standalone without Distant Horizons installed.
+- Integrated Outflow lakes, glaciers, rivers, ice floes, and exposed rock cliffs into Distant Horizons rough surface generation (`DhRoughSurfaceGeneratorMixin`) and chunked `SURFACE`/`TERRAIN` generation before early return (`DhChunkGeneratorMixin`).
+- Added hooks for external `IDhApiWorldGenerator` results (`WorldGenerationQueueMixin`) and client-side retrieval tasks (`RemoteWorldRetrievalQueueMixin` / `AbstractFullDataNetworkRequestQueueAccessor`), e.g. Distant Horizons SeedGen.
+
 ## 0.1.1-neoforge (MC 1.21.1, 26.3 & 26.4)
 
 ### NeoForge Ports (`1.21.1-neoforge`, `26.3-neoforge`, `26.4-neoforge`)

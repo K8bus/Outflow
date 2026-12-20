@@ -2,7 +2,7 @@
 
 [![Minecraft](https://img.shields.io/badge/Minecraft-26.4%20%7C%2026.3%20%7C%2026.1.2%20%7C%201.21.1-blue.svg)](https://neoforged.net/)
 [![Loader](https://img.shields.io/badge/Mod_Loader-NeoForge%20%7C%20Fabric-lightgrey.svg)](https://neoforged.net/)
-[![Version](https://img.shields.io/badge/Version-0.1.1-brightgreen.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-0.1.2-brightgreen.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-All_Rights_Reserved-red.svg)](LICENSE)
 
 **Outflow** is a worldgen hydrology and cryology mod for **NeoForge** and **Fabric** that replaces Minecraft's sea-level-locked pools and floating water springs with watershed-driven lakes, physics-based alpine glaciers, 3D calving cliffs, angular ice floes, global snow-layer smoothing, and exposed rock cliffs.
@@ -45,7 +45,7 @@
 ### Fabric Branches
 | Branch | Mod Version | Minecraft | Java | Fabric Loader | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `main` / `26.3` | `0.1.1+26.3` | `26.3` | 25 | `>=0.20.1` | Primary Fabric target |
+| `main` / `26.3` | `0.1.2+26.3` | `26.3` | 25 | `>=0.20.1` | Primary Fabric target |
 | `26.4` | `0.1.1+26.4` | `26.4` | 25 | `>=0.20.1` | Fabric 26.4 port |
 | `26.1` | `0.1.0+26.1.2` | `26.1.2` | 25 | `>=0.18.4` | Backport |
 | `1.21.1` | `0.1.1+1.21.1` | `1.21.1` | 21 | `>=0.18.4` | Fabric 1.21.1 port |
