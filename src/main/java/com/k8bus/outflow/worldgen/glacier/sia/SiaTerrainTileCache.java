@@ -2,6 +2,7 @@ package com.k8bus.outflow.worldgen.glacier.sia;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import com.k8bus.outflow.config.OutflowConfig;
 import com.k8bus.outflow.worldgen.feature.FastHeightSampler;
 import com.k8bus.outflow.worldgen.lake.LakeHeightTileCache;
 import com.k8bus.outflow.worldgen.region.MacroRegion;
@@ -50,6 +51,8 @@ public final class SiaTerrainTileCache {
 	public static final byte FLAG_ALPINE_MEADOW = 8;
 	/** Flaga bitowa: ciepły lub płaski biom twardo blokujący akumulację. */
 	public static final byte FLAG_WARM_HARD = 16;
+	/** Flaga bitowa: wysokie szczyty {@code STONY_PEAKS} z małymi lodowcami kotłowymi i płatami wiecznego śniegu. */
+	public static final byte FLAG_STONY_PEAK = 32;
 
 	/** Pamięć podręczna ~2048 kafelków (~14,5 MB RAM, pokrywa ponad 130 mln bloków²). */
 	private static final Cache<TileKey, TerrainTile> CACHE = CacheBuilder.newBuilder()
@@ -332,6 +335,7 @@ public final class SiaTerrainTileCache {
 
 		int baseBlockX = tileX << (TILE_CELLS_SHIFT + CELL_SHIFT);
 		int baseBlockZ = tileZ << (TILE_CELLS_SHIFT + CELL_SHIFT);
+		boolean glacierWorld = OutflowConfig.glaciers().glacierWorldEnabled;
 
 		for (int lz = 0; lz < TILE_CELLS; lz++) {
 			int wz = baseBlockZ + (lz << CELL_SHIFT);
@@ -347,18 +351,30 @@ public final class SiaTerrainTileCache {
 				int sampleY = Math.max(seaLevel, b);
 				Holder<Biome> biome = biomeResolver.getNoiseBiome(wx >> 2, sampleY >> 2, qz);
 				Biome bVal = biome.value();
-				float temp = bVal.getBaseTemperature();
+				boolean isStonyPeak = biome.is(Biomes.STONY_PEAKS);
+				boolean isHighStonyPeak = !glacierWorld && isStonyPeak && b >= seaLevel + 84;
+				float temp;
+				if (glacierWorld) {
+					temp = Math.min(bVal.getBaseTemperature(), -0.5f);
+				} else if (isHighStonyPeak) {
+					// Umiarkowanie chłodna temperatura ogranicza zasięg do małych płatów firnu/lodowców kotłowych
+					temp = 0.18f;
+				} else {
+					temp = bVal.getBaseTemperature();
+				}
 				temps[idx] = temp;
 
-				boolean precip = bVal.hasPrecipitation();
+				boolean precip = glacierWorld || bVal.hasPrecipitation();
 				boolean isOcean = biome.is(BiomeTags.IS_OCEAN)
 						|| biome.is(BiomeTags.IS_DEEP_OCEAN)
 						|| biome.is(BiomeTags.IS_BEACH);
-				boolean isFlatSnowPlains = biome.is(Biomes.SNOWY_PLAINS) || biome.is(Biomes.ICE_SPIKES);
-				boolean isWarmPeak = biome.is(Biomes.STONY_PEAKS);
-				boolean isAlpineMeadow = biome.is(Biomes.MEADOW);
-				boolean isColdAlpine = precip && !isOcean && !isFlatSnowPlains && !isWarmPeak && temp <= 0.30f;
-				boolean isWarmHard = !isColdAlpine && !isAlpineMeadow && (temp >= 0.45f || isWarmPeak || isFlatSnowPlains);
+				boolean isFlatSnowPlains = !glacierWorld && (biome.is(Biomes.SNOWY_PLAINS) || biome.is(Biomes.ICE_SPIKES));
+				boolean isWarmPeak = !glacierWorld && isStonyPeak && !isHighStonyPeak;
+				boolean isAlpineMeadow = !glacierWorld && biome.is(Biomes.MEADOW);
+				boolean isColdAlpine = glacierWorld
+						? (!isOcean && b >= seaLevel - 2)
+						: (precip && !isOcean && !isFlatSnowPlains && !isWarmPeak && (isHighStonyPeak || temp <= 0.30f));
+				boolean isWarmHard = !glacierWorld && !isColdAlpine && !isAlpineMeadow && (temp >= 0.45f || isWarmPeak || isFlatSnowPlains);
 
 				byte bf = 0;
 				if (isColdAlpine) bf |= FLAG_COLD_ALPINE;
@@ -366,6 +382,7 @@ public final class SiaTerrainTileCache {
 				if (isOcean) bf |= FLAG_IS_OCEAN;
 				if (isAlpineMeadow) bf |= FLAG_ALPINE_MEADOW;
 				if (isWarmHard) bf |= FLAG_WARM_HARD;
+				if (isHighStonyPeak) bf |= FLAG_STONY_PEAK;
 				flags[idx] = bf;
 			}
 		}

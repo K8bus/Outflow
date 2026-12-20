@@ -90,26 +90,42 @@ public final class CliffFacePhase {
 				int south = Math.min(lz + 1, 15);
 				int spanZ = south - north;
 
-				int diffZ = heights[lx][north] - heights[lx][south];
-				int diffX = heights[west][lz] - heights[east][lz];
+				int hC = heights[lx][lz];
+				int hN = heights[lx][north];
+				int hS = heights[lx][south];
+				int hW = heights[west][lz];
+				int hE = heights[east][lz];
+				int diffZ = hN - hS;
+				int diffX = hW - hE;
 
 				// Dokładny całkowitoliczbowy odpowiednik warunku sqrt((|diffX|/spanX)^2 + (|diffZ|/spanZ)^2) >= 2.0.
 				// Ponieważ spanX i spanZ wynoszą zawsze 1 lub 2, przeskalowanie przez 2 daje (dx2/2)^2 + (dz2/2)^2 >= 4 <=> dx2^2 + dz2^2 >= 16.
 				int dx2 = spanX == 2 ? diffX : (diffX << 1);
 				int dz2 = spanZ == 2 ? diffZ : (diffZ << 1);
 				if (dx2 * dx2 + dz2 * dz2 >= 16) {
-					int topY = heights[lx][lz];
+					int maxN = Math.max(Math.max(hN, hS), Math.max(hW, hE));
+					int minN = Math.min(Math.min(hN, hS), Math.min(hW, hE));
+					// Płaskie dno u podnóża klifu lub pod nawisem: brak spadku poniżej hC, więc nie malujemy kamiennego paska po trawie
+					if (hC - minN < 2) {
+						continue;
+					}
+					boolean isTopRim = maxN <= hC + 1;
+					// Na samej krawędzi/szczycie klifu zostawiamy 2 górne bloki darni/ziemi (nie odsłaniamy kamienia równo z trawą)
+					if (isTopRim && hC - minN < 3) {
+						continue;
+					}
 					int quartSlot = (bx << 2) | (lz >> 2);
 					byte badlandsState = badlandsQuarts[quartSlot];
 					if (badlandsState == 0) {
-						boolean isBadlands = chunk.getNoiseBiome(bx, topY >> 2, lz >> 2).is(BiomeTags.IS_BADLANDS);
+						boolean isBadlands = chunk.getNoiseBiome(bx, hC >> 2, lz >> 2).is(BiomeTags.IS_BADLANDS);
 						badlandsState = isBadlands ? (byte) 2 : (byte) 1;
 						badlandsQuarts[quartSlot] = badlandsState;
 					}
 					if (badlandsState == 2) {
 						continue;
 					}
-					stripTopsoil(chunk, sections, minSectionY, minY, minX + lx, lx, topY, minZ + lz, lz, pos);
+					int stripOffset = isTopRim ? 2 : 0;
+					stripTopsoil(chunk, sections, minSectionY, minY, minX + lx, lx, hC, stripOffset, minZ + lz, lz, pos);
 				}
 			}
 		}
@@ -160,6 +176,7 @@ public final class CliffFacePhase {
 			int wx,
 			int lx,
 			int topY,
+			int stripOffset,
 			int wz,
 			int lz,
 			BlockPos.MutableBlockPos pos
@@ -184,9 +201,10 @@ public final class CliffFacePhase {
 				break;
 			}
 		}
-		// Właściwa zamiana miękkiej warstwy wierzchniej na kamień lub łupek
+		// Właściwa zamiana miękkiej warstwy wierzchniej na kamień lub łupek (na górnej krawędzi zachowujemy stripOffset bloków darni/ziemi)
+		int startY = topY - stripOffset;
 		int stopY = Math.max(minY - 1, topY - stripDepth);
-		for (int y = topY; y > stopY; y--) {
+		for (int y = startY; y > stopY; y--) {
 			int secIdx = (y >> 4) - minSectionY;
 			if (secIdx < 0 || secIdx >= sections.length) {
 				continue;

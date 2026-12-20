@@ -49,16 +49,19 @@ final class SiaGlacierSolver {
 		int originBlockZ = macroMinZ - (halo << SiaGlacierConfig.CELL_SHIFT);
 		int spanBlocks = (gridW - 1) << SiaGlacierConfig.CELL_SHIFT;
 
-		float baseEla = profile.lerp(130.0f, 148.0f) + glacierCfg.elaOffsetBlocks;
-		float minScreenElev = baseEla - 28.0f;
+		boolean glacierWorld = glacierCfg.glacierWorldEnabled;
+		float baseEla = glacierWorld
+				? (mega.seaLevel - 16.0f + glacierCfg.elaOffsetBlocks)
+				: (profile.lerp(130.0f, 148.0f) + glacierCfg.elaOffsetBlocks);
+		float minScreenElev = glacierWorld ? (mega.seaLevel - 4.0f) : (baseEla - 28.0f);
 
 		FastHeightSampler heightSampler = FastHeightSampler.forCurrentThread(
 				ctx.chunkGenerator(), ctx.heightAccessor(), ctx.randomState()
 		);
 		BiomeResolver biomeResolver = ctx.chunkGenerator().getBiomeSource().createCachingResolver(ctx.randomState());
 
-		// 1. Ultraszybkie wstępne sito alpejskie
-		if (!SiaMassBalanceModel.passesAlpinePreScreen(mega, heightSampler, biomeResolver, originBlockX, originBlockZ, spanBlocks, minScreenElev, isMega)) {
+		// 1. Ultraszybkie wstępne sito alpejskie (pomijane w trybie Glacier World)
+		if (!glacierWorld && !SiaMassBalanceModel.passesAlpinePreScreen(mega, heightSampler, biomeResolver, originBlockX, originBlockZ, spanBlocks, minScreenElev, isMega)) {
 			return SiaGlacierField.EMPTY;
 		}
 

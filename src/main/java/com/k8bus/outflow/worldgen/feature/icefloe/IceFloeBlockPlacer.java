@@ -2,6 +2,7 @@ package com.k8bus.outflow.worldgen.feature.icefloe;
 
 import com.k8bus.outflow.worldgen.util.WorldgenMath;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -78,7 +79,8 @@ final class IceFloeBlockPlacer {
 	}
 
 	/**
-	 * Umieszcza płaską, cienką krę rzeczną na {@code Biomes.FROZEN_RIVER}.
+	 * Umieszcza płaską, cienką krę rzeczną na {@code Biomes.FROZEN_RIVER} z ciągłymi, łagodnymi
+	 * łatami śniegu (bez drobnych komórkowych odłamków {@code 1×1} / {@code +} z siatki Woronoja).
 	 */
 	static void placeRiverIcePan(
 			ChunkAccess chunk,
@@ -90,12 +92,14 @@ final class IceFloeBlockPlacer {
 			int y,
 			int wz,
 			int lz,
-			long cellHash,
 			boolean isOuterRim,
+			long seed,
 			BlockPos.MutableBlockPos pos
 	) {
-		int style = (int) ((cellHash >>> 48) & 7L);
-		BlockState baseIce = (isOuterRim || style < 5) ? ICE_STATE : PACKED_ICE_STATE;
+		double rWarpX = (WorldgenMath.fbm2D(wx * 0.025, wz * 0.025, seed ^ 0x5A1C3E71L, 2) - 0.5) * 14.0;
+		double rWarpZ = (WorldgenMath.fbm2D(wx * 0.025, wz * 0.025, seed ^ 0x9B4E2D13L, 2) - 0.5) * 14.0;
+		double frostField = WorldgenMath.fbm2D((wx + rWarpX) * 0.042, (wz + rWarpZ) * 0.042, seed ^ 0x3C71A9E5L, 2);
+		BlockState baseIce = (!isOuterRim && frostField > 0.56) ? PACKED_ICE_STATE : ICE_STATE;
 		pos.set(wx, y, wz);
 		chunk.setBlockState(pos, baseIce, 2);
 
@@ -113,7 +117,7 @@ final class IceFloeBlockPlacer {
 		if (!above.isAir() && !above.is(Blocks.SNOW)) {
 			return;
 		}
-		if (isOuterRim || style < 6) {
+		if (isOuterRim || frostField < 0.68) {
 			if (above.is(Blocks.SNOW)) {
 				pos.set(wx, capY, wz);
 				chunk.setBlockState(pos, AIR_STATE, 2);
@@ -488,13 +492,15 @@ final class IceFloeBlockPlacer {
 	}
 
 	/**
-	 * Sprawdza, czy w kwadratowym sąsiedztwie o promieniu {@link #SHORE_ANCHOR_RADIUS} wewnątrz bieżącego chunku
-	 * znajduje się stały ląd.
+	 * Sprawdza, czy w kwadratowym sąsiedztwie o promieniu {@link #SHORE_ANCHOR_RADIUS} znajduje się stały ląd.
 	 *
-	 * <p>WAŻNE: Nie odczytujemy sąsiednich chunków, ponieważ podczas fazy {@code FEATURES} sąsiad mógł jeszcze nie
-	 * wykonać {@code LOCAL_MODIFICATIONS} — odczyt sąsiada tworzyłby siatkę 16×16 na granicach chunków.
+	 * <p>Dla współrzędnych wewnątrz bieżącego chunku odczytuje bezpośrednio {@code sameSection}, a przy granicy
+	 * chunku bezpiecznie sięga do załadowanego sąsiada ({@link WorldGenLevel#hasChunk}), eliminując proste
+	 * cięcia lód/woda na krawędziach 16×16. Warunek sprawdza wyłącznie stały ląd, więc wynik nie zależy od
+	 * kolejności wykonywania {@code IceFloePhase} w sąsiednich chunkach.
 	 */
-	static boolean isNearShoreInChunk(
+	static boolean isNearShore(
+			WorldGenLevel level,
 			LevelChunkSection sameSection,
 			int minX,
 			int minZ,
@@ -505,14 +511,31 @@ final class IceFloeBlockPlacer {
 		int localY = y & 15;
 		int maxX = minX + 15;
 		int maxZ = minZ + 15;
+		int centerChunkX = minX >> 4;
+		int centerChunkZ = minZ >> 4;
 		for (int dx = -SHORE_ANCHOR_RADIUS; dx <= SHORE_ANCHOR_RADIUS; dx++) {
 			int nx = x + dx;
-			if (nx < minX || nx > maxX) continue;
+			boolean inX = nx >= minX && nx <= maxX;
 			for (int dz = -SHORE_ANCHOR_RADIUS; dz <= SHORE_ANCHOR_RADIUS; dz++) {
 				if (dx == 0 && dz == 0) continue;
 				int nz = z + dz;
-				if (nz < minZ || nz > maxZ) continue;
-				BlockState state = sameSection.getBlockState(nx - minX, localY, nz - minZ);
+				BlockState state;
+				if (inX && nz >= minZ && nz <= maxZ) {
+					state = sameSection.getBlockState(nx - minX, localY, nz - minZ);
+				} else {
+					int ncX = nx >> 4;
+					int ncZ = nz >> 4;
+					if ((ncX == centerChunkX && ncZ == centerChunkZ) || !level.hasChunk(ncX, ncZ)) {
+						continue;
+					}
+					ChunkAccess nc = level.getChunk(ncX, ncZ);
+					LevelChunkSection[] nSections = nc.getSections();
+					int nSecIdx = (y >> 4) - nc.getMinSectionY();
+					if (nSecIdx < 0 || nSecIdx >= nSections.length || nSections[nSecIdx].hasOnlyAir()) {
+						continue;
+					}
+					state = nSections[nSecIdx].getBlockState(nx & 15, localY, nz & 15);
+				}
 				boolean isSolidLand = !state.isAir()
 						&& !state.is(Blocks.ICE)
 						&& !state.is(Blocks.PACKED_ICE)

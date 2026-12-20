@@ -3,7 +3,7 @@
 > **Mod Version:** `0.1.2+26.3` (`mod_id = outflow`)  
 > **Primary Target Platform (`main`):** Minecraft `26.3` · Fabric Loader `>=0.20.1` · Fabric API `0.166.2+26.3` · Java `25` *(see [VERSION_DIFFERENCES.md](VERSION_DIFFERENCES.md) for `26.1.2`, `1.21.1`, and `26.4-rc-1` ports)*  
 > **Scaling & Concurrency:** Automatic **Vanilla** vs **Lithosphere** detection (`ScalePreset` / `MegaPresetDetector`) · Full **C2ME** parallel worldgen support (lock-free cross-region solving, single-flight `CompletableFuture` deduplication, shared tile caching)  
-> **Codebase Organization:** Modular Single-Responsibility architecture — `184` focused Java files (`41,063` lines, `~223` avg lines/file) across `config`, `compat`, `mixin`, `client`, and `13` `worldgen.*` domain packages under `com.k8bus.outflow`
+> **Codebase Organization:** Modular Single-Responsibility architecture — `187` focused Java files (`42,299` lines, `~226` avg lines/file) across `config`, `compat`, `mixin`, `client`, and `13` `worldgen.*` domain packages under `com.k8bus.outflow`
 
 ---
 
@@ -64,16 +64,15 @@ This architecture enables five core properties:
 ## 2. Mod Initialization & Chunk Generation Pipeline
 
 `Outflow.onInitialize()` registers:
-1. **Block `outflow:tarn_marker`** — a replaceable, non-colliding, non-occluding marker block (`replaceable().noCollision().noOcclusion()`) placed inside lake basins and bound to **POI `outflow:alpine_tarn`** (`maxTickets = 0`, `validRange = 1`), tagged under `#minecraft:islake`.
-2. **3 feature type codecs (`BuiltInRegistries.FEATURE_TYPE`)**:
+1. **3 feature type codecs (`BuiltInRegistries.FEATURE_TYPE`)**:
    - `outflow:alpine_tarn_lake` → `worldgen.lake.AlpineTarnFeature.CODEC`
    - `outflow:cliff_face` → `worldgen.feature.CliffFaceFeature.CODEC`
    - `outflow:ice_floe` → `worldgen.feature.IceFloeFeature.CODEC`
-3. **Overworld biome modifications (`Fabric BiomeModifications`)**:
+2. **Overworld biome modifications (`Fabric BiomeModifications`)**:
    - `GenerationStep.Decoration.LOCAL_MODIFICATIONS`: attaches `ALPINE_TARN_PLACED`, followed immediately by `CLIFF_FACE_PLACED` (`BiomeSelectors.foundInOverworld()`).
    - `GenerationStep.Decoration.TOP_LAYER_MODIFICATION`: attaches `ICE_FLOE_PLACED` (executes **after** vanilla `freeze_top_layer`).
    - `ModificationPhase.REPLACEMENTS`: removes vanilla `minecraft:spring_water` from `FLUID_SPRINGS` in `#minecraft:is_mountain` biomes so random wall springs do not disrupt alpine hydrology.
-4. **Command tree `/outflow`** via `OutflowRegionCommand.register()`.
+3. **Command tree `/outflow`** via `OutflowRegionCommand.register()`.
 
 ### Chunk Generation Execution Order
 
@@ -87,15 +86,15 @@ flowchart TD
     P2 --> F_TARN["Feature 1: AlpineTarnFeature (5-stage chunk orchestrator)"]
     F_TARN --> T1["2.1 LakeChunkPlacer + BasinGlacierPlacer: Priority-Flood lakes & ICE_SHOVE_PLAINS"]
     T1 --> T2["2.2 BasinGlacierSystem: standalone valley glaciers"]
-    T2 --> T3["2.3 SiaChunkPlacer + GlacialConduitCarver: SIA glacier field + 3D calving cliffs + 3D hydrology"]
+    T2 --> T3["2.3 SiaChunkPlacer + GlacialConduitCarver + SiaMoulinCarver: SIA glacier field + 3D calving cliffs + 3D hydrology + moulins"]
     T3 --> T4["2.4 OutflowRiverCarver: Dijkstra lake outflow rivers (ENABLE_OUTFLOW_RIVERS && ENABLE_RIVERS)"]
     T4 --> T5["2.5 RegionalRiverCarver: regional rivers & coastal meanders (ENABLE_RIVERS)"]
     T5 --> F_CLIFF["Feature 2: CliffFaceFeature -> CliffFacePhase\nStrips up to 8 b of soft topsoil on slopes dx2^2 + dz2^2 >= 16\n(excludes badlands & glacier ice)"]
     F_CLIFF --> P3["Stage 3: FLUID_SPRINGS & VEGETAL_DECORATION\n(spring_water removed in mountains; trees & flora generate)"]
     P3 --> P4["Stage 4: TOP_LAYER_MODIFICATION (SnowAndFreezeFeatureMixin + IceFloeFeature)"]
     P4 --> F_FLOE["Feature 3: IceFloeFeature"]
-    F_FLOE --> FL1["4.1 IceFloePhase.apply(): non-periodic Voronoi floes (18.0 / 10.5 / 6.4 b), per-block SIA lagoon blend & proglacial clear-water cleanup"]
-    FL1 --> FL2["4.2 SiaGlacierField.smoothGlacierSnowInChunk():\n• SiaTreeRemover: strips stray trees on glacier ice\n• SiaIceLayerPostSmoother: pure ice smoothing + cliff crown rounding\n• SiaSnowPostSmoother + SiaSnowSurfaceGrid: global snow smoothing"]
+    F_FLOE --> FL1["4.1 IceFloePhase.apply(): non-periodic Voronoi floes (18.0 / 10.5 / 6.4 b), river turtle-shell floes + 3x3 quart shoreline regime guard"]
+    FL1 --> FL2["4.2 SiaGlacierField.smoothGlacierSnowInChunk():\n• SiaTreeRemover: strips stray trees on glacier ice\n• SiaIceLayerPostSmoother: pure ice smoothing + cliff crown rounding\n• SiaSnowPostSmoother + SiaSnowSurfaceGrid: 5-pass snow smoothing\n• SiaSnowCornicePlacer: calving-cliff/plateau cornices\n• SiaWinterCanopyAndDriftPlacer: heavy canopy caps & trunk/structure drifts"]
 ```
 
 ---
@@ -111,29 +110,28 @@ flowchart LR
     MA -->|"NanoBucket"| N["Level 3: NanoRegion\n(NanoRegionRasterizer)\n64 x 64 b (4x4 chunks)\n4,096 columns · bitflags · EMPTY singleton"]
 ```
 
-### 3.1. Scale Profiles (`RegionProfile`: Vanilla vs Lithosphere)
+### 3.1. Scale Profiles (`RegionProfile`: 4 Presets)
 
 Profile selection is fully automatic (`RegionProfile.detectProfile` / `BasinProfileResolver` via `MegaPresetDetector` & `ScalePreset`):
-- Supports `AUTO`, `VANILLA`, and `MEGA` presets configurable via `config/outflow/outflow.json`, `/outflow config preset`, or Mod Menu.
+- Supports **`AUTO`** plus **4 explicit scale presets**: **`VANILLA`**, **`MEDIUM`**, **`LARGE`**, and **`MEGA`** — configurable via `config/outflow/outflow.json`, `/outflow config preset`, or Mod Menu.
 - In `AUTO` mode, inspects loaded mod IDs (**Tectonic**, **Lithosphere**, **Terratonic**, **JJ Thunder To The Max**), datapack namespaces, and Overworld height heuristics. The resolved profile is cached per `worldSeed`.
 
-| Parameter | `RegionProfile.VANILLA` | `RegionProfile.LITHOSPHERE` | Purpose |
-| --- | --- | --- | --- |
-| `petaSize` (`petaShift`) | `32,768` b (`15`) | `65,536` b (`16`) | Continental Peta region side length |
-| `petaCellSize` (`petaCellShift`) | `512` b (`9`) | `1,024` b (`10`) | Peta grid stride (`64×64` core) |
-| `petaHaloCells` | `12` (±6,144 b) | `12` (±12,288 b) | Halo margin on each side (`88×88` total) |
-| `megaSize` (`megaShift`) | `4,096` b (`12`) | `8,192` b (`13`) | Watershed Mega region side length (`8×8` per Peta) |
-| `megaCellSize` (`megaCellShift`) | `64` b (`6`) | `128` b (`7`) | Mega grid stride (`64×64` core) |
-| `megaHaloCells` | `12` (±768 b) | `12` (±1,536 b) | Halo margin on each side (`88×88` total) |
-| `macroSize` (`macroShift`) | `512` b (`9`) | `1,024` b (`10`) | Valley Macro region side length (`8×8` per Mega) |
-| `macroCellSize` (`macroCellShift`) | `4` b (`2`) | `8` b (`3`) | 3D lake basin grid stride (`128×128`) |
-| `nanoSize` (`nanoShift`) | `64` b (`6`) | `64` b (`6`) | Fixed Nano tile side length (`4×4` chunks) |
-| `nanosPerMacroCount` | `64` (`8×8`) | `256` (`16×16`) | Nano buckets per Macro region |
-| `minPetaRiverPortalFlux` / `Glacier` | `5.0` / `5.0` | `5.0` / `5.0` | Flux threshold for `Mega↔Mega` portals (1 Peta cell = 64 Mega cells) |
-| `minRiverPortalFlux` / `Glacier` | `10.0` / `8.0` | `10.0` / `8.0` | Flux threshold for `Macro↔Macro` portals (Mega cell units) |
-| `baseMaxIceWallHeight` | `22.0` b | `32.0` b | Base alpine calving cliff height scale |
-| `glacierExtentPad` | `160` b | `256` b | Padding for seamless glacier tongues crossing Macro borders |
-| `ENABLE_RIVERS` (global volatile flag) | `false` (default) | `false` (default) | Master switch for `OutflowRiverSystem`, `RegionalRiverSystem`, and 3D `GlacialHydrologySystem` |
+| Parameter | `VANILLA` | `MEDIUM` | `LARGE` | `MEGA` | Purpose |
+| --- | --- | --- | --- | --- | --- |
+| `petaSize` (`petaShift`) | `32,768` b (`15`) | `32,768` b (`15`) | `65,536` b (`16`) | `65,536` b (`16`) | Continental Peta region side length |
+| `petaCellSize` (`petaCellShift`) | `512` b (`9`) | `512` b (`9`) | `1,024` b (`10`) | `1,024` b (`10`) | Peta grid stride (`64×64` core) |
+| `petaHaloCells` | `12` (±6,144 b) | `12` (±6,144 b) | `12` (±12,288 b) | `12` (±12,288 b) | Halo margin on each side (`88×88` total) |
+| `megaSize` (`megaShift`) | `4,096` b (`12`) | `4,096` b (`12`) | `8,192` b (`13`) | `8,192` b (`13`) | Watershed Mega region side length (`8×8` per Peta) |
+| `megaCellSize` (`megaCellShift`) | `64` b (`6`) | `64` b (`6`) | `128` b (`7`) | `128` b (`7`) | Mega grid stride (`64×64` core) |
+| `megaHaloCells` | `12` (±768 b) | `12` (±768 b) | `12` (±1,536 b) | `12` (±1,536 b) | Halo margin on each side (`88×88` total) |
+| `macroSize` (`macroShift`) | `512` b (`9`) | `512` b (`9`) | `1,024` b (`10`) | `1,024` b (`10`) | Valley Macro region side length (`8×8` per Mega) |
+| `macroCellSize` (`macroCellShift`) | `4` b (`2`) | `4` b (`2`) | `8` b (`3`) | `8` b (`3`) | 3D lake basin grid stride (`128×128`) |
+| `nanoSize` (`nanoShift`) | `64` b (`6`) | `64` b (`6`) | `64` b (`6`) | `64` b (`6`) | Fixed Nano tile side length (`4×4` chunks) |
+| `nanosPerMacroCount` | `64` (`8×8`) | `64` (`8×8`) | `256` (`16×16`) | `256` (`16×16`) | Nano buckets per Macro region |
+| `baseMaxIceWallHeight` | `22.0` b | `25.5` b | `28.5` b | `32.0` b | Base alpine calving cliff height scale |
+| `glacierExtentPad` | `160` b | `192` b | `224` b | `256` b | Padding for seamless glacier tongues crossing Macro borders |
+| `scaleBlend` / `megaGrid` | `0.00` / `false` | `0.35` / `false` | `0.70` / `true` | `1.00` / `true` | Continuous scaling & grid family selector |
+| `ENABLE_RIVERS` (global volatile flag) | `false` (default) | `false` (default) | `false` (default) | `false` (default) | Master switch for `OutflowRiverSystem`, `RegionalRiverSystem`, and 3D `GlacialHydrologySystem` |
 
 ### 3.2. Level 0: `PetaRegion` (Continental 2D Router)
 
@@ -258,7 +256,6 @@ Lake detection operates on grids aligned 1:1 with `MacroRegion` (`512×512` in V
    - `AlpineTarnFeature` is a thin 5-stage Minecraft `Feature` orchestrator for `LOCAL_MODIFICATIONS`.
    - `LakeChunkPlacer` fills basins with `WATER` (or `ICE` on frozen surfaces) and paints the biome column upward via `ChunkColumnUtil.setBiomeColumnUpwardsFast` (`FROZEN_OCEAN` / `OCEAN` / `LUKEWARM_OCEAN`, preserving swamp water tint in swamps).
    - `LakeBedPalette` converts lake beds according to `LakeBedTheme`, populates `SEAGRASS` and shallow warm `LILY_PAD`s, and places a thin 3-block sub-bed cave seal (`STONE`, `DEEPSLATE` below `Y=0`, `SANDSTONE` in deserts, `TERRACOTTA` in badlands).
-   - Places `outflow:tarn_marker` (`outflow:alpine_tarn` POI).
 
 #### `BasinProfile` Comparison (`BasinProfile` & `BasinProfileResolver`)
 
@@ -525,7 +522,7 @@ Registered in `OutflowRegionCommand` (Fabric Command API v2) and delegated to fo
 | `/outflow glacier scale <multiplier>` | `GlacierDiagnosticCommand` | `float` in `[0.25 .. 3.0]` | Updates `BasinGlacierSystem.wallHeightScale` (glacier thickness & ice-shove height multiplier) at runtime and clears caches. |
 | `/outflow river` | `RiverDiagnosticCommand` | — | Inspects regional rivers, outflow rivers, coastal meanders (`Y=63/64 → ocean Y=62`), estuaries, and glacial conduits in the current `MacroRegion`. |
 | `/outflow river on\|off\|toggle` | `RiverDiagnosticCommand` | — | Toggles `RegionProfile.ENABLE_RIVERS` (default `false`) and clears all caches. |
-| `/outflow config [reload\|preset <mode>]` | `ConfigDiagnosticCommand` | optional subcommand | Inspects active config preset/paths, reloads `config/outflow/*.json` from disk, or switches scale preset (`auto` \| `vanilla` \| `mega`). |
+| `/outflow config [reload\|preset <mode>]` | `ConfigDiagnosticCommand` | optional subcommand | Inspects active config preset/paths (incl. `glacierWorld`), reloads `config/outflow/*.json` from disk, or switches scale preset (`auto` \| `vanilla` \| `medium` \| `large` \| `mega`). |
 
 ---
 
@@ -558,12 +555,14 @@ Registered in `OutflowRegionCommand` (Fabric Command API v2) and delegated to fo
 ### Detailed Class Inventory (`src/main/java/com/k8bus/outflow/`)
 
 #### Root, Config & Mixins
-- `Outflow.java` (`136`) — `ModInitializer`: loads `OutflowConfig`, registers `TARN_MARKER`, `alpine_tarn` POI, feature codecs, `BiomeModifications`, mountain `spring_water` removal, and `/outflow` commands.
-- `config/` (`8` files) — `OutflowConfig.java` (`266`), `MegaPresetDetector.java` (`241`), `MainConfig.java` (`145`), `GlacierConfig.java` (`58`), `RiverConfig.java` (`47`), `LakeConfig.java` (`36`), `FeatureConfig.java` (`31`), `ScalePreset.java` (`30`).
-- `mixin/SteepSlopeMixin.java` (`29`) & `mixin/LazyXZConditionAccessor.java` (`20`) — Gradient-based steep-slope condition (`>= 4`) during `SURFACE`.
-- `mixin/StructureMixin.java` (`115`), `mixin/StructureCheckMixin.java` (`48`), `mixin/JigsawPlacerMixin.java` (`55`) — Injection hooks into `Structure`, `StructureCheck`, and `JigsawPlacement$Placer` for `LakeStructureGuard`.
-- `mixin/SnowAndFreezeFeatureMixin.java` — Guards vanilla `SnowAndFreezeFeature` (`Biome.shouldFreeze`) against cross-chunk Voronoi biome bleeding on proglacial/lake `COLD_OCEAN`/`OCEAN`/`LUKEWARM_OCEAN` water columns.
-- `mixin/ExampleMixin.java` (`22`) — Template Fabric mixin stub.
+- `Outflow.java` — `ModInitializer`: loads `OutflowConfig`, registers feature codecs, `BiomeModifications`, mountain `spring_water` removal, and `/outflow` commands (`tarn_marker` / `alpine_tarn` POI removed in `0.1.2`).
+- `config/` (`8` files) — `OutflowConfig.java`, `MegaPresetDetector.java`, `MainConfig.java`, `GlacierConfig.java` (incl. `glacierWorldEnabled`, `moulinsEnabled`), `RiverConfig.java`, `LakeConfig.java`, `FeatureConfig.java`, `ScalePreset.java` (`AUTO`, `VANILLA`, `MEDIUM`, `LARGE`, `MEGA`).
+- `compat/` & `compat/dh/` (`3` files) — `OutflowLodHelper.java` (shared LOD glacier/lake material & temperature helpers, incl. `glacierWorldEnabled`), `OutflowOverworldTracker.java`, and `dh/DhOutflowSurfaceBridge.java` (Distant Horizons `3.4.1-26.3` surface integration).
+- `mixin/BiomeMixin.java` — When `glacierWorldEnabled` is active, forces `warmEnoughToRain → false` and `getPrecipitationAt → SNOW` across all Overworld biomes.
+- `mixin/SteepSlopeMixin.java` & `mixin/LazyXZConditionAccessor.java` — Gradient-based steep-slope condition (`>= 4`) during `SURFACE`.
+- `mixin/StructureMixin.java`, `mixin/StructureCheckMixin.java`, `mixin/JigsawPlacerMixin.java` — Injection hooks into `Structure`, `StructureCheck`, and `JigsawPlacement$Placer` for `LakeStructureGuard`.
+- `mixin/SnowAndFreezeFeatureMixin.java` — Guards vanilla `SnowAndFreezeFeature` against cross-chunk Voronoi biome bleeding on lake/lagoon water (bypassed for freezes in `glacierWorldEnabled`), preserves multi-layer snow (`LAYERS > 1`), and keeps bare `SNOW_BLOCK` (`layers = 0`) steps uncovered.
+- `mixin/ExampleMixin.java` — Template Fabric mixin stub.
 
 #### `worldgen/util/` (`7` files)
 - `MinDoubleHeap.java` (`78`), `MinFloatHeap.java` (`74`), `MinLongHeap.java` (`65`) — Primitive zero-boxing binary min-heaps shared across Dijkstra, Priority-Flood, and glacial hydrology solvers.
@@ -590,7 +589,7 @@ Registered in `OutflowRegionCommand` (Fabric Command API v2) and delegated to fo
 - `LakeBasinData.java` (`494`) & `ResolvedGridWaterworks.java` (`21`) — Lake basin data model, AABB/flood queries, priority comparison.
 - `LakeHeightTileCache.java` (`268`), `LakeHeightCache.java` (`154`) & `LakeFloodWorkspace.java` (`84`) — Parallel `32×32`-cell height tile cache, open-addressing cell height cache (reusing `SiaTerrainTileCache`), and reusable Priority-Flood workspace.
 - `LakeCandidateScanner.java` (`114`), `LakeBasinDiscovery.java` (`528`), `LakeRimValidator.java` (`91`), `LakeSpillPointFinder.java` (`138`), `LakeCaveShellSealer.java` (`449`) — Parallel `66×66` scan, Priority-Flood basin discovery, 3D cave-free rim check, cave shell sealing, spillover anchor extraction.
-- `LakeBedPalette.java` (`313`) & `LakeChunkPlacer.java` (`561`) — Lake-bed theming, cave floor sealing, aquatic flora, biome painting, and `tarn_marker` placement.
+- `LakeBedPalette.java` & `LakeChunkPlacer.java` — Lake-bed theming (multi-block downward bed painting on steep drops), cave floor sealing, aquatic flora, biome painting, and `glacierWorldEnabled` freeze override.
 - `LakeWaterworksCache.java` (`290`) — `RAW_GRID_CACHE`, `RESOLVED_GRID_CACHE`, parallel `3×3` neighbor grid solve & deduplication, loading-screen progress counters.
 
 #### `worldgen/structure/` (`5` files)
@@ -618,13 +617,16 @@ Registered in `OutflowRegionCommand` (Fabric Command API v2) and delegated to fo
 #### `worldgen/river/outflow/` (`7` files)
 - `OutflowRiverSystem.java` (`139`), `OutflowRiverData.java` (`163`), `PlungePool.java` (`26`), `OutflowRiverPathfinder.java` (`555`), `OutflowRiverBuilder.java` (`287`), `OutflowRiverCarver.java` (`425`), `OutflowRiverColumnWriter.java` (`337`).
 
-#### `worldgen/glacier/sia/` (`27` files)
-- `SiaGlacierField.java` (`650`) — Public façade, `RAW_CACHE`/`CACHE`, column/box queries, chunk placement & post-smoothing entry points.
-- `SiaBoundaryStitcher.java` (`663`) — Border-invariant cross-`MacroRegion` stitching (`BLEND_CELLS = 4`).
-- `SiaGlacierConfig.java` (`129`), `SiaTerrainTileCache.java` (`375`), `SiaGridHelpers.java` (`208`), `SiaColumnSample.java` (`185`), `SiaBlockPalette.java` (`260`), `SiaStructureProtection.java` (`194`).
-- `SiaGlacierSolver.java` (`167`), `SiaMassBalanceModel.java` (`429`), `SiaDiffusionSolver.java` (`325`), `SiaSurfaceSmoother.java` (`128`), `SiaGlacialImpoundSolver.java` (`596`), `SiaCalvingEngine.java` (`310`), `SiaCollisionAnalyzer.java` (`513`), `SiaMorphologyBuilder.java` (`575`).
-- `SiaBicubicSampler.java` (`207`), `SiaColumnEvaluator.java` (`1,058`), `SiaCliffColumnEvaluator.java` (`428`), `SiaCliffProfile3D.java` (`245`), `SiaProglacialEvaluator.java` (`103`), `SiaIcebergSampler.java` (`165`), `SiaChunkPlacer.java` (`654`).
-- `SiaTreeRemover.java` (`303`), `SiaIceLayerPostSmoother.java` (`404`), `SiaSnowSurfaceGrid.java` (`652`), `SiaSnowPostSmoother.java` (`375`).
+#### `worldgen/glacier/sia/`
+- `SiaGlacierField.java` — Public façade, `RAW_CACHE`/`CACHE`, column/box queries, chunk placement & post-smoothing entry points.
+- `SiaBoundaryStitcher.java` — Border-invariant cross-`MacroRegion` stitching (`BLEND_CELLS = 4`).
+- `SiaGlacierConfig.java`, `SiaTerrainTileCache.java` (incl. `FLAG_STONY_PEAK` & `glacierWorldEnabled`), `SiaGridHelpers.java`, `SiaColumnSample.java`, `SiaBlockPalette.java`, `SiaStructureProtection.java`.
+- `SiaGlacierSolver.java`, `SiaMassBalanceModel.java` (incl. `STONY_PEAKS` pocket glaciers), `SiaDiffusionSolver.java`, `SiaSurfaceSmoother.java`, `SiaGlacialImpoundSolver.java`, `SiaCalvingEngine.java`, `SiaCollisionAnalyzer.java`, `SiaMorphologyBuilder.java`.
+- `SiaBicubicSampler.java`, `SiaColumnEvaluator.java`, `SiaCliffColumnEvaluator.java`, `SiaCliffProfile3D.java`, `SiaProglacialEvaluator.java`, `SiaIcebergSampler.java`, `SiaChunkPlacer.java`.
+- `SiaMoulinCarver.java` & `SiaMoulinChuteCarver.java` — Deterministic `6×6`-chunk sector moulins probing open subglacial caves and carving spiral ice shafts without crossing chunk borders.
+- `SiaTreeRemover.java`, `SiaIceLayerPostSmoother.java`, `SiaSnowSurfaceGrid.java`, `SiaSnowPostSmoother.java` (5-pass smoothing, uniform `0..7` 1/8-block slope buckets on `SNOW_BLOCK`).
+- `SiaSnowCornicePlacer.java` — Stage 3 wind-blown `SNOW_BLOCK` cornices integrated with `SiaSnowPostSmoother`'s smoothed `h[]` heightfield on full calving cliffs over lakes & plateaus (excluded in a `5×5` neighborhood around crevasses, enclosed pits/moulins, and isolated diagonal corners).
+- `SiaWinterCanopyAndDriftPlacer.java` — Stage 4 pure-physics wind-driven snow pass (no `structureBoxes` filter; runs after `SURFACE_STRUCTURES` and `VEGETAL_DECORATION`): multi-tier alpine canopy caps (`SNOW[1..7]`, `SNOW_BLOCK` deep inside wide dense crowns, `±4` cross-chunk `ensureCanWrite` margin for overhanging branches), sky-exposed roof/ruin drifts (`SNOW[1..7]`), leeward snowdrift banks around trunks and any real 3+-block walls (up to `1 SNOW_BLOCK + SNOW[5]`), and exterior wall-trench/eave filling.
 
 #### `worldgen/glacier/hydrology/` (`12` files)
 - `GlacialHydrologySystem.java` (`99`), `GlacialHydrologyData.java` (`54`), `GlacialConduit.java` (`109`), `GlacialConduitKind.java` (`15`), `GlacialPhysicsConstants.java` (`50`), `GlacialPotentialDagSolver.java` (`310`), `GlacialBasinRouter.java` (`397`), `SubglacialGlaDSIterator.java` (`224`), `GlacialGlaDSSolver.java` (`537`), `GlacialConduitSpline3D.java` (`222`), `GlacialConduitBuilder.java` (`449`), `GlacialConduitCarver.java` (`531`).
@@ -643,5 +645,4 @@ Registered in `OutflowRegionCommand` (Fabric Command API v2) and delegated to fo
 | `data/outflow/worldgen/feature/{alpine_tarn_lake,cliff_face,ice_floe}.json` | Configured feature definitions. |
 | `data/outflow/worldgen/placed_feature/{alpine_tarn_lake,cliff_face,ice_floe}.json` | Placed feature definitions. |
 | `data/outflow/worldgen/biome/alpine_tarn.json` | `outflow:alpine_tarn` biome definition. |
-| `data/outflow/point_of_interest_type/alpine_tarn.json` & `data/minecraft/tags/point_of_interest_type/islake.json` | `outflow:alpine_tarn` POI definition and `#minecraft:islake` tag binding. |
 | `fabric.mod.json`, `outflow.mixins.json`, `outflow.accesswidener` | Fabric mod metadata, mixin registry (Java 25), and access widener. |

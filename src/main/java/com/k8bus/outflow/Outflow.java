@@ -8,7 +8,6 @@ import com.k8bus.outflow.worldgen.feature.IceFloeFeature;
 import com.k8bus.outflow.worldgen.lake.AlpineTarnFeature;
 import com.k8bus.outflow.worldgen.region.OutflowRegionCommand;
 import com.k8bus.outflow.worldgen.region.OutflowRegions;
-import java.util.Set;
 import java.util.function.Predicate;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
@@ -23,9 +22,6 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.tags.BiomeTags;
-import net.minecraft.world.entity.ai.village.poi.PoiTypes;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
@@ -34,17 +30,14 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Główny punkt wejścia moda Outflow po stronie wspólnej (serwer i klient).
- * Odpowiada za wczytanie konfiguracji, rejestrację bloków, punktów zainteresowania (POI),
- * cech generacji terenu, modyfikacji biomów, nasłuchiwaczy datapacków oraz komend.
+ * Odpowiada za wczytanie konfiguracji, rejestrację cech generacji terenu,
+ * modyfikacji biomów, nasłuchiwaczy datapacków oraz komend.
  */
 public class Outflow implements ModInitializer {
 	/** Identyfikator moda używany jako przestrzeń nazw wszystkich jego zasobów. */
 	public static final String MOD_ID = "outflow";
 	/** Logger moda Outflow. */
 	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
-
-	/** Zastępowalny, bezkolizyjny blok znacznika służący do oznaczania stawów wysokogórskich (POI). */
-	public static Block TARN_MARKER;
 
 	/** Instancja cechy generującej jeziora wysokogórskie (alpejskie stawy). */
 	public static final Feature ALPINE_TARN_FEATURE = AlpineTarnFeature.INSTANCE;
@@ -69,24 +62,12 @@ public class Outflow implements ModInitializer {
 
 	/**
 	 * Inicjalizuje mod podczas uruchamiania gry: wczytuje pliki konfiguracyjne z {@code config/outflow/},
-	 * rejestruje bloki, POI, typy cech, modyfikacje biomów Overworldu, detekcję datapacków oraz komendy.
+	 * rejestruje typy cech, modyfikacje biomów Overworldu, detekcję datapacków oraz komendy.
 	 */
 	@Override
 	public void onInitialize() {
 		LOGGER.info("Initializing Outflow / Zenith Phase...");
 		OutflowConfig.load();
-
-		// Rejestracja bloku znacznika stawów górskich oraz powiązanego punktu zainteresowania (POI)
-		ResourceKey<Block> markerKey = ResourceKey.create(Registries.BLOCK, id("tarn_marker"));
-		TARN_MARKER = new Block(BlockBehaviour.Properties.of().replaceable().noCollision().noOcclusion().setId(markerKey));
-		Registry.register(BuiltInRegistries.BLOCK, markerKey, TARN_MARKER);
-		PoiTypes.register(
-				BuiltInRegistries.POINT_OF_INTEREST_TYPE,
-				ResourceKey.create(Registries.POINT_OF_INTEREST_TYPE, id("alpine_tarn")),
-				Set.copyOf(TARN_MARKER.getStateDefinition().getPossibleStates()),
-				0,
-				1
-		);
 
 		// Rejestracja kodeków niestandardowych typów cech generacji terenu
 		Registry.register(BuiltInRegistries.FEATURE_TYPE, id("alpine_tarn_lake"), AlpineTarnFeature.CODEC);

@@ -156,11 +156,16 @@ public final class IceFloePhase {
 				int quartSlot = (bx << 2) | (lz >> 2);
 				byte regime = quartRegime[quartSlot];
 				if (regime == REGIME_UNKNOWN) {
-					Holder<Biome> colBiome = chunk.getNoiseBiome(bx, y >> 2, lz >> 2);
+					int by = y >> 2;
+					int bz = lz >> 2;
+					Holder<Biome> colBiome = chunk.getNoiseBiome(bx, by, bz);
 					if (colBiome.is(Biomes.FROZEN_RIVER)) {
 						regime = REGIME_FROZEN_RIVER;
 					} else if (colBiome.is(Biomes.COLD_OCEAN)) {
 						regime = REGIME_GLACIER_LAGOON;
+					} else if (isNearFrozenRiverBiome(level, chunk, chunkX, chunkZ, bx, by, bz)) {
+						// Pas brzegowy rzeki zachodzący na sąsiedni quart biomu (np. snowy_plains)
+						regime = REGIME_FROZEN_RIVER;
 					} else {
 						regime = REGIME_FROZEN_LAKE;
 					}
@@ -179,10 +184,10 @@ public final class IceFloePhase {
 
 				if (regime == REGIME_FROZEN_RIVER) {
 					applyFrozenRiverColumn(
-							chunk, sections, minSectionY, maxY,
+							level, chunk, sections, minSectionY, maxY,
 							minX, minZ, wx, lx, y, wz, lz,
 							section, hadSnowCap, waterBelow,
-							plate, cellRand, cellGapJitter, leadWave, pos
+							plate, leadWave, seed, pos
 					);
 				} else {
 					double lagoonMix = (regime == REGIME_GLACIER_LAGOON) ? 1.0 : 0.0;
@@ -212,14 +217,14 @@ public final class IceFloePhase {
 					}
 					if (lagoonMix > 0.01) {
 						applyGlacierLagoonColumn(
-								chunk, sections, minY, minSectionY, maxY,
+								level, chunk, sections, minY, minSectionY, maxY,
 								minX, minZ, wx, lx, y, wz, lz,
 								section, hadSnowCap, waterBelow,
 								plate, ccx, ccz, cellRand, cellGapJitter, leadWave, lagoonMix, seed, pos
 						);
 					} else {
 						applyFrozenLakeColumn(
-								chunk, sections, minY, minSectionY, maxY,
+								level, chunk, sections, minY, minSectionY, maxY,
 								minX, minZ, wx, lx, y, wz, lz,
 								section, hadSnowCap, waterBelow,
 								plate, ccx, ccz, cellRand, cellGapJitter, leadWave, seed, pos
@@ -236,6 +241,7 @@ public final class IceFloePhase {
 	 * rozdzielone ciemnymi kanałami wody roztopowej oraz otoczone podwodnymi półkami błękitnego lodu.
 	 */
 	private static void applyGlacierLagoonColumn(
+			WorldGenLevel level,
 			ChunkAccess chunk,
 			LevelChunkSection[] sections,
 			int minY,
@@ -295,7 +301,7 @@ public final class IceFloePhase {
 
 		boolean openWater = plateDropped || plate.edgeDist < gapThresh;
 		if (openWater) {
-			boolean nearLand = IceFloeBlockPlacer.isNearShoreInChunk(section, minX, minZ, wx, y, wz);
+			boolean nearLand = IceFloeBlockPlacer.isNearShore(level, section, minX, minZ, wx, y, wz);
 			if (waterBelow && !nearLand) {
 				if (hadSnowCap) {
 					pos.set(wx, y + 1, wz);
@@ -331,6 +337,7 @@ public final class IceFloePhase {
 	 * białymi szwami spiętrzeń oraz szerokimi jęzorami nawianego śniegu.
 	 */
 	private static void applyFrozenLakeColumn(
+			WorldGenLevel level,
 			ChunkAccess chunk,
 			LevelChunkSection[] sections,
 			int minY,
@@ -370,6 +377,7 @@ public final class IceFloePhase {
 		boolean openWater;
 		double activeGapThresh;
 		boolean isPressureSeam;
+		boolean isCrackEdge;
 
 		if (thawField < 0.28) {
 			// Otwarta płonia / zatoka odmarzania: wyraźnie rozdzielone wyspy lodu na otwartej wodzie
@@ -377,6 +385,7 @@ public final class IceFloePhase {
 			activeGapThresh = Math.max(0.118, (0.135 + cellGapJitter * 0.5) * (plate.sizeClass == 0 ? 0.94 : 1.0));
 			openWater = cellRand > keepProb || plate.edgeDist < activeGapThresh;
 			isPressureSeam = !openWater && plate.edgeDist < activeGapThresh + 0.055;
+			isCrackEdge = isPressureSeam;
 		} else if (thawField < 0.50) {
 			// Strefa spękań w pasmach dryfu: otwieramy głównie pasma leadBand (bez zamkniętej siatki wielokątów)
 			boolean inLeadCorridor = leadBand > 0.55;
@@ -386,6 +395,8 @@ public final class IceFloePhase {
 			boolean bayDrop = leadBand > 0.66 && cellRand > 0.48;
 			openWater = openMacro || bayDrop;
 			isPressureSeam = !openWater && plate.edgeDist < 0.072;
+			isCrackEdge = (activeGapThresh > 0.0 && plate.macroEdgeDist < activeGapThresh + 0.055)
+					|| (leadBand > 0.62 && plate.edgeDist < 0.09);
 		} else {
 			// Zwarta zamarznięta tafla jeziora: pojedyncze szerokie kanały tam gdzie pasmo bardzo silne, reszta lita z szwami
 			double macroLeadThresh = leadBand > 0.78 ? (0.112 + (leadBand - 0.78) * 0.095) : 0.0;
@@ -394,10 +405,12 @@ public final class IceFloePhase {
 			boolean pocketDrop = leadBand > 0.86 && cellRand > 0.58;
 			openWater = openMacro || pocketDrop;
 			isPressureSeam = !openWater && plate.edgeDist < 0.068;
+			isCrackEdge = (activeGapThresh > 0.0 && plate.macroEdgeDist < activeGapThresh + 0.055)
+					|| (leadBand > 0.82 && plate.edgeDist < 0.09);
 		}
 
 		if (openWater) {
-			boolean nearLand = IceFloeBlockPlacer.isNearShoreInChunk(section, minX, minZ, wx, y, wz);
+			boolean nearLand = IceFloeBlockPlacer.isNearShore(level, section, minX, minZ, wx, y, wz);
 			if (waterBelow && !nearLand) {
 				if (hadSnowCap) {
 					pos.set(wx, y + 1, wz);
@@ -413,7 +426,6 @@ public final class IceFloePhase {
 			return;
 		}
 
-		boolean isCrackEdge = activeGapThresh > 0.0 && plate.macroEdgeDist < activeGapThresh + 0.055;
 		IceFloeBlockPlacer.placeFrozenLakePan(
 				chunk, sections, minY, minSectionY, maxY, wx, lx, y, wz, lz,
 				plate, isCrackEdge, isPressureSeam, waterBelow, seed, pos
@@ -424,6 +436,7 @@ public final class IceFloePhase {
 	 * Zamarznięta rzeka ({@code FROZEN_RIVER}): płaskie kry rzeczne z czystym, otwartym nurtem pośrodku.
 	 */
 	private static void applyFrozenRiverColumn(
+			WorldGenLevel level,
 			ChunkAccess chunk,
 			LevelChunkSection[] sections,
 			int minSectionY,
@@ -439,20 +452,17 @@ public final class IceFloePhase {
 			boolean hadSnowCap,
 			boolean waterBelow,
 			FloePlateSample plate,
-			double cellRand,
-			double cellGapJitter,
 			double leadWave,
+			long seed,
 			BlockPos.MutableBlockPos pos
 	) {
-		double gapThresh = 0.112 + Math.max(0.0, leadWave - 0.40) * 0.085 + Math.max(0.0, cellGapJitter * 0.5);
-		if (plate.sizeClass == 0) {
-			gapThresh *= 0.92;
-		}
-		double effectiveGap = waterBelow ? Math.max(gapThresh, 0.135) : Math.max(gapThresh, 0.104);
-		boolean openWater = (waterBelow && cellRand > 0.72) || plate.edgeDist < effectiveGap;
+		// Makro-komórki Woronoja („skorupa żółwia”) z czystymi kanałami otwartej wody między płaskimi krami
+		double macroCrack = 0.118 + Math.max(0.0, leadWave - 0.40) * 0.10;
+		boolean openWater = plate.macroEdgeDist < macroCrack || leadWave > 0.68;
+		boolean isOuterRim = plate.macroEdgeDist < macroCrack + 0.12 || leadWave > 0.60;
 
 		if (openWater) {
-			boolean nearLand = IceFloeBlockPlacer.isNearShoreInChunk(section, minX, minZ, wx, y, wz);
+			boolean nearLand = IceFloeBlockPlacer.isNearShore(level, section, minX, minZ, wx, y, wz);
 			if (waterBelow && !nearLand) {
 				if (hadSnowCap) {
 					pos.set(wx, y + 1, wz);
@@ -468,9 +478,47 @@ public final class IceFloePhase {
 			return;
 		}
 
-		boolean isOuterRim = plate.edgeDist < effectiveGap + 0.11;
 		IceFloeBlockPlacer.placeRiverIcePan(
-				chunk, sections, minSectionY, maxY, wx, lx, y, wz, lz, plate.cellHash, isOuterRim, pos
+				chunk, sections, minSectionY, maxY, wx, lx, y, wz, lz, isOuterRim, seed, pos
 		);
+	}
+
+	/**
+	 * Sprawdza, czy w sąsiedztwie 3×3 quartów biomu (z bezpiecznym odczytem sąsiednich chunków)
+	 * znajduje się {@code Biomes.FROZEN_RIVER}, aby brzeg rzeki wpadający w biom sąsiedni nie zmieniał
+	 * reżimu na jeziorny i nie stawiał grubych warstw śniegu tuż przy otwartej wodzie.
+	 */
+	private static boolean isNearFrozenRiverBiome(
+			WorldGenLevel level,
+			ChunkAccess chunk,
+			int chunkX,
+			int chunkZ,
+			int bx,
+			int by,
+			int bz
+	) {
+		int baseQuartX = chunkX << 2;
+		int baseQuartZ = chunkZ << 2;
+		for (int dx = -1; dx <= 1; dx++) {
+			int qwx = baseQuartX + bx + dx;
+			int ncX = qwx >> 2;
+			for (int dz = -1; dz <= 1; dz++) {
+				if (dx == 0 && dz == 0) continue;
+				int qwz = baseQuartZ + bz + dz;
+				int ncZ = qwz >> 2;
+				ChunkAccess target;
+				if (ncX == chunkX && ncZ == chunkZ) {
+					target = chunk;
+				} else if (level.hasChunk(ncX, ncZ)) {
+					target = level.getChunk(ncX, ncZ);
+				} else {
+					continue;
+				}
+				if (target.getNoiseBiome(qwx & 3, by, qwz & 3).is(Biomes.FROZEN_RIVER)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 }

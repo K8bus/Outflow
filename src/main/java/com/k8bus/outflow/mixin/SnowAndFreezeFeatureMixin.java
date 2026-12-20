@@ -1,5 +1,6 @@
 package com.k8bus.outflow.mixin;
 
+import com.k8bus.outflow.config.OutflowConfig;
 import com.k8bus.outflow.worldgen.region.NanoRegion;
 import com.k8bus.outflow.worldgen.region.OutflowRegions;
 import com.k8bus.outflow.worldgen.region.RegionPos;
@@ -13,6 +14,9 @@ import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.levelgen.feature.SnowAndFreezeFeature;
 import org.spongepowered.asm.mixin.Mixin;
@@ -48,6 +52,9 @@ public class SnowAndFreezeFeatureMixin {
 		if (!original.call(biome, level, belowPos, mustBeAtEdge)) {
 			return false;
 		}
+		if (OutflowConfig.glaciers().glacierWorldEnabled) {
+			return true;
+		}
 		if (level instanceof WorldGenLevel genLevel && Level.OVERWORLD.equals(genLevel.getLevel().dimension())) {
 			int wx = belowPos.getX();
 			int wy = belowPos.getY();
@@ -80,5 +87,34 @@ public class SnowAndFreezeFeatureMixin {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * Chroni wielowarstwowy śnieg ({@code LAYERS > 1}) wygenerowany przez {@code SiaSnowPostSmoother}
+	 * przed nadpisaniem do pojedynczej warstwy ({@code Blocks.SNOW.defaultBlockState()}), gdy
+	 * {@code minecraft:freeze_top_layer} uruchomi się po {@code outflow:ice_floe} w etapie
+	 * {@code TOP_LAYER_MODIFICATION} (np. w biomach z modów lub przy przetasowaniu kolejności cech).
+	 */
+	@WrapOperation(
+			method = "place",
+			at = @At(
+					value = "INVOKE",
+					target = "Lnet/minecraft/world/level/biome/Biome;shouldSnow(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;)Z"
+			)
+	)
+	private boolean outflow$preserveMultiLayerSnow(
+			Biome biome,
+			LevelReader level,
+			BlockPos snowPos,
+			Operation<Boolean> original
+	) {
+		BlockState existing = level.getBlockState(snowPos);
+		if (existing.is(Blocks.SNOW) && existing.getValue(SnowLayerBlock.LAYERS) > 1) {
+			return false;
+		}
+		if (existing.isAir() && level.getBlockState(snowPos.below()).is(Blocks.SNOW_BLOCK)) {
+			return false;
+		}
+		return original.call(biome, level, snowPos);
 	}
 }
